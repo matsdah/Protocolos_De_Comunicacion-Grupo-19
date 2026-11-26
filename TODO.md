@@ -1,0 +1,103 @@
+# TODO — TP Especial 2026/2 (Proxy SOCKSv5)
+
+Checklist de lo que falta para cumplir el [enunciado](docs/enunciado-2026-2-r0.txt).
+Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` al completar.
+
+> **Requisitos de aprobación (§3):** material completo, solo librerías aprobadas, E/S **no bloqueante**
+> correcta (lecturas, escrituras y `connect` por suscripción al selector) y manejo correcto de
+> **lecturas/escrituras parciales**. No negociables.
+
+---
+
+## 0. Setup del equipo
+- [ ] Todos con entorno Linux/WSL: `sudo apt install build-essential pkg-config check valgrind curl netcat-openbsd`
+- [ ] Correr `make` y `make test` (los tests de la cátedra usan `check`) y verificar que pasan
+- [ ] Pedir a la cátedra el parche `0002` (la numeración salta de 0001 a 0003; ver si falta algo)
+- [ ] Acordar estructura de carpetas (p. ej. `src/server/`, `src/client/`, `src/shared/`) y actualizar el `Makefile`
+- [ ] Acordar convenciones: branches por feature, PRs/reviews, estilo de código, mensajes de commit
+- [ ] Completar `version()` en `src/args.c` (grupo, año 2026/2, licencia)
+
+## 1. Núcleo SOCKSv5 — RFC 1928 (§1.1, §1.3, §1.4, §1.5, §2.2)
+- [ ] Parser `hello` (VER + NMETHODS + METHODS) usando `parser`/`buffer`, con tests
+- [ ] Respuesta de método elegido (0x00 / 0x02 / 0xFF si no hay método aceptable)
+- [ ] Parser `request` (VER, CMD, RSV, ATYP, DST.ADDR, DST.PORT) con ATYP IPv4, IPv6 y FQDN, con tests
+- [ ] Soportar `CMD = CONNECT`; responder `0x07 Command not supported` para BIND/UDP ASSOCIATE
+- [ ] Adaptar `catedra/ejemplo/socks5nio.c` a `src/` (máquina de estados con `stm` + `selector`)
+- [ ] `main.c` del servidor usando `args` (`-l -p -L -P -u -N -h -v`) y linkear `bin/socks5d` en el `Makefile`
+- [ ] Socket pasivo escuchando en IPv4 e IPv6 (dual-stack o dos sockets)
+- [ ] Resolución DNS sin bloquear el selector (`getaddrinfo` en un thread + `selector_notify_block`)
+- [ ] `connect` no bloqueante (`EINPROGRESS` → OP_WRITE → `getsockopt(SO_ERROR)`)
+- [ ] Si un FQDN resuelve a varias IPs, probar la siguiente cuando una falla (§1.4)
+- [ ] Reply con todos los códigos posibles mapeando `errno`/`getaddrinfo` (0x01–0x08) y BND.ADDR/BND.PORT (§1.5)
+- [ ] Estado COPY: reenvío bidireccional con buffers, respetando escrituras parciales y backpressure
+- [ ] Cierre ordenado: half-close (`shutdown`) cuando un extremo termina de enviar
+- [ ] Probar con `curl --socks5 ...` y `curl --socks5-hostname ...` (IPv4, IPv6, FQDN)
+
+## 2. Autenticación usuario/contraseña — RFC 1929 (§1.2)
+- [ ] Parser de sub-negociación (VER=0x01, ULEN, UNAME, PLEN, PASSWD), con tests
+- [ ] Estados AUTH_READ / AUTH_WRITE en la máquina de estados
+- [ ] Base de usuarios en memoria cargada desde `-u user:pass`
+- [ ] Alta/baja/modificación de usuarios en runtime (ver §5)
+
+## 3. Concurrencia, performance y robustez (§1.1, §2.3)
+- [ ] Soportar ≥ 500 clientes simultáneos (ojo: `select` limita a `FD_SETSIZE` = 1024 fds y cada cliente usa 2)
+- [ ] Timeouts para conexiones inactivas / handshakes colgados
+- [ ] Pool de estructuras de conexión (ya presente en el ejemplo)
+- [ ] Manejo de señales (SIGTERM/SIGINT → cierre limpio; ignorar SIGPIPE)
+- [ ] No cargar mensajes grandes en memoria; buffers de tamaño acotado (configurable)
+- [ ] Pasar `valgrind` sin leaks ni accesos inválidos
+
+## 4. Métricas (§1.6)
+- [ ] Conexiones históricas
+- [ ] Conexiones concurrentes
+- [ ] Bytes transferidos (por sentido y totales)
+- [ ] Extras: conexiones fallidas, auth fallidas, errores DNS, pico de concurrencia, uptime, por usuario, etc.
+
+## 5. Protocolo de monitoreo y configuración (§1.7, §2.5)
+- [ ] Diseñar el protocolo (TCP o UDP, binario o texto, versionado, autenticación del administrador)
+- [ ] Documentarlo en detalle (estilo RFC) en `docs/`
+- [ ] Servidor de management escuchando en `-L` / `-P`, también no bloqueante dentro del mismo selector
+- [ ] Comandos: consultar métricas
+- [ ] Comandos: alta / baja / listado de usuarios
+- [ ] Comandos: cambiar configuración en runtime (tamaño de buffers, timeouts, activar/desactivar disectores, etc.)
+
+## 6. Cliente de monitoreo/configuración (§2.5, §2.7)
+- [ ] Aplicación cliente en C11 que implemente el protocolo de §5
+- [ ] Argumentos de línea de comandos uniformes con el servidor y según POSIX Utility Conventions (§2.4)
+- [ ] Linkear `bin/client` en el `Makefile`
+
+## 7. Registro de accesos (§1.8)
+- [ ] Log por conexión: fecha/hora, usuario, IP/puerto origen, destino (host/IP y puerto), resultado (código de reply)
+- [ ] Escritura del log sin bloquear el selector (buffer en memoria + escritura diferida)
+- [ ] Formato fácil de filtrar (p. ej. una línea por acceso, separador fijo)
+
+## 8. [Segunda entrega] Disector de credenciales POP3 (§1.9)
+- [ ] Detectar tráfico POP3 (puerto 110 por defecto) en el estado COPY
+- [ ] Parsear `USER` / `PASS` y verificar respuesta `+OK` / `-ERR` del servidor
+- [ ] Registrar credenciales (similar a ettercap): fecha, usuario del proxy, destino, user, pass
+- [ ] Respetar `-N` (deshabilitar disectores) y el toggle en runtime
+
+## 9. Pruebas (§2.3, §3)
+- [ ] Unit tests con `check` para cada parser nuevo
+- [ ] Pruebas funcionales con `curl`, `nc`, `proxychains`; casos de error (destino caído, DNS inexistente, auth inválida)
+- [ ] Pruebas de lecturas/escrituras parciales (clientes que mandan de a 1 byte)
+- [ ] Stress tests: máxima cantidad de conexiones simultáneas y degradación del throughput (resultados para el informe)
+- [ ] Preparar casos de prueba propios para la demo (§3)
+
+## 10. Entrega (§3)
+- [ ] Informe en PDF con las secciones **en este orden**:
+  1. Índice
+  2. Descripción detallada de los protocolos y aplicaciones desarrolladas
+  3. Problemas encontrados durante el diseño y la implementación
+  4. Limitaciones de la aplicación
+  5. Posibles extensiones
+  6. Conclusiones
+  7. Ejemplos de prueba
+  8. Guía de instalación detallada y precisa
+  9. Instrucciones para la configuración
+  10. Ejemplos de configuración y monitoreo
+  11. Documento de diseño del proyecto (arquitectura)
+- [ ] README en la raíz: ubicación de los materiales, cómo compilar, ubicación de los artefactos, cómo ejecutarlos y sus opciones
+- [ ] `make` compila limpio desde un clon nuevo
+- [ ] Cualquier librería/fragmento de terceros aprobado en el foro de la cátedra (§2.8) y atribuido
+- [ ] Tarball generado a partir de un `git clone` (incluye historia) y subido a Campus
