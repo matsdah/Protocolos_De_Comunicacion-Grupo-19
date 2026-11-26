@@ -54,7 +54,20 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] Extras: conexiones fallidas, auth fallidas, errores DNS, pico de concurrencia, uptime, por usuario, etc.
 
 ## 5. Protocolo de monitoreo y configuración (§1.7, §2.5)
-- [ ] Diseñar el protocolo (TCP o UDP, binario o texto, versionado, autenticación del administrador)
+Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protocolo.txt).
+
+- [ ] Transporte: TCP (orientado a conexión y confiable)
+- [ ] Elegir formato texto o binario y documentar la decisión:
+  - Texto: alfabeto, encoding, fines de línea, cómo se marca el fin de mensaje
+  - Binario: estructura de los mensajes, campos de longitud variable, endianness (network byte order), campos RSV
+  - Si es binario, serializar campo por campo en un buffer (no mandar structs crudos con `send`: padding/alineación y endianness dependen del compilador/arquitectura)
+- [ ] Definir quién inicia la comunicación (¿el servidor manda un saludo o el cliente arranca?)
+- [ ] Future-proof: campo de versión, headers, bytes reservados
+- [ ] Autenticación del administrador (user/pass o token)
+- [ ] Decidir sobre encriptación (y si no se implementa, justificarlo en Limitaciones del informe)
+- [ ] Códigos de estado en todas las respuestas
+- [ ] Especificar la máquina de estados del protocolo (y reutilizar `stm` en la implementación)
+- [ ] Definir cómo y quién cierra la conexión
 - [ ] Documentarlo en detalle (estilo RFC) en `docs/`
 - [ ] Servidor de management escuchando en `-L` / `-P`, también no bloqueante dentro del mismo selector
 - [ ] Comandos: consultar métricas

@@ -1,0 +1,37 @@
+Orientado conexion -> TCP
+Confiable -> TCP
+Texto:
+	- Alfabeto
+	- Encoding
+	- Fines de linea
+	- Fin de mensaje
+
+Binario:
+	- Estructura
+	- Datos de longitud variada
+	- Endianess
+	- RSV
+
+__align_stack__(push)	
+struct {
+	uint_8t version;
+	uint_8t atype;
+	uint_8t rsv;
+	
+} 
+__align_stack__(pop)
+
+send(ip, struct);
+
+Detalles:
+	- ¿Quien empieza la comunicacion?
+	- Future-Proof: Headers, reserved, version
+	- Auth: User/pass, token
+	- Encriptacion
+
+Otros:
+	- Estado en respuestas
+	- Maquina de estado
+	- Close de conexion
+	- Have fun
+

@@ -14,6 +14,7 @@ sockets no bloqueantes multiplexados, más un protocolo y cliente propios de mon
 | Ruta | Contenido |
 |------|-----------|
 | `docs/enunciado-2026-2-r0.txt` | Enunciado del TP (revisión 0). |
+| `docs/notas-diseno-protocolo.txt` | Notas de clase sobre diseño del protocolo de monitoreo. |
 | `src/` | Código fuente del servidor (y librerías base de la cátedra). |
 | `catedra/ejemplo/` | Ejemplo de la cátedra (`main.c`, `socks5nio.c`) usado como referencia; no se compila. |
 | `Makefile` | Construcción del proyecto. |
