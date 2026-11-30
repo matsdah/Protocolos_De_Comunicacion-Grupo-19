@@ -5,13 +5,13 @@ decisiones a implementar están en [decisiones.md](decisiones.md).
 
 | Rol | Integrante | Área |
 |-----|-----------|------|
-| **A** | _a definir_ | Núcleo de entrada/salida |
-| **B** | _a definir_ | Protocolo SOCKS |
-| **C** | _a definir_ | Administración, métricas y registro |
+| **A** | Santi | Núcleo de entrada/salida |
+| **B** | Tony | Protocolo SOCKS |
+| **C** | Mats | Administración, métricas y registro |
 
 ## 1. Primera entrega
 
-| A: núcleo de E/S | Pts | B: SOCKS | Pts | C: administración | Pts |
+| A (Santi): núcleo de E/S | Pts | B (Tony): SOCKS | Pts | C (Mats): administración | Pts |
 |---|---|---|---|---|---|
 | `main`, `args`, sockets pasivos | 2 | Saludo | 1 | Especificación del protocolo | 2 |
 | Selector con `epoll` y sus tests | 3 | Autenticación (RFC 1929) | 2 | Servidor de administración | 4 |
@@ -30,7 +30,7 @@ los resultados.
 
 | A | B | C |
 |---|---|---|
-| Enganche en la copia y detección (2) | Parser de `USER`/`PASS` y respuestas (2) | Registro, `-N` y activación en caliente (2) |
+| Enganche en la copia, activación por puerto 110 y pruebas (2) | Parser de `USER`/`PASS` y respuestas (2) | Registro, `-N` y activación en caliente (2) |
 
 ## 3. Informe
 
@@ -99,7 +99,7 @@ Cualquier fallo del request → REPLY_WRITE con error → cierre
 
 El enunciado (§3) dice que no aprueba quien no pueda defender su participación.
 
-- Cada PR lo revisa otro integrante: A → B → C → A.
+- Cada PR lo revisa otro integrante: A (Santi) → B (Tony) → C (Mats) → A (Santi).
 - Los commits los hace quien escribió el código. No se reescribe la historia: se entrega.
 - Antes de entregar, cada uno explica a los demás el módulo de otro.
 - Se trabaja en Linux o WSL: el código no compila nativo en Windows.

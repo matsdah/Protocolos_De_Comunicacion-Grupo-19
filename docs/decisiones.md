@@ -27,6 +27,9 @@ Cada decisión se puede revisar: si cambia, se edita acá en el mismo commit que
 | 16 | Métricas | Definiciones propias; JMeter para medir desde afuera |
 | 17 | Registro de acceso | `access.log`, una línea al conectar y otra al cerrar |
 | 18 | Usuarios | ASCII imprimible; en memoria |
+| 19 | Detección de POP3 (segunda entrega) | Por puerto de destino: 110 |
+| 20 | Máximo de clientes | (límite de descriptores − 128) / 2; 5056 con 10240 |
+| 21 | Umbral de p99 en pruebas de carga | 0 errores y p99 ≤ línea base + 100 ms |
 
 ## 2. Protocolo SOCKS
 
@@ -110,6 +113,42 @@ y acepta IPv6 con `-L`. En los registros `::ffff:1.2.3.4` se muestra como `1.2.3
 **Exceso de clientes (10).** Se quita `OP_READ` del socket pasivo y se repone al liberarse lugar. Si
 se siguiera intentando con `EMFILE`, el loop giraría sin parar.
 
+**Máximo de clientes (20).** Se calcula al arrancar:
+
+```text
+máximo = (límite de descriptores − 128) / 2
+```
+
+- *Límite de descriptores:* cuántos puede abrir el proceso (`RLIMIT_NOFILE`, `ulimit -n`).
+- *Dividido 2:* cada cliente usa dos sockets, cliente–proxy y proxy–destino.
+- *Menos 128:* reserva para el resto. Es una estimación del grupo, redondeada; no sale del enunciado:
+
+| Uso | Aproximado |
+|-----|-----------|
+| stdin, stdout, stderr, epoll, sockets pasivos y logs | 10 |
+| 32 hilos DNS, hasta 2 sockets cada uno | 64 |
+| Sesiones de administración | 16 |
+| Margen | 38 |
+| **Total** | **128** |
+
+Resultados según el límite:
+
+| Descriptores | Clientes | Buffers (32 KiB por cliente) |
+|--------------|----------|------------------------------|
+| 1024 (soft habitual) | 448: **no alcanza los 500 exigidos** | 14 MiB |
+| 1128 | 500 | 16 MiB |
+| 10240 | 5056 | 158 MiB |
+| 1048576 | 524224 | 16 GiB: excesivo |
+
+Por eso:
+1. Al arrancar se lleva el límite a 10240 con `setrlimit`, o al máximo permitido (hard) si es menor.
+   Si ya es mayor, se usa 10240 para el cálculo.
+2. Se aplica la fórmula.
+3. Si el resultado es menor que 500 se avisa al arrancar.
+4. El administrador puede cambiar el máximo en caliente, sin pasar lo que da la fórmula.
+
+Al llegar al máximo se aplica la decisión 10.
+
 **Timeouts (11).** Handshake 10 s, inactividad 300 s, barrido cada 1 s.
 
 **Señales (12).** SIGTERM o SIGINT: se deja de aceptar, se esperan 5 s y se cierra. Una segunda
@@ -141,7 +180,7 @@ el primer `:`). Se guardan en memoria, en texto plano y sin persistencia. Limita
 **Borrado (7).** Las conexiones abiertas del usuario borrado siguen hasta terminar. Cada conexión
 guarda una copia del nombre, no un puntero.
 
-## 5. Métricas y registro de acceso
+## 5. Métricas, registros y pruebas
 
 **Métricas (16).** Volátiles.
 - *Históricas:* cada `accept` exitoso.
@@ -158,6 +197,18 @@ origen hace falta para identificar al cliente detrás de un NAT. Se usa un buffe
 vuelca en cada vuelta del loop; si se llena, se vuelca antes de seguir. Si el disco falla se cuentan
 las líneas perdidas.
 
+**POP3 (19, segunda entrega).** Se analizan solo las conexiones cuyo puerto de destino es el 110. En
+ellas se buscan `USER` y `PASS` y se mira si el servidor respondió `+OK` o `-ERR`, para registrar si
+las credenciales eran válidas. Un comando puede llegar partido en varias lecturas. `-N` lo desactiva.
+- *Motivo:* costo casi nulo para el resto del tráfico y menor complejidad.
+- *Descartado:* detectar por contenido (saludo `+OK`). Ve otros puertos, pero inspecciona el inicio de
+  todas las conexiones y puede confundirse con protocolos que saludan igual.
+- *Limitación:* no se detecta POP3 en otro puerto. Tampoco STLS ni POP3S, que van cifrados.
+
+**Umbral de p99 (21).** El p99 es el tiempo dentro del cual se respondió el 99 % de los pedidos. Un
+escalón se aprueba con 0 errores y p99 ≤ línea base + 100 ms. Detalle en
+[pruebas-de-carga.md](pruebas-de-carga.md), §5.
+
 ## 6. Puntos pendientes
 
 No bloquean la estructura.
@@ -166,11 +217,8 @@ No bloquean la estructura.
 
 | Punto | Propuesta |
 |-------|-----------|
-| POP3 (segunda entrega): puerto 110 o contenido | Contenido: saludo `+OK` y luego `USER`/`PASS`. `TODO.md` menciona el puerto 110 |
-| Máximo de clientes por defecto | (límite de descriptores − 128) / 2 |
 | Plazo y cola de DNS | 10 s y 1024 pedidos |
 | Comandos exactos de administración | Especificarlos en `docs/protocolo-mng.txt` antes de programar |
-| Umbral de p99 en las pruebas | Fijarlo después de la primera línea base |
 
 **Para consultar a la cátedra**
 - Fecha límite y significado de "segunda entrega" (¿recuperatorio u obligatoria?).

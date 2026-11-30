@@ -78,7 +78,7 @@ jmeter -n -t plan.jmx -l resultados.jtl -DsocksProxyHost=IP_PROXY -DsocksProxyPo
 
 | # | Pregunta | Prueba | Herramienta |
 |---|----------|--------|-------------|
-| 1 | ¿Máximo simultáneo? | Escalones de 100, 250, 500, 1000, 2000…; cada túnel hace eco cada 5 s. Corte: primer error o p99 sobre un umbral fijado antes | JMeter, luego generador propio |
+| 1 | ¿Máximo simultáneo? | Escalones de 100, 250, 500, 1000, 2000…; cada túnel hace eco cada 5 s. Corte: primer error o p99 sobre el umbral (ver abajo) | JMeter, luego generador propio |
 | 2 | ¿Túneles nuevos por segundo? | Handshake completo + eco + cierre | JMeter |
 | 3 | ¿Cómo se degrada el throughput? | 1, 10, 50, 100, 250 y 500 descargas: total, por túnel y mínimo/máximo | JMeter |
 | 4 | ¿Es justo? | Ecos chicos con 100 descargas de fondo | JMeter |
@@ -88,6 +88,28 @@ jmeter -n -t plan.jmx -l resultados.jtl -DsocksProxyHost=IP_PROXY -DsocksProxyPo
 
 En el 6, con el pool de 32 hilos lleno se demoran otros FQDN, pero no los túneles abiertos. Se
 informa como limitación.
+
+### Umbral del escenario 1
+
+El **p99** es el tiempo dentro del cual se respondió el 99 % de los pedidos. Muestra a los que
+esperaron mucho, que el promedio oculta: si 98 ecos tardan 1 ms y 2 tardan 1 s, el promedio es ~21 ms
+pero el p99 es 1 s.
+
+Sin umbral, un proxy con 5000 conexiones que tarda 20 s en responder parecería soportarlas. Ejemplo
+con números inventados y una línea base de 2 ms:
+
+| Túneles | Errores | p99 | ¿Soporta? |
+|---------|---------|-----|-----------|
+| 1000 | 0 | 8 ms | Sí |
+| 2000 | 0 | 60 ms | Sí |
+| 3000 | 0 | 4200 ms | No, aunque no haya errores |
+
+**Criterio:** un escalón se aprueba con **0 errores** y **p99 ≤ línea base + 100 ms**.
+
+- La línea base es la misma prueba, con la misma cantidad de conexiones y sin proxy. Depende de la
+  máquina y de la red: con 20 ms de demora simulada, exigir 10 ms sería imposible.
+- Los 100 ms son un criterio elegido por el grupo.
+- Se fija antes de medir con el proxy y no se ajusta después de ver los resultados.
 
 ## 6. Qué registrar en cada corrida
 
