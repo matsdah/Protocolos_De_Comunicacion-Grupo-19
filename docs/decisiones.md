@@ -1,0 +1,202 @@
+# Decisiones de diseño
+
+El enunciado (§2.9) deja ambigüedades a criterio del grupo. Este documento registra cómo se cerró
+cada una y por qué. Es la base para las secciones de diseño y limitaciones del informe.
+
+Cada decisión se puede revisar: si cambia, se edita acá en el mismo commit que cambia el código.
+
+## 1. Resumen
+
+| # | Punto | Decisión |
+|---|-------|----------|
+| 1 | Protocolo de administración | Texto por líneas sobre TCP |
+| 2 | Credenciales de administrador | Variables de entorno, sin valor por defecto |
+| 3 | Acceso sin autenticar | Configurable en caliente, apagado por defecto |
+| 4 | Multiplexor | `epoll`, detrás de la API de `selector.h` |
+| 5 | Resolución DNS | Pool de 32 hilos; se retiene el fd mientras resuelve |
+| 6 | Buffers | Fuera del `struct`, 16 KiB por sentido, reservados al aceptar |
+| 7 | Borrar un usuario conectado | Sus conexiones terminan normalmente |
+| 8 | Cliente de administración | Interactivo |
+| 9 | Escucha IPv4/IPv6 | Ambas por defecto |
+| 10 | Exceso de clientes | Se pausa `accept` |
+| 11 | Timeouts | Por etapa, configurables en caliente |
+| 12 | SIGTERM / SIGINT | Cierre ordenado con plazo |
+| 13 | FQDN con varias IPs | Intento secuencial con plazos |
+| 14 | Códigos de error SOCKS | Mapeo detallado |
+| 15 | Destino = la propia administración | Prohibido (`0x02`) |
+| 16 | Métricas | Definiciones propias; JMeter para medir desde afuera |
+| 17 | Registro de acceso | `access.log`, una línea al conectar y otra al cerrar |
+| 18 | Usuarios | ASCII imprimible; en memoria |
+
+## 2. Protocolo SOCKS
+
+**Métodos de autenticación (3).** Se exige usuario y contraseña (`0x02`). El administrador puede
+habilitar en caliente el acceso sin autenticar (`0x00`). Si está habilitado y el cliente ofrece
+ambos, se elige `0x02` para conservar la identidad en el registro. Sin usuarios cargados y con
+`0x00` apagado, nadie puede usar el proxy hasta que el administrador cree uno.
+- *Descartado:* permitir `0x00` cuando no hay usuarios. Borrar el último abriría el proxy a todos.
+- *Descartado:* no permitirlo nunca. Es menos flexible para pruebas.
+
+**GSSAPI.** El RFC 1928 lo exige, pero el enunciado solo pide RFC 1929. No se implementa: si es lo
+único que ofrece el cliente se responde `0xFF`. Se declara como limitación.
+
+**Comandos.** Solo CONNECT. BIND y UDP ASSOCIATE se responden con `0x07`.
+
+**Varias IPs (13).** Se prueban en el orden de `getaddrinfo`, 5 s por intento y 20 s en total. Si
+todas fallan se informa el error del último intento.
+- *Descartado:* intentos en paralelo; consumen más descriptores.
+
+**Códigos de error (14).** El RFC 1928 define los códigos pero no qué error del sistema corresponde
+a cada uno. Se compararon tres implementaciones:
+
+| Caso | microsocks | Tor | go-socks5 | Nosotros |
+|------|-----------|-----|-----------|----------|
+| `ECONNREFUSED` | 05 | 05 | 05 | **05** |
+| `ENETUNREACH` | 03 | 04 | 03 | **03** |
+| `EHOSTUNREACH` | 04 | 04 | 04 | **04** |
+| Timeout | 06 | 06 | 04 | **06** |
+| DNS: el nombre no existe | 01 | 04 | 04 | **04** |
+| `ECONNRESET` | 01 | 05 | 04 | **05** |
+
+Otros casos: `0x02` destino prohibido; `0x07` comando no soportado; `0x08` ATYP inválido o familia
+no soportada; `0x01` falla temporal de DNS, falta de memoria o descriptores, o pedido mal formado.
+
+- Ante un error la conexión se cierra como máximo a los 10 s de detectado (RFC 1928, §6).
+- Éxito: `BND.ADDR` y `BND.PORT` llevan la dirección local real (`getsockname`). Error: `0.0.0.0:0`.
+
+**Destino prohibido (15).** Si el destino ya resuelto es la dirección y puerto de administración se
+responde `0x02`. Se contemplan también `::1` y `::ffff:127.0.0.1`. Sin esto, un usuario del proxy
+podría saltear la protección de que la administración escuche solo en loopback.
+
+## 3. Entrada/salida y concurrencia
+
+**epoll (4).** Se reemplaza el interior de `selector.c` sin cambiar `selector.h`. Con `select` el
+límite era de unos 506 clientes: (1024 − ~12 descriptores propios) / 2. Con `epoll` el límite pasa
+a ser el de descriptores del proceso. Cuidados:
+- `EPOLLERR` y `EPOLLHUP` se informan aunque no se pidan: con `OP_NOOP` hay que quitar el fd de
+  epoll, o el loop consume el 100 % de CPU.
+- Puede haber eventos viejos de un fd ya cerrado en la misma tanda.
+- Usar `epoll_pwait` para conservar el aviso por señal de los trabajos bloqueantes.
+- No acepta archivos regulares, por eso el log se escribe aparte.
+- Hay que adaptar `selector_test.c`, que usa el límite viejo (`ITEMS_MAX_SIZE`).
+
+**DNS (5).** `getaddrinfo` corre en un pool de 32 hilos con cola limitada y plazo.
+- *Descartado:* un hilo por consulta; con miles de clientes son miles de hilos.
+- *Descartado:* `getaddrinfo_a`; es una extensión GNU.
+- *Limitación:* 32 consultas lentas demoran a otros FQDN, pero no a los túneles abiertos.
+
+Mientras resuelve, el fd del cliente queda abierto y sin interés. Si se cerrara, el kernel podría
+reasignar ese número y el aviso del DNS llegaría a otra conexión. Si vence el plazo se responde el
+error y se hace `shutdown`, que corta la conexión sin liberar el número; `close` se hace recién
+cuando vuelve el hilo.
+
+**Buffers (6).** Dos por conexión, 16 KiB cada uno, fuera del `struct` y reservados al aceptar. El
+tamaño es configurable en caliente (mínimo 1 KiB; el mensaje más largo es el de autenticación, 513
+bytes) y vale para conexiones nuevas. Si un buffer se llena se deja de leer de ese lado.
+- *Descartado:* dentro del `struct`; el tamaño quedaría fijo al compilar.
+- *Descartado:* buffer chico para el handshake y grande para COPY; ahorra poco y obliga a copiar los
+  bytes sobrantes.
+
+**Regla general.** TCP no conserva límites: los bytes que sobran de un mensaje quedan en el buffer
+para el estado siguiente. `EAGAIN` no es un error.
+
+**Cierre parcial.** Un EOF se propaga con `shutdown(SHUT_WR)` cuando se terminó de enviar lo
+pendiente; el sentido inverso sigue copiando.
+
+**Escucha (9).** Por defecto `::` con `IPV6_V6ONLY=0`, que acepta IPv4 e IPv6. Si el sistema no
+tiene IPv6 se usa `0.0.0.0`. Cambia el default de `args.c`. La administración sigue en `127.0.0.1`
+y acepta IPv6 con `-L`. En los registros `::ffff:1.2.3.4` se muestra como `1.2.3.4`.
+
+**Exceso de clientes (10).** Se quita `OP_READ` del socket pasivo y se repone al liberarse lugar. Si
+se siguiera intentando con `EMFILE`, el loop giraría sin parar.
+
+**Timeouts (11).** Handshake 10 s, inactividad 300 s, barrido cada 1 s.
+
+**Señales (12).** SIGTERM o SIGINT: se deja de aceptar, se esperan 5 s y se cierra. Una segunda
+señal cierra de inmediato. SIGPIPE se ignora.
+
+## 4. Administración
+
+**Protocolo (1).** TCP, porque con UDP habría que construir la confiabilidad. Texto ASCII, un
+comando por línea terminada en `\r\n`, de 1024 bytes como máximo. Respuestas `+OK` o `-ERR código`;
+las listas terminan con una línea `.`. El servidor saluda primero e informa la versión.
+- *Descartado:* binario; es más compacto pero más difícil de depurar.
+
+**Credenciales (2).** El administrador es distinto de los usuarios del proxy. Sus credenciales se
+leen del entorno, en servidor y cliente. Si faltan, el servidor no arranca. Por línea de comandos
+quedarían visibles en `ps`.
+
+**Cifrado.** No hay. Escucha en loopback; el acceso remoto se hace por un túnel SSH. Limitación.
+
+**Cliente (8).** Interactivo, con `poll` sobre stdin y el socket para detectar si el servidor
+cierra. El prompt aparece solo si stdin es una terminal, así `./client < comandos.txt` sirve para
+automatizar. En ese modo el código de salida es distinto de 0 si hubo algún `-ERR`.
+
+**Argumentos.** Vale `args.c`: `-p` es SOCKS y `-P` administración (el ejemplo del enunciado usa
+`-p` para administración). El cliente usa los mismos `-L` y `-P`. Hay que agregar `-N` a la ayuda.
+
+**Usuarios (18).** Nombre y contraseña en ASCII imprimible, sin espacios ni `:` (`args.c` separa en
+el primer `:`). Se guardan en memoria, en texto plano y sin persistencia. Limitación.
+
+**Borrado (7).** Las conexiones abiertas del usuario borrado siguen hasta terminar. Cada conexión
+guarda una copia del nombre, no un puntero.
+
+## 5. Métricas y registro de acceso
+
+**Métricas (16).** Volátiles.
+- *Históricas:* cada `accept` exitoso.
+- *Concurrentes:* desde el `accept` hasta el cierre. Aparte se cuentan los túneles activos.
+- *Bytes:* los aceptados por `send` en COPY, por sentido. No incluye el handshake.
+- *Extra:* fallos de autenticación, errores por código de respuesta y pico de concurrencia.
+
+JMeter no las reemplaza: mide desde afuera y sirve para contrastarlas. Ver
+[pruebas-de-carga.md](pruebas-de-carga.md).
+
+**Registro de acceso (17).** `access.log`, en UTC. Una línea al conectar (o fallar) y otra al cerrar:
+fecha, usuario, IP y puerto de origen, FQDN, IP y puerto de destino, resultado y bytes. El puerto de
+origen hace falta para identificar al cliente detrás de un NAT. Se usa un buffer de 1 MiB que se
+vuelca en cada vuelta del loop; si se llena, se vuelca antes de seguir. Si el disco falla se cuentan
+las líneas perdidas.
+
+## 6. Puntos pendientes
+
+No bloquean la estructura.
+
+**Para definir en el grupo** (la columna derecha es una propuesta, todavía no acordada):
+
+| Punto | Propuesta |
+|-------|-----------|
+| POP3 (segunda entrega): puerto 110 o contenido | Contenido: saludo `+OK` y luego `USER`/`PASS`. `TODO.md` menciona el puerto 110 |
+| Máximo de clientes por defecto | (límite de descriptores − 128) / 2 |
+| Plazo y cola de DNS | 10 s y 1024 pedidos |
+| Comandos exactos de administración | Especificarlos en `docs/protocolo-mng.txt` antes de programar |
+| Umbral de p99 en las pruebas | Fijarlo después de la primera línea base |
+
+**Para consultar a la cátedra**
+- Fecha límite y significado de "segunda entrega" (¿recuperatorio u obligatoria?).
+- Si falta el parche `0002`.
+- Plataforma donde se corrige.
+- Si `check` requiere aprobación.
+- Qué uso de IA se permite y cómo declararlo.
+
+## 7. Problemas conocidos en el código provisto
+
+| Dónde | Problema |
+|-------|----------|
+| `selector.c`, `selector_fd_set_nio` | Usa `F_GETFD` donde corresponde `F_GETFL` |
+| `selector.c`, `selector_register` | Compara `ufd > fd_size`; con `ufd == fd_size` no agranda |
+| `selector.c`, `handle_block_notifications` | Llama a los handlers con el mutex tomado: no llamar a `selector_notify_block` desde ellos |
+| `netutils.c` | `sock_blocking_*` son bloqueantes: no usar en el loop |
+| `socks5nio.c` (ejemplo) | Trata todo `recv <= 0` como error, incluido `EAGAIN` |
+| `socks5nio.c` (ejemplo) | `socksv5_done` aborta si un fd no estaba registrado |
+| `main.c` (ejemplo) | Escucha solo en IPv4, con backlog 20 |
+
+## Fuentes
+
+- [RFC 1928](https://www.rfc-editor.org/rfc/rfc1928), [RFC 1929](https://www.rfc-editor.org/rfc/rfc1929)
+- [microsocks](https://github.com/rofl0r/microsocks/blob/master/sockssrv.c),
+  [Tor](https://gitlab.torproject.org/tpo/core/tor/-/blob/main/src/core/or/reasons.c),
+  [go-socks5](https://github.com/armon/go-socks5/blob/master/request.go)
+- [epoll_ctl(2)](https://man7.org/linux/man-pages/man2/epoll_ctl.2.html),
+  [epoll(7)](https://man7.org/linux/man-pages/man7/epoll.7.html)
+- Apuntes de la cátedra: Sockets, Sockets no bloqueantes, Alternativa asincrónica a `getaddrinfo`
