@@ -51,42 +51,33 @@ los resultados.
 
 ```text
 src/
-├── lib/       buffer, parser, selector, stm, netutils (cátedra)
-├── shared/    constantes del protocolo de administración      C
+├── lib/       buffer, parser, parser_utils, selector, stm, netutils (cátedra)   A
+├── shared/    mng_proto.h                                                       C
 ├── server/
-│   ├── main, args, config, listener, conn, copy, timeouts     A
-│   ├── hello, auth, request, resolver, connect, reply         B
-│   ├── mng, mng_parser, users, metrics, access_log            C
-│   └── dissector_pop3                                         segunda entrega
-└── client/                                                    C
-test/          unit/, integration/, stress/
+│   ├── main, args, config, fd_limits, listener, conn, copy, addr, clock, direction   A
+│   ├── socks5, parse, hello, auth, request, reply, handshake, resolver,
+│   │   connect, policy                                                          B
+│   ├── mng, users, metrics, access_log, credentials_log                         C
+│   └── dissector                                          B (segunda entrega)
+└── client/                                                                      C
+test/
+├── unit/          tests con check: cada uno los de sus módulos
+├── integration/   B
+└── stress/        los tres (ver pruebas-de-carga.md)
 ```
 
-Hoy todo está en `src/`. Se mueve en un solo commit, con `git mv` y ajustando el Makefile, antes de
-empezar a programar.
+El Makefile descubre los `.c` solo: agregar un archivo no lo modifica. Los plazos viven en `conn` (no
+hay un módulo `timeouts`).
 
-## 5. Interfaces a escribir primero
+`config.c` es de A (valores, límites y validación). La "configuración" de C son los comandos de
+administración que la consultan y cambian con `config_foreach` y `config_set`.
 
-Se acuerdan entre los tres. Con ellas cada uno avanza sin esperar a los demás.
+## 5. Interfaces
 
-| Header | Dueño | Lo usan |
-|--------|-------|---------|
-| `conn.h`: estados y `struct` de conexión | A | B |
-| `config.h`: timeouts, buffers, autenticación, disectores | A | B, C |
-| `resolver.h`: pedir y recibir resultados | B | A |
-| `users.h`: verificar, alta, baja, listar | C | B |
-| `metrics.h`: contadores | C | A, B |
-| `access_log.h`: inicio, fallo y fin | C | A, B |
+Los headers ya están escritos, con *stubs* que compilan. Qué garantiza cada uno, quién llama a quién y
+por qué: [contratos.md](contratos.md). `make stubs` lista lo que falta implementar.
 
-Estados de una conexión:
-
-```text
-HELLO_READ → HELLO_WRITE → AUTH_READ → AUTH_WRITE → REQUEST_READ
-   (0x00 salta AUTH)          │ falla → responde y cierra
-REQUEST_READ → RESOLVING (solo FQDN) → CONNECTING ⟲ siguiente IP
-             → REPLY_WRITE → COPY → DONE
-Cualquier fallo del request → REPLY_WRITE con error → cierre
-```
+Cada dueño revisa sus headers antes de empezar: cambiarlos después requiere el acuerdo de los tres.
 
 ## 6. Hitos
 

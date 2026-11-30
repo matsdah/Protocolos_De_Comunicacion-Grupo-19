@@ -56,6 +56,8 @@ struct state_definition {
     unsigned (*on_write_ready)(struct selector_key *key);
     /** ejecutado cuando hay una resolución de nombres lista */
     unsigned (*on_block_ready)(struct selector_key *key);
+    /** ejecutado cuando venció el plazo del estado (agregado por el grupo) */
+    unsigned (*on_timeout)    (struct selector_key *key);
 };
 
 
@@ -78,6 +80,13 @@ stm_handler_write(struct state_machine *stm, struct selector_key *key);
 /** indica que ocurrió el evento block. retorna nuevo id de nuevo estado. */
 unsigned
 stm_handler_block(struct state_machine *stm, struct selector_key *key);
+
+/**
+ * indica que venció el plazo del estado. retorna nuevo id de nuevo estado.
+ * (agregado por el grupo)
+ */
+unsigned
+stm_handler_timeout(struct state_machine *stm, struct selector_key *key);
 
 /** indica que ocurrió el evento close. retorna nuevo id de nuevo estado. */
 void

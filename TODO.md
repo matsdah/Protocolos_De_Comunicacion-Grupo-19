@@ -13,9 +13,9 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] Todos con entorno Linux/WSL: `sudo apt install build-essential pkg-config check valgrind curl netcat-openbsd`
 - [ ] Correr `make` y `make test` (los tests de la cátedra usan `check`) y verificar que pasan
 - [ ] Pedir a la cátedra el parche `0002` (la numeración salta de 0001 a 0003; ver si falta algo)
-- [ ] Acordar estructura de carpetas (p. ej. `src/server/`, `src/client/`, `src/shared/`) y actualizar el `Makefile`
+- [x] Acordar estructura de carpetas (p. ej. `src/server/`, `src/client/`, `src/shared/`) y actualizar el `Makefile`
 - [ ] Acordar convenciones: branches por feature, PRs/reviews, estilo de código, mensajes de commit
-- [ ] Completar `version()` en `src/args.c` (grupo, año 2026/2, licencia)
+- [ ] Completar `version()` en `src/server/args.c` (grupo y licencia)
 
 ## 1. Núcleo SOCKSv5 — RFC 1928 (§1.1, §1.3, §1.4, §1.5, §2.2)
 - [ ] Parser `hello` (VER + NMETHODS + METHODS) usando `parser`/`buffer`, con tests
@@ -23,8 +23,8 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] Parser `request` (VER, CMD, RSV, ATYP, DST.ADDR, DST.PORT) con ATYP IPv4, IPv6 y FQDN, con tests
 - [ ] Soportar `CMD = CONNECT`; responder `0x07 Command not supported` para BIND/UDP ASSOCIATE
 - [ ] Adaptar `catedra/ejemplo/socks5nio.c` a `src/` (máquina de estados con `stm` + `selector`)
-- [ ] `main.c` del servidor usando `args` (`-l -p -L -P -u -N -h -v`) y linkear `bin/socks5d` en el `Makefile`
-- [ ] Socket pasivo escuchando en IPv4 e IPv6 (dual-stack o dos sockets)
+- [x] `main.c` del servidor usando `args` (`-l -p -L -P -u -N -h -v`) y linkear `bin/socks5d` en el `Makefile`
+- [x] Socket pasivo escuchando en IPv4 e IPv6 (dual-stack o dos sockets)
 - [ ] Resolución DNS sin bloquear el selector (`getaddrinfo` en un thread + `selector_notify_block`)
 - [ ] `connect` no bloqueante (`EINPROGRESS` → OP_WRITE → `getsockopt(SO_ERROR)`)
 - [ ] Si un FQDN resuelve a varias IPs, probar la siguiente cuando una falla (§1.4)
@@ -77,7 +77,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 ## 6. Cliente de monitoreo/configuración (§2.5, §2.7)
 - [ ] Aplicación cliente en C11 que implemente el protocolo de §5
 - [ ] Argumentos de línea de comandos uniformes con el servidor y según POSIX Utility Conventions (§2.4)
-- [ ] Linkear `bin/client` en el `Makefile`
+- [x] Linkear `bin/client` en el `Makefile`
 
 ## 7. Registro de accesos (§1.8)
 - [ ] Log por conexión: fecha/hora, usuario, IP/puerto origen, destino (host/IP y puerto), resultado (código de reply)

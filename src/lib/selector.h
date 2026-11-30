@@ -3,6 +3,7 @@
 
 #include <sys/time.h>
 #include <stdbool.h>
+#include <stddef.h>   // size_t
 
 /**
  * selector.c - un muliplexor de entrada salida
@@ -81,7 +82,10 @@ selector_init(const struct selector_init *c);
 selector_status
 selector_close(void);
 
-/* instancia un nuevo selector. returna NULL si no puede instanciar  */
+/*
+ * instancia un nuevo selector. returna NULL si no puede instanciar.
+ * `selector_select' se debe llamar desde el mismo hilo.
+ */
 fd_selector
 selector_new(const size_t initial_elements);
 

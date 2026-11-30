@@ -18,7 +18,12 @@ sockets no bloqueantes multiplexados, más un protocolo y cliente propios de mon
 | `docs/decisiones.md` | Decisiones de diseño y puntos pendientes. |
 | `docs/pruebas-de-carga.md` | Diseño de las pruebas de carga. |
 | `docs/division-trabajo.md` | Reparto de responsabilidades. |
-| `src/` | Código fuente del servidor (y librerías base de la cátedra). |
+| `docs/contratos.md` | Contratos entre módulos: leer antes de programar. |
+| `src/lib/` | Librerías base de la cátedra. |
+| `src/shared/` | Lo que comparten servidor y cliente. |
+| `src/server/` | Servidor proxy y de administración. |
+| `src/client/` | Cliente de administración. |
+| `test/unit/` | Tests unitarios. |
 | `catedra/ejemplo/` | Ejemplo de la cátedra (`main.c`, `socks5nio.c`) usado como referencia; no se compila. |
 | `Makefile` | Construcción del proyecto. |
 | `TODO.md` | Lista de tareas pendientes. |
@@ -30,17 +35,22 @@ la librería [check](https://libcheck.github.io/check/):
 
 ```sh
 sudo apt install build-essential pkg-config check
-make          # compila
-make test     # compila y corre los tests unitarios
-make clean    # borra los artefactos
+make                # compila bin/socks5d y bin/client
+make test           # compila y corre los tests unitarios
+make SAN=1          # compila con ASan y UBSan (antes, make clean)
+make CFLAGS=-O2     # compila optimizado (antes, make clean)
+make check-headers  # verifica que cada header compile solo
+make stubs          # lista lo que falta implementar
+make clean          # borra los artefactos
 ```
 
 ## Código de terceros
 
 Los siguientes archivos fueron provistos por la cátedra (Juan F. Codagnone) durante la cursada y
-se incorporan con su autoría original en el historial de git (`git log -- src/<archivo>`):
+se incorporan con su autoría original en el historial de git (`git log --follow -- src/lib/<archivo>`):
 
-- `src/buffer.{c,h}`, `src/netutils.{c,h}`, `src/parser.{c,h}`, `src/parser_utils.{c,h}`,
-  `src/selector.{c,h}`, `src/stm.{c,h}`, `src/tests.h` y sus `*_test.c`.
-- `src/args.{c,h}` (parseo de argumentos de línea de comandos).
+- En `src/lib/`: `buffer`, `netutils`, `parser`, `parser_utils`, `selector`, `stm` y `tests.h`; en
+  `test/unit/`, sus `*_test.c`. El grupo modificó `buffer.h`, `selector` y `stm`
+  (ver `docs/contratos.md`, §10).
+- `src/server/args.{c,h}` (parseo de argumentos de línea de comandos).
 - `catedra/ejemplo/main.c`, `catedra/ejemplo/socks5nio.c`.

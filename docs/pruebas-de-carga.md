@@ -50,11 +50,10 @@ Tres *network namespaces*: generador, proxy y origen.
 **Compilación.** El Makefile usa `-O0` por defecto. Para medir, usar `-O2` y sin ASan:
 
 ```sh
-make clean && CFLAGS="-O2" make
+make clean && make CFLAGS=-O2
 ```
 
-No usar `make CFLAGS=-O2`: pisa las asignaciones del Makefile y se pierden `-std=c11`, `-pthread` y
-`_POSIX_C_SOURCE` (verificado con `make -n`).
+Los flags obligatorios (`-std=c11`, `-pthread`, `_POSIX_C_SOURCE`) están aparte y no se pierden.
 
 ## 4. JMeter
 

@@ -54,7 +54,7 @@ wake_handler(const int signal) {
 }
 
 // señal a usar para las notificaciones de resolución
-struct selector_init conf;
+static struct selector_init conf;
 static sigset_t emptyset, blockset;
 
 selector_status
@@ -295,6 +295,9 @@ selector_new(const size_t initial_elements) {
         ret->master_t.tv_nsec = conf.select_timeout.tv_nsec;
         assert(ret->max_fd == 0);
         ret->resolution_jobs  = 0;
+        // Se fija una sola vez: si se escribiera en cada iteración, competiría con
+        // los hilos que la leen para notificar.
+        ret->selector_thread  = pthread_self();
         pthread_mutex_init(&ret->resolution_mutex, 0);
         if(0 != ensure_capacity(ret, initial_elements)) {
             selector_destroy(ret);
@@ -485,8 +488,14 @@ handle_block_notifications(fd_selector s) {
     struct selector_key key = {
         .s = s,
     };
+    // Se desprende la lista antes de llamar a los handlers: si se ejecutaran con
+    // el mutex tomado, un handler que espere un lock del hilo que notifica
+    // produciría un deadlock.
     pthread_mutex_lock(&s->resolution_mutex);
     struct blocking_job* j = s->resolution_jobs;
+    s->resolution_jobs = 0;
+    pthread_mutex_unlock(&s->resolution_mutex);
+
     while (j != NULL) {
 
         struct item* item = s->fds + j->fd;
@@ -500,8 +509,6 @@ handle_block_notifications(fd_selector s) {
         j = j->next;
         free(aux);
     }
-    s->resolution_jobs = 0;
-    pthread_mutex_unlock(&s->resolution_mutex);
 }
 
 
@@ -539,8 +546,6 @@ selector_select(fd_selector s) {
     memcpy(&s->slave_r, &s->master_r, sizeof(s->slave_r));
     memcpy(&s->slave_w, &s->master_w, sizeof(s->slave_w));
     memcpy(&s->slave_t, &s->master_t, sizeof(s->slave_t));
-
-    s->selector_thread = pthread_self();
 
     int fds = pselect(s->max_fd + 1, &s->slave_r, &s->slave_w, 0, &s->slave_t,
                       &emptyset);

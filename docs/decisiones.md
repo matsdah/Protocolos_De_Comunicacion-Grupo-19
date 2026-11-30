@@ -30,6 +30,8 @@ Cada decisión se puede revisar: si cambia, se edita acá en el mismo commit que
 | 19 | Detección de POP3 (segunda entrega) | Por puerto de destino: 110 |
 | 20 | Máximo de clientes | (límite de descriptores − 128) / 2; 5056 con 10240 |
 | 21 | Umbral de p99 en pruebas de carga | 0 errores y p99 ≤ línea base + 100 ms |
+| 22 | Cierre tras un error | Estado `LINGER`: cerrar escritura y descartar lo que llegue |
+| 23 | E/S del handshake | Toda en `conn.c`; los módulos SOCKS no tocan sockets |
 
 ## 2. Protocolo SOCKS
 
@@ -91,7 +93,7 @@ a ser el de descriptores del proceso. Cuidados:
 Mientras resuelve, el fd del cliente queda abierto y sin interés. Si se cerrara, el kernel podría
 reasignar ese número y el aviso del DNS llegaría a otra conexión. Si vence el plazo se responde el
 error y se hace `shutdown`, que corta la conexión sin liberar el número; `close` se hace recién
-cuando vuelve el hilo.
+cuando vuelve el hilo. Si la consulta todavía estaba en la cola se cancela y no hace falta retenerlo.
 
 **Buffers (6).** Dos por conexión, 16 KiB cada uno, fuera del `struct` y reservados al aceptar. El
 tamaño es configurable en caliente (mínimo 1 KiB; el mensaje más largo es el de autenticación, 513
@@ -148,6 +150,14 @@ Por eso:
 4. El administrador puede cambiar el máximo en caliente, sin pasar lo que da la fórmula.
 
 Al llegar al máximo se aplica la decisión 10.
+
+**Cierre tras un error (22).** Cerrar un socket con bytes sin leer manda RST y el cliente puede perder la
+respuesta. Después de un error se cierra la escritura y se descarta lo que llegue, hasta el EOF o 2 s.
+Junto con el envío de la respuesta (6 s) queda dentro de los 10 s del RFC 1928.
+
+**E/S del handshake (23).** `conn.c` lee y escribe; los módulos SOCKS solo interpretan buffers y deciden
+el estado siguiente. Las lecturas y escrituras parciales quedan en un solo lugar y los parsers se
+prueban sin red. Ver [contratos.md](contratos.md).
 
 **Timeouts (11).** Handshake 10 s, inactividad 300 s, barrido cada 1 s.
 
@@ -233,7 +243,10 @@ No bloquean la estructura.
 |-------|----------|
 | `selector.c`, `selector_fd_set_nio` | Usa `F_GETFD` donde corresponde `F_GETFL` |
 | `selector.c`, `selector_register` | Compara `ufd > fd_size`; con `ufd == fd_size` no agranda |
-| `selector.c`, `handle_block_notifications` | Llama a los handlers con el mutex tomado: no llamar a `selector_notify_block` desde ellos |
+| `selector.c`, `handle_block_notifications` | Llamaba a los handlers con el mutex tomado: deadlock con un pool de hilos. **Corregido** |
+| `selector.c`, `selector_thread` | Se escribía en cada vuelta mientras otros hilos la leían. **Corregido** |
+| `selector.c`, `conf` | Era global y chocaba con cualquier otra `conf` al enlazar. **Corregido** |
+| `netutils.c`, `sockaddr_to_human` | Escribe `::1:80`, ambiguo. Usar `addr_to_str` |
 | `netutils.c` | `sock_blocking_*` son bloqueantes: no usar en el loop |
 | `socks5nio.c` (ejemplo) | Trata todo `recv <= 0` como error, incluido `EAGAIN` |
 | `socks5nio.c` (ejemplo) | `socksv5_done` aborta si un fd no estaba registrado |

@@ -46,7 +46,7 @@ static void
 version(void)
 {
     fprintf(stderr, "socks5v version 0.0\n"
-            "ITBA Protocolos de Comunicación 2025/1 -- Grupo X\n"
+            "ITBA Protocolos de Comunicación 2026/2 -- Grupo X\n"
             "AQUI VA LA LICENCIA\n");
 }
 
@@ -59,6 +59,7 @@ usage(const char* progname)
             "   -h               Imprime la ayuda y termina.\n"
             "   -l <SOCKS addr>  Dirección donde servirá el proxy SOCKS.\n"
             "   -L <conf  addr>  Dirección donde servirá el servicio de management.\n"
+            "   -N               Deshabilita los disectores de credenciales.\n"
             "   -p <SOCKS port>  Puerto entrante conexiones SOCKS.\n"
             "   -P <conf port>   Puerto entrante conexiones configuracion\n"
             "   -u <name>:<pass> Usuario y contraseña de usuario que puede usar el proxy. Hasta 10.\n"
@@ -74,7 +75,8 @@ parse_args(const int argc, char** argv, struct socks5args* args)
 {
     memset(args, 0, sizeof(*args)); // sobre todo para setear en null los punteros de users
 
-    args->socks_addr = "0.0.0.0";
+    // "::" acepta IPv4 e IPv6 (docs/decisiones.md, 9). Originalmente "0.0.0.0".
+    args->socks_addr = "::";
     args->socks_port = 1080;
 
     args->mng_addr = "127.0.0.1";
