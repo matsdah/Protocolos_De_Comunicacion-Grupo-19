@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <time.h>
@@ -208,22 +209,26 @@ done:
 static void *
 echo_accept(void *arg) {
     (void)arg;
+    // Pila chica: la prueba de escala tiene cientos de estos hilos.
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 256 * 1024);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     for(;;) {
         const int fd = accept(echo_listener, NULL, NULL);
         if(fd == -1) {
             if(errno == EINTR) {
                 continue;
             }
+            pthread_attr_destroy(&attr);
             return NULL;
         }
         atomic_fetch_add(&echo_active, 1);
         pthread_t t;
-        if(pthread_create(&t, NULL, echo_conn, (void *)(intptr_t)fd) != 0) {
+        if(pthread_create(&t, &attr, echo_conn, (void *)(intptr_t)fd) != 0) {
             close(fd);
             atomic_fetch_sub(&echo_active, 1);
-            continue;
         }
-        pthread_detach(t);
     }
 }
 
@@ -242,6 +247,8 @@ listen_loopback(struct sockaddr_in *addr) {
 }
 
 /* ---- Proxy --------------------------------------------------------------------- */
+
+#define CLIENTS_CEILING 2000
 
 static fd_selector        selector;
 static int                proxy_listener = -1;
@@ -278,7 +285,7 @@ setup(void) {
     ck_assert_ptr_nonnull(selector);
 
     const struct socks5args args = { .disectors_enabled = false };
-    config_init(&args, 200);
+    config_init(&args, CLIENTS_CEILING);
 
     echo_listener = listen_loopback(&echo_addr);
     atomic_store(&echo_active, 0);
@@ -756,6 +763,87 @@ START_TEST(test_many_concurrent_tunnels) {
 }
 END_TEST
 
+/*
+ * Escala (TODO.md: ≥500 clientes). Por túnel hay cuatro fds en el proceso (cliente,
+ * los dos del proxy y el eco): pasan de 1024, el límite de select.
+ */
+#define SCALE 600
+
+struct scale {
+    int         fd[SCALE];
+    int         max_fd;
+    bool        ok;
+    atomic_int  phase;      // 1: todos abiertos y probados; 2: el selector ya contó
+};
+
+static bool
+scale_phase_1(void *ctx) {
+    return atomic_load(&((struct scale *)ctx)->phase) >= 1;
+}
+
+static bool
+scale_echo(int fd, uint32_t id) {
+    uint32_t back;
+    return send_all(fd, &id, sizeof(id)) && recv_all(fd, &back, sizeof(back)) == sizeof(back)
+        && back == id;
+}
+
+static void *
+scale_body(void *arg) {
+    struct scale *sc = arg;
+    int opened = 0;
+    sc->ok = true;
+    for(; opened < SCALE && sc->ok; opened++) {
+        sc->fd[opened] = open_tunnel();
+        sc->ok = sc->fd[opened] != -1;
+        if(sc->fd[opened] > sc->max_fd) {
+            sc->max_fd = sc->fd[opened];
+        }
+    }
+    if(!sc->ok) {
+        opened--;
+    }
+    // Con todos abiertos, cada túnel sigue llevando sus propios bytes.
+    for(int i = 0; i < opened && sc->ok; i++) {
+        sc->ok = scale_echo(sc->fd[i], (uint32_t)i);
+    }
+    atomic_store(&sc->phase, 1);
+    while(atomic_load(&sc->phase) < 2) {
+        pause_ms(1);
+    }
+    for(int i = 0; i < opened; i++) {
+        close(sc->fd[i]);
+    }
+    return NULL;
+}
+
+START_TEST(test_scale) {
+    struct rlimit rl;
+    ck_assert_int_eq(getrlimit(RLIMIT_NOFILE, &rl), 0);
+    const rlim_t need = 4 * SCALE + 64;
+    if(rl.rlim_cur < need) {
+        ck_assert_msg(rl.rlim_max == RLIM_INFINITY || rl.rlim_max >= need,
+                      "el límite duro de fds no alcanza para la prueba");
+        rl.rlim_cur = need;
+        ck_assert_int_eq(setrlimit(RLIMIT_NOFILE, &rl), 0);
+    }
+
+    static struct scale sc;
+    sc = (struct scale) { .max_fd = -1 };
+    pthread_t t;
+    ck_assert_int_eq(pthread_create(&t, NULL, scale_body, &sc), 0);
+    ck_assert(run_until(scale_phase_1, &sc, 60000));
+    const unsigned open_now = conn_count();
+    atomic_store(&sc.phase, 2);
+    ck_assert(run_until(no_conns, NULL, 10000));
+    pthread_join(t, NULL);
+
+    ck_assert(sc.ok);
+    ck_assert_uint_eq(open_now, SCALE);
+    ck_assert_int_gt(sc.max_fd, 1024);
+}
+END_TEST
+
 /** abre un túnel y lo deja abierto hasta que el proxy lo cierre */
 static void *
 idle_tunnel_body(void *arg) {
@@ -817,6 +905,7 @@ suite(void) {
     tcase_add_test(tc, test_eof_mid_handshake);
     tcase_add_test(tc, test_max_clients_pauses_accept);
     tcase_add_test(tc, test_many_concurrent_tunnels);
+    tcase_add_test(tc, test_scale);
     tcase_add_test(tc, test_idle_timeout);
     tcase_add_test(tc, test_destroy_all_with_open_tunnels);
     suite_add_tcase(s, tc);
