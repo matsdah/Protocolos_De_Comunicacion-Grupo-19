@@ -15,7 +15,7 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] Pedir a la cátedra el parche `0002` (la numeración salta de 0001 a 0003; ver si falta algo)
 - [x] Acordar estructura de carpetas (p. ej. `src/server/`, `src/client/`, `src/shared/`) y actualizar el `Makefile`
 - [ ] Acordar convenciones: branches por feature, PRs/reviews, estilo de código, mensajes de commit
-- [ ] Completar `version()` en `src/server/args.c` (grupo y licencia)
+- [ ] Completar `version()` en `src/server/args.c` (grupo listo: 19; falta la licencia)
 
 ## 1. Núcleo SOCKSv5 — RFC 1928 (§1.1, §1.3, §1.4, §1.5, §2.2)
 - [ ] Parser `hello` (VER + NMETHODS + METHODS) usando `parser`/`buffer`, con tests
@@ -29,8 +29,8 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] `connect` no bloqueante (`EINPROGRESS` → OP_WRITE → `getsockopt(SO_ERROR)`)
 - [ ] Si un FQDN resuelve a varias IPs, probar la siguiente cuando una falla (§1.4)
 - [ ] Reply con todos los códigos posibles mapeando `errno`/`getaddrinfo` (0x01–0x08) y BND.ADDR/BND.PORT (§1.5)
-- [ ] Estado COPY: reenvío bidireccional con buffers, respetando escrituras parciales y backpressure
-- [ ] Cierre ordenado: half-close (`shutdown`) cuando un extremo termina de enviar
+- [x] Estado COPY: reenvío bidireccional con buffers, respetando escrituras parciales y backpressure
+- [x] Cierre ordenado: half-close (`shutdown`) cuando un extremo termina de enviar
 - [ ] Probar con `curl --socks5 ...` y `curl --socks5-hostname ...` (IPv4, IPv6, FQDN)
 
 ## 2. Autenticación usuario/contraseña — RFC 1929 (§1.2)
@@ -40,11 +40,11 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] Alta/baja/modificación de usuarios en runtime (ver §5)
 
 ## 3. Concurrencia, performance y robustez (§1.1, §2.3)
-- [ ] Soportar ≥ 500 clientes simultáneos (ojo: `select` limita a `FD_SETSIZE` = 1024 fds y cada cliente usa 2)
-- [ ] Timeouts para conexiones inactivas / handshakes colgados
+- [x] Soportar ≥ 500 clientes simultáneos (`epoll`; prueba: `test_scale` en `conn_test.c`, 600 túneles)
+- [x] Timeouts para conexiones inactivas / handshakes colgados (plazos por estado en `conn.c`)
 - [ ] Pool de estructuras de conexión (ya presente en el ejemplo)
-- [ ] Manejo de señales (SIGTERM/SIGINT → cierre limpio; ignorar SIGPIPE)
-- [ ] No cargar mensajes grandes en memoria; buffers de tamaño acotado (configurable)
+- [x] Manejo de señales (SIGTERM/SIGINT → cierre limpio; ignorar SIGPIPE). Prueba: `test/integration/signals_test.sh`
+- [x] No cargar mensajes grandes en memoria; buffers de tamaño acotado (configurable)
 - [ ] Pasar `valgrind` sin leaks ni accesos inválidos
 
 ## 4. Métricas (§1.6)
