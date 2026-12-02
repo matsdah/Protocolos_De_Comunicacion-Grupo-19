@@ -1,6 +1,7 @@
 #include "log_buffer.h"
 
 #include <errno.h>
+#include <stdarg.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -142,4 +143,36 @@ log_buffer_timestamp(char *dst, size_t size) {
         return 0;
     }
     return (size_t)n < size ? (size_t)n : size - 1;
+}
+
+void
+log_buffer_put(struct log_buffer_line *l, const char *fmt, ...) {
+    // Se reserva un byte para el '\n' final.
+    const size_t cap = sizeof(l->buf) - 1;
+    if(l->len >= cap) {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = vsnprintf(l->buf + l->len, cap - l->len, fmt, ap);
+    va_end(ap);
+    if(n > 0) {
+        l->len += (size_t)n < cap - l->len ? (size_t)n : cap - l->len - 1;
+    }
+}
+
+void
+log_buffer_put_escaped(struct log_buffer_line *l, const char *s) {
+    const size_t cap = sizeof(l->buf) - 1;
+    if(l->len < cap) {
+        l->len += log_buffer_escape(l->buf + l->len, cap - l->len, s);
+    }
+}
+
+void
+log_buffer_append_line(struct log_buffer *lb, struct log_buffer_line *l) {
+    if(l->len == 0 || l->buf[l->len - 1] != '\n') {
+        l->buf[l->len++] = '\n';
+    }
+    log_buffer_append(lb, l->buf, l->len);
 }

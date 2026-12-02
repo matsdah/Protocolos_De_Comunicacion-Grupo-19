@@ -64,4 +64,21 @@ size_t log_buffer_escape(char *dst, size_t size, const char *src);
 /** fecha actual en UTC, ISO 8601 con milisegundos. Retorna los bytes escritos */
 size_t log_buffer_timestamp(char *dst, size_t size);
 
+/* ---- Armado de una línea --------------------------------------------------- */
+
+/** línea en armado. Si algo no entra se trunca: nunca se escribe fuera */
+struct log_buffer_line {
+    char   buf[LOG_LINE_MAX];
+    size_t len;
+};
+
+/** agrega texto con formato printf */
+void log_buffer_put(struct log_buffer_line *l, const char *fmt, ...);
+
+/** agrega `s` escapado con log_buffer_escape() */
+void log_buffer_put_escaped(struct log_buffer_line *l, const char *s);
+
+/** agrega la línea al registro, garantizando que termine en '\n' aunque se haya truncado */
+void log_buffer_append_line(struct log_buffer *lb, struct log_buffer_line *l);
+
 #endif

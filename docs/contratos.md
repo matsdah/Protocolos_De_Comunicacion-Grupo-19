@@ -221,6 +221,25 @@ corresponde es `-`.
 Usuario y FQDN vienen de la red: todo byte fuera de `0x21`–`0x7E`, y la barra invertida, se escriben
 `\xHH`. Si no, un nombre con un salto de línea permitiría falsificar el registro.
 
+### Formato de credentials.log (segunda entrega)
+
+Mismas reglas que `access.log` (TAB, `-`, escapado). El archivo queda con permisos `0600` aunque ya
+existiera: contiene contraseñas.
+
+| # | Columna | Ejemplo |
+|---|---------|---------|
+| 1 | Fecha UTC, ISO 8601 con milisegundos | `2026-11-30T21:15:04.123Z` |
+| 2 | Id de conexión (une con `access.log`) | `412` |
+| 3 | Usuario del proxy | `juan` |
+| 4 | Origen | `200.1.2.3:53882` |
+| 5 | Destino pedido: FQDN y puerto (`-` si pidió una IP) | `pop.example.org:110` |
+| 6 | IP de destino | `192.168.1.10:110` |
+| 7 | Protocolo | `POP3` |
+| 8, 9 | Usuario y contraseña capturados | `alice`, `s3cr3t` |
+| 10 | `OK` si el servidor aceptó la contraseña, `ERR` si no | `OK` |
+
+Los dos registros se escriben con `log_buffer` (buffer de 1 MiB que se vuelca en cada vuelta).
+
 ## 9. Arranque y cierre
 
 Está implementado en `main.c`. El orden importa:
