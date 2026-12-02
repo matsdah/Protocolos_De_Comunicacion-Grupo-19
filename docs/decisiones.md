@@ -80,10 +80,11 @@ límite era de unos 506 clientes: (1024 − ~12 descriptores propios) / 2. Con `
 a ser el de descriptores del proceso. Cuidados:
 - `EPOLLERR` y `EPOLLHUP` se informan aunque no se pidan: con `OP_NOOP` hay que quitar el fd de
   epoll, o el loop consume el 100 % de CPU.
-- Puede haber eventos viejos de un fd ya cerrado en la misma tanda.
+- Puede haber eventos viejos de un fd ya cerrado en la misma tanda: cada registro lleva una
+  generación en `data.u64`, y los eventos de otra generación se descartan.
 - Usar `epoll_pwait` para conservar el aviso por señal de los trabajos bloqueantes.
 - No acepta archivos regulares, por eso el log se escribe aparte.
-- Hay que adaptar `selector_test.c`, que usa el límite viejo (`ITEMS_MAX_SIZE`).
+- `selector_test.c` se adaptó y prueba estos casos; `conn_test.c` abre 600 túneles a la vez.
 
 **DNS (5).** `getaddrinfo` corre en un pool de 32 hilos con cola limitada y plazo.
 - *Descartado:* un hilo por consulta; con miles de clientes son miles de hilos.
@@ -241,8 +242,8 @@ No bloquean la estructura.
 
 | Dónde | Problema |
 |-------|----------|
-| `selector.c`, `selector_fd_set_nio` | Usa `F_GETFD` donde corresponde `F_GETFL` |
-| `selector.c`, `selector_register` | Compara `ufd > fd_size`; con `ufd == fd_size` no agranda |
+| `selector.c`, `selector_fd_set_nio` | Usa `F_GETFD` donde corresponde `F_GETFL`. **Corregido** |
+| `selector.c`, `selector_register` | Compara `ufd > fd_size`; con `ufd == fd_size` no agranda. **Corregido** |
 | `selector.c`, `handle_block_notifications` | Llamaba a los handlers con el mutex tomado: deadlock con un pool de hilos. **Corregido** |
 | `selector.c`, `selector_thread` | Se escribía en cada vuelta mientras otros hilos la leían. **Corregido** |
 | `selector.c`, `conf` | Era global y chocaba con cualquier otra `conf` al enlazar. **Corregido** |

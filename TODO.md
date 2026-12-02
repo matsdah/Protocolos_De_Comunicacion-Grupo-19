@@ -40,7 +40,7 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] Alta/baja/modificación de usuarios en runtime (ver §5)
 
 ## 3. Concurrencia, performance y robustez (§1.1, §2.3)
-- [ ] Soportar ≥ 500 clientes simultáneos (ojo: `select` limita a `FD_SETSIZE` = 1024 fds y cada cliente usa 2)
+- [x] Soportar ≥ 500 clientes simultáneos (`epoll`; prueba: `test_scale` en `conn_test.c`, 600 túneles)
 - [x] Timeouts para conexiones inactivas / handshakes colgados (plazos por estado en `conn.c`)
 - [ ] Pool de estructuras de conexión (ya presente en el ejemplo)
 - [x] Manejo de señales (SIGTERM/SIGINT → cierre limpio; ignorar SIGPIPE). Prueba: `test/integration/signals_test.sh`
