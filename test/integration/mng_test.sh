@@ -101,8 +101,27 @@ client 'METRICS\n'
 contains "métricas" "conns_total "
 contains "métricas de respuestas" "replies_08 "
 
+# conn.c cuenta cada conexión al proxy. El handshake todavía falla, así que se cierra enseguida.
+if command -v nc >/dev/null 2>&1; then
+    for i in 1 2 3; do
+        printf '\005\001\002' | nc -q 1 127.0.0.1 "$SOCKS_PORT" >/dev/null 2>&1
+    done
+    sleep 0.3
+    client 'METRICS\n'
+    contains "las conexiones al proxy se cuentan" "conns_total 3"
+    contains "y se descuentan al cerrarse" "conns_current 0"
+else
+    echo "SALTEA conexiones al proxy (falta nc)"
+fi
+
 client 'CONFIG\nHELP\n'
+contains "configuración" "buffer_size 16384"
 contains "ayuda" "SET <opcion> <valor>"
+
+client 'SET idle_timeout_ms 60000\nCONFIG\n'
+contains "SET cambia la configuración en caliente" "idle_timeout_ms 60000"
+client 'SET buffer_size 12\n'
+contains "SET fuera de rango" "-ERR OUT_OF_RANGE"
 
 client 'ADDUSER juan otra\nUSERS\n'
 contains "error informado" "-ERR USER_EXISTS"

@@ -286,29 +286,26 @@ como global chocaría al enlazar con cualquier otra variable `conf`.
 
 Cada `.c` pendiente tiene una marca `STUB(dueño)`. `make stubs` las lista.
 
+Quedan solo los de Tony:
+
 | Stub | Qué hace | Para quién sirve |
 |------|----------|------------------|
-| `config` | Valores por defecto; `config_set` no conoce opciones | Tony, Mats |
-| `fd_limits` | 500 clientes | Santi |
-| `conn` | Acepta y cierra | – |
 | `resolver` | Rechaza todo | Santi |
-| `policy` | Permite todo | Tony |
-| `copy`, `handshake`, `connect` y parsers | Fallan o terminan en el acto | – |
+| `policy` | Permite todo | – |
+| `handshake`, `connect` y parsers (`hello`, `auth`, `request`, `reply`) | Fallan o terminan en el acto | – |
 | `dissector` | Nunca analiza | Santi |
 
-Ya implementados, porque sin ellos nadie puede ejecutar nada: `main`, `listener`, `addr`, `clock`.
+Implementados:
+- **Santi (A):** `main`, `listener`, `addr`, `clock`, `config` (con la tabla de `CONFIG`/`SET`),
+  `fd_limits`, `conn`, `copy` y el selector con `epoll`.
+- **Mats (C):** `users`, `metrics`, `access_log`, `credentials_log`, `mng`, `mng_cmd`, `log_buffer` y el
+  cliente.
+
 Revisarlos: hay que poder defenderlos.
 
-Implementados por Mats (rol C): `users`, `metrics`, `access_log`, `credentials_log`, `mng` y el cliente.
-`CONFIG` y `SET` ya funcionan contra `config_foreach` y `config_set`: muestran y cambian opciones en
-cuanto `config.c` tenga su tabla.
-
-Cómo avanzar sin esperar:
-- **Tony:** los parsers se prueban con un buffer. `handshake.c` se prueba con un `struct conn` armado
-  a mano: no hace E/S.
-- **Santi:** `conn.c` con un `handshake` provisorio que conecta a un destino fijo con
-  `connect_ctx_set_literal()`; `copy.c` no depende de SOCKS.
-- **Mats:** `mng` y el cliente hablan entre sí. `bin/socks5d` ya abre los dos puertos.
+Cómo avanzar con lo que falta (Tony): los parsers se prueban con un buffer, y `handshake.c` con un
+`struct conn` armado a mano, porque no hace E/S. `conn.c` y `copy.c` ya funcionan: `conn_test.c` tiene
+ejemplos de cómo levantar un túnel en una prueba.
 
 ## 12. Reglas de código
 

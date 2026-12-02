@@ -72,7 +72,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 - [x] Servidor de management escuchando en `-L` / `-P`, también no bloqueante dentro del mismo selector
 - [x] Comandos: consultar métricas
 - [x] Comandos: alta / baja / listado de usuarios
-- [x] Comandos: cambiar configuración en runtime (`CONFIG`/`SET`; falta la tabla de opciones en `config.c`, de Santi)
+- [x] Comandos: cambiar configuración en runtime (`CONFIG`/`SET` sobre la tabla de `config.c`)
 
 ## 6. Cliente de monitoreo/configuración (§2.5, §2.7)
 - [x] Aplicación cliente en C11 que implemente el protocolo de §5

@@ -1,7 +1,6 @@
 #include "mng.h"
 
 #include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -245,13 +244,6 @@ send_notice(int fd, const char *code, const char *text) {
     mng_cmd_out_free(&out);
 }
 
-static int
-set_nonblocking(int fd) {
-    // No se usa selector_fd_set_nio: lee las flags con F_GETFD (decisiones.md §7).
-    const int flags = fcntl(fd, F_GETFL, 0);
-    return flags == -1 ? -1 : fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-}
-
 static struct session *
 free_session(void) {
     for(size_t i = 0; i < CONFIG_MNG_SESSIONS_MAX; i++) {
@@ -275,7 +267,7 @@ passive_accept(struct selector_key *key) {
         close(fd);
         return;
     }
-    if(set_nonblocking(fd) == -1) {
+    if(selector_fd_set_nio(fd) == -1) {
         close(fd);
         return;
     }

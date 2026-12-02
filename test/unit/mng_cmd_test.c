@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "config.h"
 #include "metrics.h"
 #include "mng_cmd.h"
 #include "users.h"
@@ -14,6 +15,8 @@ static char                   reply[8192];
 
 static void
 setup(void) {
+    const struct socks5args args = { .disectors_enabled = true };
+    config_init(&args, 5056);
     users_init();
     metrics_init();
     mng_cmd_session_init(&session, "admin", "s3cr3t");
@@ -157,10 +160,25 @@ END_TEST
 
 START_TEST(test_config_commands) {
     login();
-    // La tabla de opciones es de config.c: acá solo se prueba el formato.
+    // Los rangos de cada opción los prueba config_test.c: acá, que el protocolo los traduzca.
     const char *r = run("CONFIG");
     ck_assert(strncmp(r, "+OK\r\n", 5) == 0);
-    ck_assert_str_eq(r + strlen(r) - 3, ".\r\n");
+    ck_assert_ptr_nonnull(strstr(r, "\r\nbuffer_size 16384\r\n"));
+    ck_assert_ptr_nonnull(strstr(r, "\r\nallow_no_auth false\r\n"));
+    ck_assert_str_eq(r + strlen(r) - 5, "\r\n.\r\n");
+
+    ck_assert_str_eq(run("SET idle_timeout_ms 60000"), "+OK\r\n");
+    ck_assert_uint_eq(config_get()->idle_timeout_ms, 60000);
+    ck_assert_ptr_nonnull(strstr(run("CONFIG"), "\r\nidle_timeout_ms 60000\r\n"));
+
+    ck_assert_str_eq(run("SET allow_no_auth true"), "+OK\r\n");
+    ck_assert(config_get()->allow_no_auth);
+
+    ck_assert_str_eq(run("SET buffer_size 12"),
+                     "-ERR OUT_OF_RANGE fuera de los limites permitidos\r\n");
+    ck_assert_uint_eq(config_get()->buffer_size, 16384);
+    ck_assert_str_eq(run("SET allow_no_auth quizas"),
+                     "-ERR INVALID_VALUE no se entiende el valor\r\n");
     ck_assert_str_eq(run("SET no_existe_esta_opcion 1"),
                      "-ERR UNKNOWN_OPTION la opcion no existe\r\n");
     ck_assert(strncmp(run("SET buffer_size"), "-ERR SYNTAX ", 12) == 0);
