@@ -47,8 +47,12 @@ main ─► todos
 conn ─► handshake, connect, copy, resolver, users*, metrics, access_log, config
 handshake ─► hello, auth, request, reply, resolver, connect, users, metrics, access_log, config
 connect ─► conn, policy, reply, config            copy ─► conn, dissector, metrics, config
-mng ─► users, metrics, config, listener
+mng ─► mng_cmd, config            mng_cmd ─► users, metrics, config
+access_log, credentials_log ─► log_buffer, addr            log_buffer ─► metrics
 ```
+
+`mng_cmd` interpreta el protocolo de administración sin tocar sockets; toda la E/S de las sesiones está
+en `mng.c`. Es el mismo reparto que entre `conn.c` y los parsers del handshake.
 
 `hello`, `auth`, `request`, `reply`, `users`, `metrics`, `access_log`, `config`, `addr` y `clock` **no
 incluyen `conn.h`**. Es lo que permite probarlos sin sockets. (*) `conn` no llama a `users`: usa la
@@ -283,11 +287,9 @@ Cada `.c` pendiente tiene una marca `STUB(dueño)`. `make stubs` las lista.
 
 | Stub | Qué hace | Para quién sirve |
 |------|----------|------------------|
-| `users` | Solo existe `test:test` | Tony |
-| `metrics`, `access_log`, `credentials_log` | No hacen nada | Santi, Tony |
 | `config` | Valores por defecto; `config_set` no conoce opciones | Tony, Mats |
 | `fd_limits` | 500 clientes | Santi |
-| `conn`, `mng` | Aceptan y cierran | – |
+| `conn` | Acepta y cierra | – |
 | `resolver` | Rechaza todo | Santi |
 | `policy` | Permite todo | Tony |
 | `copy`, `handshake`, `connect` y parsers | Fallan o terminan en el acto | – |
@@ -295,6 +297,10 @@ Cada `.c` pendiente tiene una marca `STUB(dueño)`. `make stubs` las lista.
 
 Ya implementados, porque sin ellos nadie puede ejecutar nada: `main`, `listener`, `addr`, `clock`.
 Revisarlos: hay que poder defenderlos.
+
+Implementados por Mats (rol C): `users`, `metrics`, `access_log`, `credentials_log`, `mng` y el cliente.
+`CONFIG` y `SET` ya funcionan contra `config_foreach` y `config_set`: muestran y cambian opciones en
+cuanto `config.c` tenga su tabla.
 
 Cómo avanzar sin esperar:
 - **Tony:** los parsers se prueban con un buffer. `handshake.c` se prueba con un `struct conn` armado
