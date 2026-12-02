@@ -111,6 +111,14 @@ code "salida 1 si hubo -ERR" 1
 client 'NOEXISTE\n'
 contains "comando desconocido" "-ERR UNKNOWN_COMMAND"
 
+client 'QUIT\nUSERS\n'
+code "lo que sigue a QUIT no se envía" 0
+
+OUT=$(head -c 8192 /dev/zero | tr '\0' 'A' | "$CLIENT" -P "$PORT" 2>&1)
+CODE=$?
+contains "comando demasiado largo al final de la entrada" "demasiado largo"
+code "salida 1 con un comando demasiado largo" 1
+
 OUT=$(printf 'USERS\n' | SOCKS5_ADMIN_PASS=mal "$CLIENT" -P "$PORT" 2>&1)
 CODE=$?
 contains "credenciales del administrador inválidas" "AUTH_FAILED"

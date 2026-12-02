@@ -109,9 +109,9 @@ read_line(int fd, struct mng_conn_reader *r, char *line, size_t cap) {
     }
 }
 
-/** saludo y AUTH. Retorna false explicando el motivo por stderr */
+/** saludo y AUTH con la línea ya armada. Retorna false explicando el motivo por stderr */
 static bool
-open_session(int fd, struct mng_conn_reader *srv) {
+open_session(int fd, struct mng_conn_reader *srv, const char *auth) {
     char line[MNG_LINE_MAX];
 
     if(!read_line(fd, srv, line, sizeof(line))) {
@@ -124,18 +124,6 @@ open_session(int fd, struct mng_conn_reader *srv) {
         return false;
     }
 
-    const char *user = getenv(MNG_ENV_USER);
-    const char *pass = getenv(MNG_ENV_PASS);
-    if(user == NULL || pass == NULL) {
-        fprintf(stderr, "faltan las variables de entorno %s y %s\n", MNG_ENV_USER, MNG_ENV_PASS);
-        return false;
-    }
-    char auth[MNG_LINE_MAX];
-    const int n = snprintf(auth, sizeof(auth), MNG_CMD_AUTH " %s %s", user, pass);
-    if(n < 0 || n > CMD_MAX) {
-        fprintf(stderr, "credenciales demasiado largas\n");
-        return false;
-    }
     if(!mng_conn_send_line(fd, auth) || !read_line(fd, srv, line, sizeof(line))) {
         fprintf(stderr, "se perdió la conexión al autenticarse\n");
         return false;
@@ -189,12 +177,15 @@ on_server_line(struct session *s, const char *line) {
     s->prompt = true;
 }
 
-/** envía las líneas completas de la entrada mientras haya lugar en la cola */
+/**
+ * Envía las líneas completas de la entrada mientras haya lugar en la cola. Después
+ * de QUIT no envía nada más: el servidor cierra y esos comandos no tendrían respuesta.
+ */
 static bool
 send_input_lines(struct session *s) {
     char line[CMD_MAX + 1];
 
-    while(pending.count < PENDING_MAX) {
+    while(!s->quit_sent && pending.count < PENDING_MAX) {
         const enum mng_conn_line st = mng_conn_next(&s->in, line, sizeof(line));
         if(st == MNG_CONN_NONE) {
             break;
@@ -231,9 +222,16 @@ read_input(struct session *s) {
         return;
     }
     s->in_eof = true;
-    // Una última línea sin '\n' también es un comando.
-    if(s->in.len > 0 && s->in.len < sizeof(s->in.buf)) {
+    if(s->in.len > 0) {
+        // Una última línea sin '\n' también es un comando. Siempre hay lugar para el
+        // '\n': mng_conn_fill vacía el buffer lleno antes de leer.
         s->in.buf[s->in.len++] = '\n';
+    } else if(s->in.discarding) {
+        // La entrada terminó en medio de una línea demasiado larga que ya se descartó
+        // entera: no queda nada en el buffer que la reporte.
+        s->in.discarding = false;
+        fprintf(stderr, "comando demasiado largo (máximo %d caracteres)\n", CMD_MAX);
+        s->errors++;
     }
 }
 
@@ -249,7 +247,7 @@ run(struct session *s) {
         }
         fflush(stdout);
 
-        const bool want_input = !s->in_eof && pending.count < PENDING_MAX;
+        const bool want_input = !s->in_eof && !s->quit_sent && pending.count < PENDING_MAX;
         struct pollfd fds[2] = {
             { .fd = s->fd, .events = POLLIN },
             { .fd = want_input ? STDIN_FILENO : -1, .events = POLLIN },
@@ -293,6 +291,20 @@ main(int argc, char **argv) {
     struct client_args args;
     client_args_parse(argc, argv, &args);
 
+    // Las credenciales se revisan antes de conectarse: sin ellas no hay sesión posible.
+    const char *user = getenv(MNG_ENV_USER);
+    const char *pass = getenv(MNG_ENV_PASS);
+    if(user == NULL || pass == NULL) {
+        fprintf(stderr, "faltan las variables de entorno %s y %s\n", MNG_ENV_USER, MNG_ENV_PASS);
+        return EXIT_NO_SESSION;
+    }
+    char auth[MNG_LINE_MAX];
+    const int n = snprintf(auth, sizeof(auth), MNG_CMD_AUTH " %s %s", user, pass);
+    if(n < 0 || n > CMD_MAX) {
+        fprintf(stderr, "credenciales demasiado largas\n");
+        return EXIT_NO_SESSION;
+    }
+
     static struct session s;
     s.tty    = isatty(STDIN_FILENO);
     s.prompt = true;
@@ -301,7 +313,7 @@ main(int argc, char **argv) {
     if(s.fd == -1) {
         return EXIT_NO_SESSION;
     }
-    if(!open_session(s.fd, &s.srv)) {
+    if(!open_session(s.fd, &s.srv, auth)) {
         close(s.fd);
         return EXIT_NO_SESSION;
     }
