@@ -14,6 +14,9 @@
  *
  * Solo se usa desde el hilo principal. Escribir nunca falla para quien llama: si el
  * disco falla, las líneas descartadas se cuentan con metrics_log_lost().
+ *
+ * Limitación: si el disco falla a mitad de una línea (disco lleno), queda media
+ * línea en el archivo y la siguiente que se escriba se pega a ella.
  */
 
 /** tamaño del buffer en memoria de cada registro */

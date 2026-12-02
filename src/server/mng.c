@@ -332,7 +332,10 @@ mng_tick(int64_t now_ms) {
     for(size_t i = 0; i < CONFIG_MNG_SESSIONS_MAX; i++) {
         struct session *s = &sessions[i];
         if(s->used && now_ms >= s->deadline) {
-            send_notice(s->fd, MNG_E_TIMEOUT, "se vencio el plazo");
+            // Con una respuesta a medio enviar, el aviso quedaría en el medio de ella.
+            if(s->out.len == 0) {
+                send_notice(s->fd, MNG_E_TIMEOUT, "se vencio el plazo");
+            }
             session_close(s);
         }
     }
