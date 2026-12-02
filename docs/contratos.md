@@ -28,7 +28,7 @@ Lo que encontró ya está incorporado:
 | `limits.h` tapaba al `<limits.h>` del sistema | Se llama `fd_limits.h` |
 | `buffer.h` y `selector.h` no compilaban solos | Se agregaron sus `#include` |
 
-No se probó con `epoll`: se usó el selector de la cátedra.
+Después se pasó a `epoll` (§10) y se repitieron todas las pruebas.
 
 ## 2. Capas
 
@@ -269,15 +269,16 @@ En cada vuelta: `selector_select` → `conn_tick` → `mng_tick` → volcado de 
 
 ## 10. Selector y epoll
 
-`selector.h` **no cambia**. Al reemplazar el interior por `epoll` hay que conservar:
+`selector.h` **no cambia**. El interior usa `epoll`, por nivel como `select`, y conserva:
 - `handle_read` ante error o cierre si hay interés de lectura, y `handle_write` si lo hay de
   escritura (como hace `select`). `EPOLLERR` y `EPOLLHUP` llegan aunque no se pidan.
-- Con `OP_NOOP` no llega ningún evento: quitar el fd de epoll.
-- Un fd desregistrado durante una vuelta no recibe eventos de esa vuelta.
+- Con `OP_NOOP` no llega ningún evento: el fd sale de epoll.
+- Un fd desregistrado durante una vuelta no recibe eventos de esa vuelta, ni el fd que reusa su
+  número: cada registro lleva una generación en el evento.
 - Los handlers corren sin el mutex tomado.
 - La espera sigue desbloqueando solo la señal de notificación (`epoll_pwait`).
 
-Cambios ya hechos a las librerías de la cátedra: `selector.c` (mutex, `selector_thread`, `conf`
+Cambios ya hechos a las librerías de la cátedra: `selector.c` (`epoll`, mutex, `selector_thread`, `conf`
 estática), `stm` (`on_timeout`), `buffer.h` y `selector.h` (`#include`). `conf` es `static` porque
 como global chocaría al enlazar con cualquier otra variable `conf`.
 
