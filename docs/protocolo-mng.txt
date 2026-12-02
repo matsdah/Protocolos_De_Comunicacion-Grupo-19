@@ -336,8 +336,10 @@ Terminología
    - El cliente termina normalmente con QUIT.
    - El servidor cierra después de responder a QUIT, al tercer AUTH
      fallido, al vencer un plazo y cuando envía BUSY.
-   - Si el cliente cierra sin QUIT, el servidor descarta las respuestas
-     pendientes y libera la sesión.
+   - Si el cliente cierra su escritura sin QUIT (por ejemplo, al
+     terminar de leer un archivo de comandos), el servidor responde los
+     comandos completos que ya recibió y después cierra.  Si el cliente
+     cerró del todo, las respuestas pendientes se descartan.
    - Al apagarse el servidor (SIGTERM) se cierran todas las sesiones.
 
 
