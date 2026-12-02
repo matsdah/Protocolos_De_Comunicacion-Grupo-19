@@ -88,7 +88,8 @@ Terminología
       -ERR SP CÓDIGO [SP texto] CRLF
 
    CÓDIGO es una de las palabras de la sección 5 y es lo que DEBE mirar
-   un programa.  El texto es para personas y puede cambiar.
+   un programa.  El texto es para personas y puede cambiar; como toda
+   línea del protocolo, es ASCII (sin tildes).
 
    Respuesta de varias líneas: una línea +OK, cero o más líneas de
    datos y una línea con un solo punto:
@@ -156,7 +157,7 @@ Terminología
       S: +OK autenticado
 
       C: AUTH admin otra
-      S: -ERR AUTH_FAILED credenciales inválidas
+      S: -ERR AUTH_FAILED credenciales invalidas
 
    Al tercer intento fallido el servidor responde -ERR AUTH_FAILED y
    cierra la conexión.
@@ -240,7 +241,7 @@ Terminología
    autenticadas no se ven afectadas.
 
       C: PASSWD juan nueva
-      S: +OK contraseña cambiada
+      S: +OK clave cambiada
 
 4.7. CONFIG
 
@@ -266,10 +267,10 @@ Terminología
       S: +OK
 
       C: SET buffer_size 12
-      S: -ERR OUT_OF_RANGE fuera de los límites permitidos
+      S: -ERR OUT_OF_RANGE fuera de los limites permitidos
 
       C: SET color azul
-      S: -ERR UNKNOWN_OPTION la opción no existe
+      S: -ERR UNKNOWN_OPTION la opcion no existe
 
    Cuándo hace efecto cada cambio está documentado en
    src/server/config.h (por ejemplo, el tamaño de buffer vale para las
@@ -282,7 +283,7 @@ Terminología
 
       C: HELP
       S: +OK comandos
-      S: AUTH usuario contraseña
+      S: AUTH <usuario> <clave>
       S: METRICS
       S:   ...
       S: .
