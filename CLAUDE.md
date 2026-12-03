@@ -15,8 +15,8 @@ Antes de tocar código, leer:
 - `docs/division-trabajo.md`: dueño de cada archivo (Santi = E/S, Tony = SOCKS, Mats = administración).
 - `docs/protocolo-mng.txt`: especificación del protocolo de administración (SOCKS5-ADMIN). Si cambia el
   comportamiento de `mng`/`mng_cmd` o del cliente, se actualiza en el mismo commit.
-- `docs/enunciado-2026-2-r0.txt`: enunciado. `TODO.md`: avance. `docs/informe.md`: plantilla del informe
-  con el responsable de cada parte.
+- `docs/enunciado-2026-2-r0.txt`: enunciado. `TODO.md`: avance. El informe se redacta en un Google Doc
+  aparte, fuera del repositorio.
 
 ## Comandos
 
