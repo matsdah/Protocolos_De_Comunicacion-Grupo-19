@@ -1,4 +1,4 @@
-# Proxy SOCKSv5 - Grupo 19
+# EstoiSocks: proxy SOCKSv5 - Grupo 19
 
 Trabajo Práctico Especial de **Protocolos de Comunicación** (ITBA), 2º cuatrimestre 2026.
 
@@ -60,6 +60,8 @@ SOCKS_TEST_WRAPPER="valgrind --error-exitcode=99 --leak-check=full --track-fds=y
 ## Ejecución
 
 ### Servidor
+
+El servidor, EstoiSocks, es el ejecutable `bin/socks5d`.
 
 ```sh
 export SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto

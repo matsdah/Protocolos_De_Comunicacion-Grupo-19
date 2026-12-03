@@ -45,7 +45,7 @@ user(char* s, struct users* user)
 static void
 version(void)
 {
-    fprintf(stderr, "socks5v version 0.0\n"
+    fprintf(stderr, "EstoiSocks version 0.0\n"
             "ITBA Protocolos de Comunicación 2026/2 -- Grupo 19\n"
             "Licencia: pendiente de definir\n");
 }
@@ -54,6 +54,8 @@ static void
 usage(const char* progname)
 {
     fprintf(stderr,
+            "EstoiSocks: proxy SOCKSv5\n"
+            "\n"
             "Usage: %s [OPTION]...\n"
             "\n"
             "   -h               Imprime la ayuda y termina.\n"

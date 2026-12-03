@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Proyecto
 
-TP Especial de Protocolos de Comunicación (ITBA, 2026/2): proxy SOCKSv5 (RFC 1928 + auth RFC 1929)
+TP Especial de Protocolos de Comunicación (ITBA, 2026/2): EstoiSocks (binario `socks5d`), proxy SOCKSv5 (RFC 1928 + auth RFC 1929)
 en **C11**, con E/S no bloqueante multiplexada, un protocolo de administración propio y su cliente.
 Todo el repo (código, comentarios, docs, commits) está en español.
 
