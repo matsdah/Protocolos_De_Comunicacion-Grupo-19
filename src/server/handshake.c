@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 
 #include "access_log.h"
+#include "clock.h"
 #include "config.h"
 #include "conn.h"
 #include "connect.h"
@@ -21,8 +22,6 @@
  * Solo funciones de handshake.h son públicas: conn_test.c las reemplaza por unas de
  * juguete y el enlazador no debe traer este objeto (todo lo demás es static).
  */
-
-/* STUB(Tony): resolve_done responde 0x01 hasta el paso 4d (conectar con lo resuelto). */
 
 static void
 handshake_log(struct conn *c, enum access_event event) {
@@ -181,14 +180,26 @@ request_read_process(struct conn *c) {
 
 unsigned
 resolve_done(struct conn *c) {
-    // Transitorio (paso 4c): con el pool andando, el job se retira siempre (resolver.h,
-    // regla 4) y la lista se libera. Todavía no se conecta: 0x01, como un pool sin iniciar.
+    // El job se retira una sola vez (resolver.h, regla 4); deja dns_job en NULL.
     struct addrinfo *result = NULL;
-    resolver_take(&c->dns_job, &result);
-    if(result != NULL) {
-        freeaddrinfo(result);
+    const int error = resolver_take(&c->dns_job, &result);
+    // El aviso puede atenderse con el plazo ya vencido: cada vuelta atiende el selector antes
+    // que conn_tick (main.c). Vencido es vencido: se responde como resolve_timeout y no se
+    // intenta conectar (R-38).
+    if(c->deadline != 0 && clock_now_ms() >= c->deadline) {
+        if(result != NULL) {
+            freeaddrinfo(result);
+        }
+        return resolve_timeout(c);
     }
-    return handshake_fail(c, SOCKS_REPLY_GENERAL_FAILURE);
+    if(error != 0 || result == NULL) {
+        // Nombre inexistente 0x04; el resto, 0x01 (decisión 14, R-08).
+        return handshake_fail(c, error != 0 ? reply_from_gai(error) : SOCKS_REPLY_GENERAL_FAILURE);
+    }
+    // La lista pasa a connect_ctx (la libera connect_ctx_destroy) antes de intentar: las
+    // candidatas se prueban en el orden de getaddrinfo (decisión 13).
+    connect_ctx_set_resolved(&c->connect, result);
+    return connect_start(c);
 }
 
 unsigned

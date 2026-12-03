@@ -8,10 +8,12 @@
 #include <unistd.h>
 
 #include "access_log.h"
+#include "clock.h"
 #include "config.h"
 #include "conn.h"
 #include "handshake.h"
 #include "metrics.h"
+#include "policy.h"
 #include "resolver.h"
 #include "selector.h"
 #include "tests.h"
@@ -25,8 +27,7 @@
  * lugar de llamada).
  *
  * El camino de un pedido a una IP literal termina en connect_start: se prueba con
- * connect.c (paso 3b). resolve_done, con un job real del resolver: hasta el paso 4d
- * responde 0x01.
+ * connect.c (paso 3b). resolve_done se prueba con un job real del resolver.
  */
 
 #define CAP CONFIG_BUFFER_MIN
@@ -773,7 +774,7 @@ START_TEST(test_resolve_timeout) {
 }
 END_TEST
 
-/* ---- resolve_done con un job real (paso 4c, transitorio) ----------------------- */
+/* ---- resolve_done con un job real ---------------------------------------------- */
 
 /*
  * Un selector y un pool de un hilo de verdad: el aviso llega como en conn.c. dns_fds[0] es
@@ -793,6 +794,7 @@ static bool dns_arrived;
 
 static void
 dns_release(void) {
+    policy_set_management(NULL);
     if(dns_pool) {
         resolver_destroy();
         dns_pool = false;
@@ -854,10 +856,15 @@ dns_teardown(void) {
 
 /*
  * Pedido con FQDN "127.0.0.1" (getaddrinfo lo resuelve sin DNS): queda en RESOLVING con un
- * job; al llegar el aviso, resolve_done lo retira, deja dns_job en NULL, libera la lista
- * (valgrind) y responde 0x01 con el FQDN en el registro.
+ * job; al llegar el aviso, resolve_done lo retira (dns_job en NULL), entrega la lista a
+ * connect_ctx y llama a connect_start. Para no depender de conn.c, la candidata es la
+ * dirección de la administración: la política la rechaza antes de crear un socket (0x02,
+ * decisión 15) y el registro muestra que se consideró. La lista la libera free_conn con
+ * connect_ctx_destroy (valgrind).
  */
-START_TEST(test_resolve_done_takes_job) {
+/** pide "127.0.0.1" por nombre y espera el aviso del pool: la conexión queda en RESOLVING */
+static struct conn *
+resolving_conn(void) {
     static const uint8_t req[] = { 0x05, 0x01, 0x00, 0x03, 9, '1', '2', '7', '.', '0', '.',
                                    '0', '.', '1', 0x00, 0x50 };
     struct conn *c = new_conn();
@@ -872,9 +879,43 @@ START_TEST(test_resolve_done_takes_job) {
         ck_assert_int_eq(selector_select(dns_selector), SELECTOR_SUCCESS);
     }
     ck_assert_msg(dns_arrived, "el aviso del resolver no llegó");
+    return c;
+}
+
+START_TEST(test_resolve_done_connects_to_result) {
+    struct sockaddr_in mng = { .sin_family = AF_INET, .sin_port = htons(80) };
+    inet_pton(AF_INET, "127.0.0.1", &mng.sin_addr);
+    policy_set_management((const struct sockaddr *)&mng);
+    struct conn *c = resolving_conn();
+    c->deadline = clock_now_ms() + 60 * 1000;           /* como lo fija conn.c al llegar */
 
     const unsigned next = resolve_done(c);
     ck_assert_ptr_null(c->dns_job);
+    ck_assert_ptr_nonnull(c->connect.resolved);         /* la lista es de connect_ctx */
+    ck_assert_int_eq(c->origin_fd, -1);                 /* no se creó ningún socket */
+    const uint8_t expected[] = { 0x05, 0x02, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_REPLY_WRITE);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 1);
+    ck_assert_ptr_nonnull(strstr(log, "\tREJECT\t7\t-\t192.0.2.50:53882\t127.0.0.1:80\t127.0.0.1:80\t02\t"));
+    free_conn(c);
+}
+END_TEST
+
+/*
+ * El aviso llega con el plazo del DNS ya vencido, antes de que conn_tick lo vea (main.c
+ * atiende el selector primero): se responde 0x01, como resolve_timeout, se retira el job,
+ * se libera la lista (no pasa a connect_ctx) y no se considera ninguna candidata (R-38).
+ */
+START_TEST(test_resolve_done_after_deadline) {
+    struct conn *c = resolving_conn();
+    c->deadline = clock_now_ms() - 1;
+
+    const unsigned next = resolve_done(c);
+    ck_assert_ptr_null(c->dns_job);
+    ck_assert_ptr_null(c->connect.resolved);            /* la lista ya se liberó */
+    ck_assert_int_eq(c->origin_fd, -1);
     const uint8_t expected[] = { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
     ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
     ck_assert_uint_eq(next, CONN_REPLY_WRITE);
@@ -941,7 +982,8 @@ suite(void) {
     TCase *dns = tcase_create("resolución");
     tcase_add_checked_fixture(dns, dns_setup, dns_teardown);
     tcase_set_timeout(dns, 10);
-    tcase_add_test(dns, test_resolve_done_takes_job);
+    tcase_add_test(dns, test_resolve_done_connects_to_result);
+    tcase_add_test(dns, test_resolve_done_after_deadline);
     suite_add_tcase(s, dns);
 
     return s;

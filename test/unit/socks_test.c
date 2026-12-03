@@ -1,7 +1,15 @@
 /**
  * socks_test.c - SOCKSv5 de punta a punta, dentro del proceso: conn.c, copy.c, handshake.c,
- * connect.c, el selector, metrics y access.log reales. Solo el resolver sigue siendo stub
- * (Hito 2), así que se pide siempre una IP.
+ * connect.c, resolver.c, el selector, metrics y access.log reales.
+ *
+ * Tres funciones de libc se reemplazan en todo el binario (se definen acá; el enlazador las
+ * usa en lugar de las de libc), para controlar lo que no depende del proxy:
+ *   - getaddrinfo/freeaddrinfo: nombres de prueba con listas, errores y demoras conocidas
+ *     (el getaddrinfo real se prueba en handshake_test.c y con un DNS controlado fuera del
+ *     repo);
+ *   - socket/connect: anotan los intentos del proxy hacia el origen (los del hilo principal,
+ *     mientras la prueba graba) y pueden forzar un fallo IPv6. Todo lo demás va directo al
+ *     sistema con syscall(), así que los clientes y el eco no cambian.
  *
  * Este hilo corre el selector, como main.c. Cada cliente es un hilo con un socket bloqueante
  * que habla SOCKS byte a byte; el origen es un eco que anota desde qué dirección le llega
@@ -14,6 +22,9 @@
  * para la preparación: si setup() falla, check no llama a teardown(), así que setup() libera
  * lo que ya adquirió antes de informar la falla (R-25).
  */
+/* syscall(): glibc la declara con _DEFAULT_SOURCE. No se usa _GNU_SOURCE: cambiaría el tipo
+ * del segundo parámetro de connect() y la definición de abajo ya no coincidiría. */
+#define _DEFAULT_SOURCE
 #include <check.h>
 
 #include <arpa/inet.h>
@@ -28,7 +39,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <netdb.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -44,6 +57,257 @@
 #include "tests.h"
 #include "users.h"
 
+/* ---- getaddrinfo, socket y connect de juguete ------------------------------------ */
+
+/* Sin _GNU_SOURCE glibc no define EAI_NODATA (R-08); su valor en glibc es -5. Es lo que
+ * devuelve getaddrinfo ante NOERROR sin registros A ni AAAA (medido con glibc 2.39). */
+#ifndef EAI_NODATA
+#define EAI_NODATA (-5)
+#endif
+
+#define LIST_MAX 4
+#define GRAB_MAX 16
+
+static pthread_mutex_t fk_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  fk_cond  = PTHREAD_COND_INITIALIZER;
+
+/** un intento del proxy hacia el origen: socket() o connect() */
+struct attempt {
+    char                    op;         /* 's' socket, 'c' connect */
+    int                     family;
+    int                     error;      /* errno, o 0 */
+    struct sockaddr_storage addr;       /* solo connect */
+};
+
+static struct {
+    /* getaddrinfo */
+    bool            hold;               /* "lento.test" espera hasta que se suelte */
+    unsigned        entered;            /* llamadas que empezaron */
+    int             lists_alive;
+    unsigned        frees;
+    /* socket/connect */
+    pthread_t       main_thread;        /* el que corre el selector */
+    bool            grabbing;           /* anotar intentos */
+    bool            no_ipv6_sockets;    /* socket(AF_INET6) del proxy falla con EAFNOSUPPORT */
+    uint16_t        marked_port;        /* connect a [::1]:marked_port falla con ECONNREFUSED */
+    struct attempt  attempts[GRAB_MAX];
+    unsigned        nattempts;
+} fk;
+
+struct fake_node {
+    struct addrinfo         ai;         /* primero: freeaddrinfo libera el nodo con él */
+    struct sockaddr_storage ss;
+};
+
+static struct addrinfo *
+fake_node(const char *ip, uint16_t port) {
+    struct fake_node *n = calloc(1, sizeof(*n));
+    if(n == NULL) {
+        return NULL;
+    }
+    n->ai.ai_socktype = SOCK_STREAM;
+    n->ai.ai_protocol = IPPROTO_TCP;
+    n->ai.ai_addr     = (struct sockaddr *)&n->ss;
+    struct sockaddr_in  *in  = (struct sockaddr_in *)&n->ss;
+    struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&n->ss;
+    if(inet_pton(AF_INET, ip, &in->sin_addr) == 1) {
+        in->sin_family = AF_INET;
+        in->sin_port   = htons(port);
+        n->ai.ai_family  = AF_INET;
+        n->ai.ai_addrlen = sizeof(*in);
+    } else if(inet_pton(AF_INET6, ip, &in6->sin6_addr) == 1) {
+        in6->sin6_family = AF_INET6;
+        in6->sin6_port   = htons(port);
+        n->ai.ai_family  = AF_INET6;
+        n->ai.ai_addrlen = sizeof(*in6);
+    } else {
+        free(n);
+        return NULL;
+    }
+    return &n->ai;
+}
+
+/*
+ * Nombres de prueba:
+ *   eco.test      -> 127.0.0.1
+ *   mixta.test    -> ::1 y después 127.0.0.1 (decisión 13: en este orden)
+ *   lento.test    -> 127.0.0.1, después de que la prueba lo suelte (fk.hold)
+ *   nx.test       -> EAI_NONAME      temporal.test -> EAI_AGAIN
+ *   sindatos.test -> EAI_NODATA (lo que glibc 2.39 devuelve ante NOERROR sin registros, R-08)
+ *   una IP        -> esa IP
+ */
+int
+getaddrinfo(const char *node, const char *service, const struct addrinfo *hints,
+            struct addrinfo **res) {
+    (void)hints;
+    *res = NULL;
+    const uint16_t port = (uint16_t)atoi(service != NULL ? service : "0");
+    pthread_mutex_lock(&fk_mutex);
+    fk.entered++;
+    pthread_cond_broadcast(&fk_cond);
+    if(strcmp(node, "lento.test") == 0) {
+        while(fk.hold) {
+            pthread_cond_wait(&fk_cond, &fk_mutex);
+        }
+    }
+    pthread_mutex_unlock(&fk_mutex);
+
+    const char *ips[LIST_MAX] = { 0 };
+    if(strcmp(node, "nx.test") == 0) {
+        return EAI_NONAME;
+    } else if(strcmp(node, "temporal.test") == 0) {
+        return EAI_AGAIN;
+    } else if(strcmp(node, "sindatos.test") == 0) {
+        return EAI_NODATA;
+    } else if(strcmp(node, "eco.test") == 0 || strcmp(node, "lento.test") == 0) {
+        ips[0] = "127.0.0.1";
+    } else if(strcmp(node, "mixta.test") == 0) {
+        ips[0] = "::1";
+        ips[1] = "127.0.0.1";
+    } else {
+        struct in6_addr probe;
+        if(inet_pton(AF_INET, node, &probe) != 1 && inet_pton(AF_INET6, node, &probe) != 1) {
+            return EAI_NONAME;      /* ningún otro nombre existe */
+        }
+        ips[0] = node;
+    }
+    struct addrinfo **tail = res;
+    for(int k = 0; k < LIST_MAX && ips[k] != NULL; k++) {
+        *tail = fake_node(ips[k], port);
+        if(*tail == NULL) {
+            while(*res != NULL) {   /* todavía no cuenta como lista viva */
+                struct addrinfo *next = (*res)->ai_next;
+                free(*res);
+                *res = next;
+            }
+            return EAI_MEMORY;
+        }
+        tail = &(*tail)->ai_next;
+    }
+    pthread_mutex_lock(&fk_mutex);
+    fk.lists_alive++;
+    pthread_cond_broadcast(&fk_cond);
+    pthread_mutex_unlock(&fk_mutex);
+    return 0;
+}
+
+void
+freeaddrinfo(struct addrinfo *res) {
+    if(res == NULL) {
+        return;
+    }
+    while(res != NULL) {
+        struct addrinfo *next = res->ai_next;
+        free(res);
+        res = next;
+    }
+    pthread_mutex_lock(&fk_mutex);
+    fk.lists_alive--;
+    fk.frees++;
+    pthread_cond_broadcast(&fk_cond);
+    pthread_mutex_unlock(&fk_mutex);
+}
+
+/** ¿es un intento del proxy? (hilo principal, con la grabación activa) */
+static bool
+grabbing(void) {
+    pthread_mutex_lock(&fk_mutex);
+    const bool g = fk.grabbing && pthread_equal(pthread_self(), fk.main_thread);
+    pthread_mutex_unlock(&fk_mutex);
+    return g;
+}
+
+static void
+grab(char op, int family, int error, const struct sockaddr *addr, socklen_t len) {
+    pthread_mutex_lock(&fk_mutex);
+    if(fk.nattempts < GRAB_MAX) {
+        struct attempt *a = &fk.attempts[fk.nattempts++];
+        *a = (struct attempt) { .op = op, .family = family, .error = error };
+        if(addr != NULL && len <= sizeof(a->addr)) {
+            memcpy(&a->addr, addr, len);
+        }
+    }
+    pthread_mutex_unlock(&fk_mutex);
+}
+
+int
+socket(int domain, int type, int protocol) {
+    const bool g = grabbing();
+    pthread_mutex_lock(&fk_mutex);
+    const bool fail = g && fk.no_ipv6_sockets && domain == AF_INET6;
+    pthread_mutex_unlock(&fk_mutex);
+    int fd;
+    if(fail) {
+        errno = EAFNOSUPPORT;
+        fd = -1;
+    } else {
+        fd = (int)syscall(SYS_socket, domain, type, protocol);
+    }
+    if(g) {
+        grab('s', domain, fd == -1 ? errno : 0, NULL, 0);
+    }
+    return fd;
+}
+
+int
+connect(int fd, const struct sockaddr *addr, socklen_t len) {
+    const bool g = grabbing();
+    bool marked = false;
+    if(g && addr->sa_family == AF_INET6) {
+        const struct sockaddr_in6 *in6 = (const struct sockaddr_in6 *)addr;
+        pthread_mutex_lock(&fk_mutex);
+        marked = fk.marked_port != 0 && ntohs(in6->sin6_port) == fk.marked_port
+                 && IN6_IS_ADDR_LOOPBACK(&in6->sin6_addr);
+        pthread_mutex_unlock(&fk_mutex);
+    }
+    int ret;
+    if(marked) {
+        errno = ECONNREFUSED;
+        ret = -1;
+    } else {
+        ret = (int)syscall(SYS_connect, fd, addr, len);
+    }
+    if(g) {
+        const int saved = errno;
+        grab('c', addr->sa_family, ret == -1 ? errno : 0, addr, len);
+        errno = saved;
+    }
+    return ret;
+}
+
+static void
+fk_reset(void) {
+    pthread_mutex_lock(&fk_mutex);
+    memset(&fk, 0, sizeof(fk));
+    fk.main_thread = pthread_self();
+    pthread_mutex_unlock(&fk_mutex);
+}
+
+static void
+fk_set_grabbing(bool on) {
+    pthread_mutex_lock(&fk_mutex);
+    fk.grabbing = on;
+    pthread_mutex_unlock(&fk_mutex);
+}
+
+static void
+fk_release(void) {
+    pthread_mutex_lock(&fk_mutex);
+    fk.hold = false;
+    pthread_cond_broadcast(&fk_cond);
+    pthread_mutex_unlock(&fk_mutex);
+}
+
+/** copia de los intentos anotados */
+static unsigned
+fk_attempts(struct attempt out[GRAB_MAX]) {
+    pthread_mutex_lock(&fk_mutex);
+    const unsigned n = fk.nattempts;
+    memcpy(out, fk.attempts, sizeof(fk.attempts));
+    pthread_mutex_unlock(&fk_mutex);
+    return n;
+}
+
 /* ---- Origen de eco ------------------------------------------------------------- */
 
 /*
@@ -55,10 +319,15 @@
 static int                echo_listener = -1;
 static struct sockaddr_in echo_addr;
 static pthread_t          echo_thread;
+/** eco en [::1]; solo lo arranca la prueba de IPv6 literal */
+static int                 echo6_listener = -1;
+static struct sockaddr_in6 echo6_addr;
+static pthread_t           echo6_thread;
+static bool                echo6_running;
 static atomic_int         echo_accepted;
 static pthread_mutex_t    echo_mutex = PTHREAD_MUTEX_INITIALIZER;
 /** dirección del otro extremo de la última conexión aceptada */
-static struct sockaddr_in echo_last_peer;
+static struct sockaddr_storage echo_last_peer;
 static struct {
     pthread_t thread;
     int       fd;           /* -1 cuando el hilo ya lo cerró */
@@ -90,13 +359,14 @@ done:
     return NULL;
 }
 
+/** acepta en el socket pasivo `arg` (el de IPv4 o el de IPv6) */
 static void *
 echo_accept(void *arg) {
-    (void)arg;
+    const int listener = (int)(intptr_t)arg;
     for(;;) {
-        struct sockaddr_in peer;
+        struct sockaddr_storage peer;
         socklen_t len = sizeof(peer);
-        const int fd = accept(echo_listener, (struct sockaddr *)&peer, &len);
+        const int fd = accept(listener, (struct sockaddr *)&peer, &len);
         if(fd == -1) {
             if(errno == EINTR) {
                 continue;
@@ -134,6 +404,11 @@ echo_stop(void) {
     echo_running = false;
     shutdown(echo_listener, SHUT_RDWR);
     pthread_join(echo_thread, NULL);
+    if(echo6_running) {
+        echo6_running = false;
+        shutdown(echo6_listener, SHUT_RDWR);
+        pthread_join(echo6_thread, NULL);
+    }
     pthread_mutex_lock(&echo_mutex);
     for(int k = 0; k < echo_nworkers; k++) {
         if(echo_workers[k].fd != -1) {
@@ -148,12 +423,20 @@ echo_stop(void) {
     echo_nworkers = 0;
 }
 
-static struct sockaddr_in
-echo_peer(void) {
+static struct sockaddr_storage
+echo_peer_any(void) {
     pthread_mutex_lock(&echo_mutex);
-    const struct sockaddr_in p = echo_last_peer;
+    const struct sockaddr_storage p = echo_last_peer;
     pthread_mutex_unlock(&echo_mutex);
     return p;
+}
+
+static struct sockaddr_in
+echo_peer(void) {
+    const struct sockaddr_storage p = echo_peer_any();
+    struct sockaddr_in in;
+    memcpy(&in, &p, sizeof(in));
+    return in;
 }
 
 /** socket que escucha en 127.0.0.1, puerto elegido por el sistema; -1 si no se pudo */
@@ -172,6 +455,34 @@ listen_loopback(struct sockaddr_in *addr, int backlog) {
         return -1;
     }
     return fd;
+}
+
+/**
+ * Socket que escucha en [::1]. Con -1, `*stage` dice qué llamada falló y `*err`, su errno:
+ * quien llama distingue la falta de IPv6 de cualquier otro error.
+ */
+static int
+listen_loopback6(struct sockaddr_in6 *addr, int backlog, const char **stage, int *err) {
+    *stage = "socket";
+    const int fd = socket(AF_INET6, SOCK_STREAM, 0);
+    if(fd == -1) {
+        *err = errno;
+        return -1;
+    }
+    *addr = (struct sockaddr_in6) { .sin6_family = AF_INET6, .sin6_addr = IN6ADDR_LOOPBACK_INIT };
+    socklen_t len = sizeof(*addr);
+    if(bind(fd, (struct sockaddr *)addr, len) == -1) {
+        *stage = "bind";
+    } else if(listen(fd, backlog) == -1) {
+        *stage = "listen";
+    } else if(getsockname(fd, (struct sockaddr *)addr, &len) == -1) {
+        *stage = "getsockname";
+    } else {
+        return fd;
+    }
+    *err = errno;
+    close(fd);
+    return -1;
 }
 
 /* ---- Proxy --------------------------------------------------------------------- */
@@ -215,6 +526,8 @@ static bool selector_ready, log_ready, users_ready, resolver_ready, conn_ready;
 
 static void
 release(void) {
+    fk_set_grabbing(false);
+    fk_release();               /* un hilo del pool en "lento.test" no puede quedar esperando */
     if(resolver_ready) {
         // Primero, como en main.c (contratos.md §9): después nadie más notifica al selector
         // y conn_destroy_all() puede dar por inválidos los jobs.
@@ -227,7 +540,8 @@ release(void) {
         conn_ready = false;
     }
     echo_stop();
-    int *fds[] = { &slow_filler, &slow_listener, &proxy_listener, &mng_listener, &echo_listener };
+    int *fds[] = { &slow_filler, &slow_listener, &proxy_listener, &mng_listener, &echo_listener,
+                   &echo6_listener };
     for(size_t k = 0; k < N(fds); k++) {
         if(*fds[k] != -1) {
             close(*fds[k]);
@@ -266,8 +580,10 @@ static void
 setup(void) {
     selector_failed = false;
     selector_ready = log_ready = users_ready = resolver_ready = conn_ready = echo_running = false;
+    echo6_running = false;
     selector = NULL;
-    echo_listener = mng_listener = proxy_listener = slow_listener = slow_filler = -1;
+    echo_listener = echo6_listener = mng_listener = proxy_listener = slow_listener = slow_filler = -1;
+    fk_reset();
     echo_nworkers = 0;
     atomic_store(&echo_accepted, 0);
 
@@ -313,7 +629,8 @@ setup(void) {
     SETUP_CHECK(conn_ready, "conn_init");
 
     // El hilo del eco, al final: lo único que setup() no puede deshacer sin esperarlo.
-    echo_running = pthread_create(&echo_thread, NULL, echo_accept, NULL) == 0;
+    echo_running = pthread_create(&echo_thread, NULL, echo_accept,
+                                  (void *)(intptr_t)echo_listener) == 0;
     SETUP_CHECK(echo_running, "hilo del eco");
 }
 
@@ -382,11 +699,12 @@ pause_ms(long ms) {
 /**
  * Saludo, autenticación y CONNECT a `dst`, todo seguido. Sin `user`, ofrece 0x00 y no se
  * autentica; con `user`, ofrece solo 0x02 y manda la subnegociación (RFC 1929). Con `fqdn`,
- * el destino es ese nombre (ATYP 0x03) y el puerto de `dst`.
+ * el destino es ese nombre (ATYP 0x03) y el puerto de `dst`; con `dst6`, esa IPv6 (ATYP 0x04).
  */
 static size_t
 socks_request(uint8_t out[SOCKS_REQUEST_MAX], const struct sockaddr_in *dst,
-              const char *user, const char *pass, const char *fqdn) {
+              const char *user, const char *pass, const char *fqdn,
+              const struct sockaddr_in6 *dst6) {
     size_t n = 0;
     out[n++] = 0x05;
     out[n++] = 0x01;
@@ -402,6 +720,13 @@ socks_request(uint8_t out[SOCKS_REQUEST_MAX], const struct sockaddr_in *dst,
         n += plen;
     }
     out[n++] = 0x05; out[n++] = 0x01; out[n++] = 0x00;
+    if(dst6 != NULL) {
+        out[n++] = 0x04;
+        memcpy(out + n, &dst6->sin6_addr, 16);
+        n += 16;
+        memcpy(out + n, &dst6->sin6_port, 2);
+        return n + 2;
+    }
     if(fqdn != NULL) {
         const size_t len = strlen(fqdn);
         out[n++] = 0x03;
@@ -436,11 +761,12 @@ struct client {
     const char        *user;        /* NULL: sin autenticación */
     const char        *pass;
     const char        *fqdn;        /* NULL: destino IPv4 literal */
+    const struct sockaddr_in6 *dst6;    /* no NULL: destino IPv6 literal */
     atomic_bool        finished;
     /* resultados */
     uint8_t            hello_reply[2];
     uint8_t            auth_reply[2];
-    uint8_t            reply[10];
+    uint8_t            reply[22];  /* 10 con BND IPv4, 22 con IPv6 */
     size_t             reply_len;
     bool               tunnel_ok;
     bool               eof;         /* el proxy cerró ordenadamente (recv 0) */
@@ -511,7 +837,7 @@ socks_client(void *arg) {
     cl->fd = fd;
     pthread_mutex_unlock(&cl->fd_mutex);
     uint8_t req[SOCKS_REQUEST_MAX];
-    const size_t n = socks_request(req, &cl->dst, cl->user, cl->pass, cl->fqdn);
+    const size_t n = socks_request(req, &cl->dst, cl->user, cl->pass, cl->fqdn, cl->dst6);
     if(cl->size > 0) {
         data = malloc(cl->size);
         for(size_t i = 0; i < cl->size; i++) {
@@ -547,9 +873,14 @@ socks_client(void *arg) {
     if(cl->user != NULL && recv_all(fd, cl->auth_reply, 2) != 2) {
         goto out;
     }
-    cl->reply_len = recv_all(fd, cl->reply, sizeof(cl->reply));
+    // VER REP RSV ATYP y después BND según ATYP (RFC 1928 §6)
+    cl->reply_len = recv_all(fd, cl->reply, 4);
+    if(cl->reply_len == 4) {
+        cl->reply_len += recv_all(fd, cl->reply + 4, cl->reply[3] == 0x04 ? 18 : 6);
+    }
     cl->reply_at  = clock_now_ms();
-    if(cl->reply_len == sizeof(cl->reply) && cl->reply[1] == 0x00 && data != NULL) {
+    const size_t full = cl->reply[3] == 0x04 ? 22 : 10;
+    if(cl->reply_len == full && cl->reply[1] == 0x00 && data != NULL) {
         if(!cl->pipeline && !send_all(fd, data, cl->size)) {
             goto out;
         }
@@ -920,21 +1251,322 @@ START_TEST(test_auth_rejected) {
 }
 END_TEST
 
+/* ---- Destinos por nombre (resolver) e IPv6 ------------------------------------------ */
+
+/** alguna línea de access.log contiene `needle` */
+static bool
+log_has(const char *needle) {
+    access_log_flush();
+    FILE *f = fopen(log_path, "r");
+    ck_assert_ptr_nonnull(f);
+    char line[1024];
+    bool found = false;
+    while(!found && fgets(line, sizeof(line), f) != NULL) {
+        found = strstr(line, needle) != NULL;
+    }
+    fclose(f);
+    return found;
+}
+
+static int
+fk_lists(void) {
+    pthread_mutex_lock(&fk_mutex);
+    const int v = fk.lists_alive;
+    pthread_mutex_unlock(&fk_mutex);
+    return v;
+}
+
+static unsigned
+fk_frees(void) {
+    pthread_mutex_lock(&fk_mutex);
+    const unsigned v = fk.frees;
+    pthread_mutex_unlock(&fk_mutex);
+    return v;
+}
+
+static bool
+gai_entered(void *ctx) {
+    (void)ctx;
+    pthread_mutex_lock(&fk_mutex);
+    const bool v = fk.entered > 0;
+    pthread_mutex_unlock(&fk_mutex);
+    return v;
+}
+
+/** el proxy volvió a no tener conexiones y la lista tardía ya se liberó */
+static bool
+late_result_released(void *ctx) {
+    (void)ctx;
+    return conn_count() == 0 && fk_frees() == 1;
+}
+
+static uint16_t
+attempt_port(const struct attempt *a) {
+    return a->family == AF_INET6 ? ntohs(((const struct sockaddr_in6 *)&a->addr)->sin6_port)
+                                 : ntohs(((const struct sockaddr_in *)&a->addr)->sin_port);
+}
+
+/** connect() no bloqueante que empezó bien: en curso o ya conectado */
+#define ASSERT_CONNECT_STARTED(a) \
+    ck_assert_msg((a)->error == 0 || (a)->error == EINPROGRESS, "connect: errno %d", (a)->error)
+
 /*
- * Destino por nombre (paso 4c, transitorio): "127.0.0.1" como FQDN pasa por el pool del
- * resolver (getaddrinfo lo resuelve sin DNS), el aviso llega a conn.c y resolve_done
- * retira el job y responde 0x01; nadie se conecta al eco. Con el paso 4d, será un túnel.
+ * FQDN que resuelve al eco: 05 00 con el BND real, túnel de ida y vuelta, y el registro con
+ * el nombre pedido (columna 6) y la IP a la que se conectó (columna 7). La lista de
+ * getaddrinfo se libera una vez, al cerrar (connect_ctx_destroy).
  */
-START_TEST(test_fqdn_goes_through_resolver) {
-    struct client cl = { .dst = echo_addr, .fqdn = "127.0.0.1" };
+START_TEST(test_fqdn_tunnel) {
+    struct client cl = { .dst = echo_addr, .size = 4096, .fqdn = "eco.test" };
     run_client(&cl);
 
+    ASSERT_REPLY(&cl, 0x00);
+    const struct sockaddr_in peer = echo_peer();
+    ck_assert_mem_eq(&cl.reply[4], &peer.sin_addr, 4);
+    ck_assert_mem_eq(&cl.reply[8], &peer.sin_port, 2);
+    ck_assert(cl.tunnel_ok);
+    ck_assert(cl.eof);
+    char echo[32], needle[96];
+    addr_str(&echo_addr, echo, sizeof(echo));
+    snprintf(needle, sizeof(needle), "\teco.test:%u\t%s\t00\t", ntohs(echo_addr.sin_port), echo);
+    ck_assert(log_has(needle));
+    ck_assert_int_eq(log_count("CLOSE", echo, "00"), 1);
+    ck_assert_uint_eq(fk_frees(), 1);
+    ck_assert_int_eq(fk_lists(), 0);
+}
+END_TEST
+
+/*
+ * Lista mixta [::1, 127.0.0.1] (decisión 13): primero se considera la IPv6. Su fallo es
+ * controlado: si el entorno no deja crear sockets IPv6, falla socket() (EAFNOSUPPORT) y no
+ * hay connect(); si deja, el connect() a la candidata marcada da ECONNREFUSED. En los dos
+ * casos, después la IPv4 completa el túnel.
+ */
+static void
+check_mixed_list(bool no_ipv6_sockets) {
+    pthread_mutex_lock(&fk_mutex);
+    fk.marked_port     = ntohs(echo_addr.sin_port);
+    fk.no_ipv6_sockets = no_ipv6_sockets;
+    pthread_mutex_unlock(&fk_mutex);
+    fk_set_grabbing(true);
+    struct client cl = { .dst = echo_addr, .size = 4096, .fqdn = "mixta.test" };
+    run_client(&cl);
+    fk_set_grabbing(false);
+
+    ASSERT_REPLY(&cl, 0x00);
+    ck_assert(cl.tunnel_ok);
+    ck_assert(cl.eof);
+    struct attempt a[GRAB_MAX];
+    const unsigned n = fk_attempts(a);
+    ck_assert_uint_ge(n, 3);
+    unsigned k = 0;
+    ck_assert_int_eq(a[k].op, 's');                     /* primero, la IPv6 */
+    ck_assert_int_eq(a[k].family, AF_INET6);
+    // Informativo: qué rama recorrió este entorno.
+    fprintf(stderr, "lista mixta%s: %s\n", no_ipv6_sockets ? " (sin sockets IPv6, simulado)" : "",
+            a[k].error != 0 ? "falló socket(AF_INET6)" : "falló el connect() IPv6 marcado");
+    if(a[k].error != 0) {
+        ck_assert_int_eq(a[k].error, EAFNOSUPPORT);     /* sin sockets IPv6: no hay connect */
+        k++;
+    } else {
+        ck_assert_msg(!no_ipv6_sockets, "socket(AF_INET6) tenía que fallar");
+        k++;
+        ck_assert_int_eq(a[k].op, 'c');
+        ck_assert_int_eq(a[k].family, AF_INET6);
+        ck_assert_uint_eq(attempt_port(&a[k]), ntohs(echo_addr.sin_port));
+        ck_assert_int_eq(a[k].error, ECONNREFUSED);     /* el fallo forzado */
+        k++;
+    }
+    ck_assert_uint_eq(n, k + 2);                        /* y después, solo la IPv4 */
+    ck_assert_int_eq(a[k].op, 's');
+    ck_assert_int_eq(a[k].family, AF_INET);
+    ck_assert_int_eq(a[k].error, 0);
+    ck_assert_int_eq(a[k + 1].op, 'c');
+    ck_assert_int_eq(a[k + 1].family, AF_INET);
+    ASSERT_CONNECT_STARTED(&a[k + 1]);
+    ck_assert_mem_eq(&((struct sockaddr_in *)&a[k + 1].addr)->sin_addr, &echo_addr.sin_addr, 4);
+    char echo[32];
+    addr_str(&echo_addr, echo, sizeof(echo));
+    ck_assert_int_eq(log_count("CONNECT", echo, "00"), 1);  /* la última que se intentó */
+    ck_assert_int_eq(atomic_load(&echo_accepted), 1);
+    ck_assert_int_eq(fk_lists(), 0);
+}
+
+START_TEST(test_fqdn_mixed_list) {
+    check_mixed_list(false);
+}
+END_TEST
+
+/* lo mismo en un entorno sin sockets IPv6, simulado: siempre recorre esa rama */
+START_TEST(test_fqdn_mixed_list_without_ipv6_sockets) {
+    check_mixed_list(true);
+}
+END_TEST
+
+/*
+ * IPv6 literal (ATYP 0x04) a un eco en [::1]: 05 00 con BND IPv6 y el túnel. Se omite, y lo
+ * dice, solo si el entorno no tiene IPv6: socket(AF_INET6) da EAFNOSUPPORT (el kernel no lo
+ * soporta) o bind a ::1 da EADDRNOTAVAIL (no hay ::1). Cualquier otro error es una falla
+ * (R-19, R-37).
+ */
+START_TEST(test_ipv6_literal) {
+    const char *stage = NULL;
+    int err = 0;
+    echo6_listener = listen_loopback6(&echo6_addr, 16, &stage, &err);
+    if(echo6_listener == -1) {
+        const bool no_ipv6 = (strcmp(stage, "socket") == 0 && err == EAFNOSUPPORT)
+                             || (strcmp(stage, "bind") == 0 && err == EADDRNOTAVAIL);
+        ck_assert_msg(no_ipv6, "eco IPv6: falló %s (%s)", stage, strerror(err));
+        fprintf(stderr, "OMITIDA test_ipv6_literal: sin IPv6 (%s: %s)\n", stage, strerror(err));
+        return;
+    }
+    echo6_running = pthread_create(&echo6_thread, NULL, echo_accept,
+                                   (void *)(intptr_t)echo6_listener) == 0;
+    ck_assert(echo6_running);
+    struct client cl = { .dst6 = &echo6_addr, .size = 4096 };
+    run_client(&cl);
+
+    ck_assert_uint_eq(cl.hello_reply[1], 0x00);
+    ck_assert_uint_eq(cl.reply_len, 22);
+    ck_assert_uint_eq(cl.reply[0], 0x05);
+    ck_assert_uint_eq(cl.reply[1], 0x00);
+    ck_assert_uint_eq(cl.reply[2], 0x00);
+    ck_assert_uint_eq(cl.reply[3], 0x04);
+    const struct sockaddr_storage ps = echo_peer_any();
+    const struct sockaddr_in6 *peer = (const struct sockaddr_in6 *)&ps;
+    ck_assert_int_eq(peer->sin6_family, AF_INET6);
+    ck_assert_mem_eq(&cl.reply[4], &peer->sin6_addr, 16);
+    ck_assert_mem_eq(&cl.reply[20], &peer->sin6_port, 2);
+    ck_assert(cl.tunnel_ok);
+    ck_assert(cl.eof);
+    char col7[64];
+    snprintf(col7, sizeof(col7), "[::1]:%u", ntohs(echo6_addr.sin6_port));
+    ck_assert_int_eq(log_count("CONNECT", col7, "00"), 1);
+}
+END_TEST
+
+/*
+ * Errores de resolución (decisión 14, R-08): EAI_NONAME 0x04; EAI_AGAIN y EAI_NODATA 0x01.
+ * Ningún intento hacia un origen; el registro lleva el nombre y "-" como IP.
+ */
+START_TEST(test_dns_errors) {
+    static const struct { const char *name; uint8_t code; const char *hex; } cases[] = {
+        { "nx.test",       0x04, "04" },
+        { "temporal.test", 0x01, "01" },
+        { "sindatos.test", 0x01, "01" },
+    };
+    fk_set_grabbing(true);
+    for(size_t k = 0; k < N(cases); k++) {
+        struct client cl = { .dst = echo_addr, .fqdn = cases[k].name };
+        run_client(&cl);
+        ASSERT_REPLY(&cl, cases[k].code);
+        ck_assert(cl.eof);
+        char needle[96];        /* columnas 6 a 8: nombre pedido, "-" como IP y código */
+        snprintf(needle, sizeof(needle), "\t%s:%u\t-\t%s\t", cases[k].name,
+                 ntohs(echo_addr.sin_port), cases[k].hex);
+        ck_assert_msg(log_has(needle), "falta la línea REJECT de %s", cases[k].name);
+    }
+    fk_set_grabbing(false);
+    struct attempt a[GRAB_MAX];
+    ck_assert_uint_eq(fk_attempts(a), 0);
+    const struct metrics_snapshot m = snapshot();
+    ck_assert_uint_eq(m.replies[0x04], 1);
+    ck_assert_uint_eq(m.replies[0x01], 2);
+    ck_assert_int_eq(log_count("REJECT", NULL, NULL), 3);
+    ck_assert_int_eq(atomic_load(&echo_accepted), 0);
+    ck_assert_int_eq(fk_lists(), 0);
+}
+END_TEST
+
+/*
+ * Resultado tardío: el DNS tarda más que dns_timeout_ms. El cliente recibe 0x01 y la
+ * conexión queda retenida (el aviso viaja por su fd, contratos.md §5) hasta que llega el
+ * resultado; entonces conn_block lo retira y libera la lista una vez, sin conectar a nadie,
+ * y el proxy vuelve a cero conexiones.
+ */
+START_TEST(test_dns_late_result) {
+    ck_assert(config_set("dns_timeout_ms", "1000") == CONFIG_OK);
+    pthread_mutex_lock(&fk_mutex);
+    fk.hold = true;
+    pthread_mutex_unlock(&fk_mutex);
+    fk_set_grabbing(true);
+    const unsigned before = conn_count();
+
+    struct client cl = { .dst = echo_addr, .fqdn = "lento.test", .body = socks_client };
+    client_start(&cl);
+    const bool entered = run_until(gai_entered, NULL, 5000);
+    client_wait(&cl);                           /* recibió 0x01 y el cierre */
+    ck_assert_msg(entered, "el pool no llegó a getaddrinfo");
     ASSERT_REPLY(&cl, 0x01);
     ck_assert(cl.eof);
+    ck_assert_uint_eq(conn_count(), before + 1);    /* retenida: el job sigue en vuelo */
+    ck_assert_uint_eq(fk_frees(), 0);
+
+    fk_release();                               /* llega el resultado, tarde */
+    ck_assert_msg(run_until(late_result_released, NULL, 5000) && !selector_failed,
+                  "el proxy no liberó la conexión ni la lista tardía");
+    fk_set_grabbing(false);
+    ck_assert_uint_eq(conn_count(), before);
+    ck_assert_uint_eq(fk_frees(), 1);
+    ck_assert_int_eq(fk_lists(), 0);
+    struct attempt a[GRAB_MAX];
+    ck_assert_uint_eq(fk_attempts(a), 0);       /* ningún intento hacia el origen */
+    ck_assert_int_eq(atomic_load(&echo_accepted), 0);
     ck_assert_uint_eq(snapshot().replies[0x01], 1);
     ck_assert_int_eq(log_count("REJECT", "-", "01"), 1);
     ck_assert_int_eq(log_count("CONNECT", NULL, NULL), 0);
+}
+END_TEST
+
+/*
+ * El aviso del DNS llega con el plazo vencido y se atiende ANTES del barrido de plazos (en
+ * cada vuelta, main.c corre selector_select y después conn_tick). Para fijar ese orden, el
+ * proxy corre solo selector_select desde que vence el plazo hasta que el cliente termina:
+ * conn_tick nunca ve el vencimiento y el aviso llega a resolve_done con la conexión todavía
+ * en RESOLVING. Tiene que responder 0x01, liberar la lista una vez (la libera resolve_done) y
+ * no intentar conectar (R-38).
+ */
+static bool
+client_finished_select_only(struct client *cl, int64_t timeout_ms) {
+    const int64_t limit = clock_now_ms() + timeout_ms;
+    while(!atomic_load(&cl->finished) && clock_now_ms() < limit) {
+        if(selector_select(selector) != SELECTOR_SUCCESS) {
+            selector_failed = true;
+            return false;
+        }
+    }
+    return atomic_load(&cl->finished);
+}
+
+START_TEST(test_dns_result_after_deadline_before_tick) {
+    ck_assert(config_set("dns_timeout_ms", "1000") == CONFIG_OK);
+    pthread_mutex_lock(&fk_mutex);
+    fk.hold = true;
+    pthread_mutex_unlock(&fk_mutex);
+    fk_set_grabbing(true);
+    const unsigned before = conn_count();
+
+    struct client cl = { .dst = echo_addr, .size = 1024, .fqdn = "lento.test", .body = socks_client };
+    client_start(&cl);
+    const bool entered = run_until(gai_entered, NULL, 5000);
+    pause_ms(1200);                             /* vence el plazo del DNS, sin barrido */
+    fk_release();                               /* el resultado llega, ya vencido */
+    const bool finished = client_finished_select_only(&cl, 5000);
+    client_wait(&cl);
+    ck_assert_msg(entered, "el pool no llegó a getaddrinfo");
+    ck_assert_msg(finished, "el cliente no terminó solo con selector_select");
+    ASSERT_REPLY(&cl, 0x01);
+    ck_assert(!cl.tunnel_ok);
+    ck_assert_uint_eq(fk_frees(), 1);           /* la liberó resolve_done */
+    ck_assert(run_until(late_result_released, NULL, 5000) && !selector_failed);
+    fk_set_grabbing(false);
+    ck_assert_uint_eq(conn_count(), before);
+    ck_assert_uint_eq(fk_frees(), 1);
+    ck_assert_int_eq(fk_lists(), 0);
+    struct attempt a[GRAB_MAX];
+    ck_assert_uint_eq(fk_attempts(a), 0);       /* ningún intento hacia el origen */
     ck_assert_int_eq(atomic_load(&echo_accepted), 0);
+    ck_assert_int_eq(log_count("REJECT", "-", "01"), 1);
+    ck_assert_int_eq(log_count("CONNECT", NULL, NULL), 0);
 }
 END_TEST
 
@@ -958,7 +1590,13 @@ suite(void) {
     tcase_add_test(tc, test_auth_tunnel);
     tcase_add_test(tc, test_auth_fragmented);
     tcase_add_test(tc, test_auth_rejected);
-    tcase_add_test(tc, test_fqdn_goes_through_resolver);
+    tcase_add_test(tc, test_fqdn_tunnel);
+    tcase_add_test(tc, test_fqdn_mixed_list);
+    tcase_add_test(tc, test_fqdn_mixed_list_without_ipv6_sockets);
+    tcase_add_test(tc, test_ipv6_literal);
+    tcase_add_test(tc, test_dns_errors);
+    tcase_add_test(tc, test_dns_late_result);
+    tcase_add_test(tc, test_dns_result_after_deadline_before_tick);
     suite_add_tcase(s, tc);
 
     return s;

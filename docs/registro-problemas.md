@@ -552,3 +552,63 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | Toda función de juguete avisa con `fk_cond` en cada cambio de su estado. `ASSERT_FK` falla si vence el plazo, aunque la condición se cumpla al final ("se cumplió sin aviso"): un aviso que falte ya no se disimula. |
 | Prueba que lo verifica | El script: la v1 pasa en ~5,7 s; la v2 sin el aviso falla con "se cumplió sin aviso"; la v2 pasa en ~0,7 s. |
 | Estado | Resuelto. |
+
+## R-35 · Qué devuelve el `getaddrinfo` de glibc ante cada respuesta del DNS (remite a R-08)
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (paso 4d) |
+| Responsable | B (Tony) |
+| Base y entorno | `12796f3`. Ubuntu 24.04.5 LTS, glibc 2.39. |
+| Caso reproducible | `paso4d-dns-controlado.sh` (fuera del repo): en `unshare -rn --mount`, un `resolv.conf` propio apunta a un DNS mínimo en 127.0.0.1. `getaddrinfo` con las opciones del resolver (`AF_UNSPEC`, `SOCK_STREAM`, `IPPROTO_TCP`, `AI_NUMERICSERV`), y después los mismos nombres por SOCKS a `socks5d`. |
+| Resultado esperado | Saber qué `EAI_*` llega a `reply_from_gai` en cada caso, para cerrar la propuesta de R-08. |
+| Resultado obtenido | `NXDOMAIN` → `EAI_NONAME` (−2) → `0x04`. `NOERROR` sin registros A ni AAAA → **`EAI_NODATA` (−5)** → `0x01` (cae en `default`, porque sin `_GNU_SOURCE` la constante no está definida). Sin servidor DNS → `EAI_AGAIN` (−3) → `0x01`, en menos de 1 ms: en loopback el puerto cerrado responde enseguida, así que terminó la resolución y no venció el plazo del proxy (`dns_timeout_ms`, 10 s). Las cuatro respuestas de `socks5d` coinciden con la tabla. |
+| Decisión | Se mantiene `EAI_NODATA` → `0x01` hasta que el grupo decida (R-08 propone `0x04`: el nombre existe pero no tiene direcciones). `socks_test.c` inyecta `EAI_NODATA` con su valor de glibc y exige `0x01`. |
+| Prueba que lo verifica | `paso4d-dns-controlado.sh` r2 (`RESULTADO: OK`); `test_dns_errors` en `socks_test.c`. La r1 del script admitía falsos positivos (auditoría del 4d): tomaba el código de una respuesta incompleta (`05 04` y EOF) y aceptaba "sin servidor" aunque respondiera al vencer el plazo. La r2 exige una respuesta SOCKS completa y bien formada, y falla si "sin servidor" responde a partir de `dns_timeout_ms`; sus controles negativos lo muestran. |
+| Estado | Pendiente del grupo (el mapeo de `EAI_NODATA`). |
+
+## R-36 · `socks-extra.sh` aceptaba una corrida que moría después del resumen, y la receta dependía de la rama
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del 4c (revisión 1); se registra al empezar el 4d en `tony/paso4/auth-dns` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | `socks-extra.sh` r3 y la receta del §4 de la auditoría del 4c v1 (fuera del repo). |
+| Caso reproducible | (1) Un mutante que además hace `abort()` en `socks_test.c` después de imprimir el resumen. (2) Repetir la auditoría con `git switch` y `git pull` cuando la rama ya avanzó. |
+| Resultado esperado | (1) Que la corrida no cuente como completa. (2) Que la receta reproduzca exactamente lo entregado. |
+| Resultado obtenido | (1) La r3 escribía `EXTRA-COMPLETO` con solo ver el resumen: `verificacion-extra.sh` aceptaba la variante (código 134). (2) `git pull` podía dejar la copia varios commits después de la base. |
+| Decisión | (1) `socks-extra.sh` r4: el marcador sale solo si el resumen, las líneas `FALLA`/`CAIDA` y el código de salida son coherentes (amplía R-31). (2) Las recetas de las auditorías parten de un `git worktree` fijado a la base; la integración en la rama va aparte. |
+| Prueba que lo verifica | `control-negativo-socks-extra/` de la entrega del 4c v2: la r3 acepta, la r4 rechaza. |
+| Estado | Resuelto en los scripts y en las auditorías (fuera del repo). |
+
+## R-37 · Las ramas IPv6 de las pruebas dependen del kernel del entorno (remite a R-19)
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (paso 4d) |
+| Responsable | B (Tony) |
+| Base y entorno | `12796f3`. Contenedor de verificación: kernel 6.18 sin IPv6 (`socket(AF_INET6)` da `EAFNOSUPPORT`, también en un espacio de red nuevo). WSL de Tony: con IPv6. |
+| Caso reproducible | `test_fqdn_mixed_list` y `test_ipv6_literal` en `socks_test.c`. |
+| Resultado esperado | Que las pruebas de IPv6 corran en los dos entornos sin dar falsos resultados. |
+| Resultado obtenido | En el contenedor, la candidata IPv6 de la lista mixta falla en `socket()` y nunca llega a `connect()`, y no hay `::1` para un eco IPv6. Una prueba que exigiera el `connect()` IPv6, o un túnel por `::1`, fallaría por el entorno y no por el proxy. |
+| Decisión | La lista mixta acepta las dos ramas (el fallo en `socket()` o en el `connect()` marcado) y exige en las dos que IPv6 se considere primero y que IPv4 complete el túnel; informa por `stderr` qué rama recorrió. Otra prueba simula la falta de sockets IPv6 para recorrer siempre esa rama. El IPv6 literal exitoso se omite explícitamente ("OMITIDA") solo si falta IPv6: `socket(AF_INET6)` da `EAFNOSUPPORT` o `bind` a `::1` da `EADDRNOTAVAIL`; cualquier otro error es una falla (v2, auditoría del 4d: la v1 omitía ante cualquier error). La rama del `connect()` marcado y el IPv6 literal se verifican en WSL. |
+| Prueba que lo verifica | `test_fqdn_mixed_list`, `test_fqdn_mixed_list_without_ipv6_sockets`, `test_ipv6_literal`; `paso4d-v2-omision-ipv6.sh` (con `EMFILE` falla; con `EAFNOSUPPORT` se omite). En WSL (v1, según Tony): "lista mixta: falló el connect() IPv6 marcado", la simulada "falló socket(AF_INET6)", ninguna omisión y 17/17. |
+| Estado | Resuelto en las pruebas; las ramas IPv6 reales se verifican en WSL. |
+
+## R-38 · Un aviso del DNS con el plazo vencido podía iniciar una conexión
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (v1 del 4d; lo corrige la v2) |
+| Responsable | B (Tony); lo detectó la auditoría externa del 4d |
+| Base y entorno | `12796f3`. No depende del entorno. |
+| Caso reproducible | `test_dns_result_after_deadline_before_tick` en `socks_test.c`: con `dns_timeout_ms` en 1000, el DNS de juguete se suelta 1200 ms después de que el pool entró en `getaddrinfo`, y el proxy corre solo `selector_select` (sin `conn_tick`) hasta que el cliente termina. |
+| Resultado esperado | Que un resultado que llega vencido no se use: 0x01, la lista liberada y ningún intento hacia el origen. |
+| Resultado obtenido | En cada vuelta, `main.c` corre `selector_select` antes que `conn_tick`. Si el aviso llega con el plazo vencido pero antes del barrido, la conexión sigue en `CONN_RESOLVING`, `conn_block` llama a `resolve_done` y la v1 conectaba: el cliente recibía 0x00 y un túnel después del plazo. |
+| Decisión | `resolve_done` retira el job y, si `c->deadline` ya pasó, libera la lista y responde como `resolve_timeout` (0x01) sin considerar ninguna candidata. Es el mismo criterio de `connect_ready` con el plazo de un intento (R-20). |
+| Prueba que lo verifica | La de punta a punta y `test_resolve_done_after_deadline` (`handshake_test.c`): con la comprobación quitada, las dos fallan (0x00 en vez de 0x01; la lista queda en `connect_ctx`). |
+| Estado | Resuelto. |
