@@ -475,7 +475,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado esperado | Que la línea `AUTH_FAIL` muestre el nombre que se intentó, con el cero escapado (`ju\x00an`), como pide `contratos.md` §8. |
 | Resultado obtenido | Se registra `ju`. El parser guarda el nombre con su largo, pero `c->username` (`conn.h`) y `access_info.user` (`access_log.h`) son cadenas terminadas en cero: el escapado del registro nunca ve lo que sigue. La autenticación no se ve afectada: `users_check` compara con el largo y un nombre así nunca es un usuario (decisión 18). Consecuencia: `juan\0x` deja una línea `AUTH_FAIL` con `juan`, indistinguible de una contraseña equivocada de `juan`. |
 | Decisión | Queda pendiente para no frenar el Hito 2. Camino elegido, a acordar con C (Mats): `struct access_info` suma `user_len` (0 = `user` es una cadena, como hoy), `log_buffer` suma un escape con largo y `access_log.c` lo usa para `user`. En `AUTH_FAIL`, `handshake.c` pasa el nombre y el largo que dejó el parser. `struct conn` no cambia (sin cambios para A): es el único flujo con un nombre arbitrario de la red; en `CONNECT` y `CLOSE` el nombre ya pasó `users_check` y es ASCII imprimible (decisión 18). Descartados: guardar el largo también en `struct conn` (no hace falta) y escapar al copiar (`c->username` necesitaría hasta 4 × 255 bytes y el registro volvería a escapar la barra). |
-| Prueba que lo verifica | `test_auth_name_with_zero_byte`: la respuesta es `01 01`, se cuenta la falla y hay una línea `AUTH_FAIL`; el nombre no se verifica, para no fijar el resultado cortado. Al resolverlo, la prueba tiene que exigir `ju\x00an`. |
+| Prueba que lo verifica | `test_auth_name_with_zero_byte`: la respuesta es `01 01`, se cuenta la falla y hay una línea `AUTH_FAIL`; el nombre no se verifica, para no fijar el resultado cortado. Al resolverlo, la prueba tiene que exigir `ju\x00an`. Criterio de cierre (auditoría del 4b, revisión 2): verificar el campo completo, incluido un nombre que empieza con un byte cero; hoy ese caso es peor, porque `conn_access_info` lo toma por vacío y registra `-`, como un anónimo. |
 | Estado | Pendiente del grupo. |
 
 ## R-30 · Una falla en la preparación de `handshake_test.c` dejaba el registro abierto
@@ -486,9 +486,69 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Paso y rama | 4, `tony/paso4/auth-dns` (v1 del 4b; lo corrige la v2) |
 | Responsable | B (Tony); lo detectó la auditoría externa del 4b |
 | Base y entorno | `d82cf59`. Ubuntu 24.04.5 LTS, gcc 13.3.0, check 0.15.2, valgrind 3.22.0. |
-| Caso reproducible | `paso4b-v2-falla-forzada.sh` (fuera del repo): `users_add` falla en el `setup()` del tercer caso de `autenticación`, todo en un proceso (`CK_FORK=no`) y bajo valgrind con `--track-fds`. |
+| Caso reproducible | `paso4b-v2-falla-forzada.sh` (fuera del repo): falla la tercera llamada a `users_add`, que ocurre en el `setup()` del tercer caso del fixture `saludo` (check lo informa como `saludo:checked_setup`), todo en un proceso (`CK_FORK=no`) y bajo valgrind con `--track-fds`. Corregido en el 4c: la v1 de esta entrada decía "el tercer caso de `autenticación`" (auditoría del 4b, revisión 2). |
 | Resultado esperado | Que el caso falle y no quede nada abierto: ni el archivo temporal, ni su descriptor, ni la tabla de usuarios. |
 | Resultado obtenido | Si `setup()` falla, check no llama a `teardown()`. La v1 verificaba con `ck_assert` después de abrir el registro y crear la tabla: quedaban el archivo en `/tmp`, su descriptor y la memoria de `users`. Es el mismo defecto que R-25 en `socks_test.c`. Para `access_log_init` ya estaba desde el 3a (`e3cf1e4`: quedaba el temporal); el 4b lo amplió al registro abierto y a la tabla de usuarios. |
 | Decisión | El patrón de R-25: `setup()` anota cada recurso al tomarlo y, ante una falla, `release()` libera exactamente eso antes de la aserción (`SETUP_CHECK`). `teardown()` usa la misma `release()`. |
 | Prueba que lo verifica | `paso4b-v2-falla-forzada.sh`: con la v1, valgrind informa el descriptor del registro y bytes en uso, y queda el temporal; con la v2, ninguno de los tres. |
+| Estado | Resuelto. |
+
+## R-31 · `verificacion-extra.sh` aceptaba variantes con casos de `EXTRA` caídos o sin terminar
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del 4b (revisiones 1 y 2); se registra al empezar el 4c en `tony/paso4/auth-dns` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | `verificacion-extra.sh` r3 y r4 (fuera del repo). Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | (1) Un mutante con la aserción esperada y un `EXTRA` que además informa `CAIDA <caso>`. (2) Un mutante con todas las aserciones unitarias esperadas y un `EXTRA` que termina con error antes de informar nada (sin resumen de check y sin `CAIDA`). |
+| Resultado esperado | Que la variante no cuente como detectada: una caída o una corrida incompleta no son una aserción. |
+| Resultado obtenido | (1) La r3 solo miraba las líneas `FALLA`: aceptaba la variante. (2) La r4 ya rechazaba `CAIDA`, pero un `EXTRA` que no llegaba a informar nada pasaba si el mutante solo esperaba fallas unitarias. Las corridas entregadas no tenían ninguno de los dos casos. |
+| Decisión | r4: una `CAIDA`, con el original o con un mutante, es un problema. r5: `EXTRA` tiene que terminar con la línea `EXTRA-COMPLETO`; sin ella la corrida es incompleta y la variante, también con el original, es un problema. `socks-extra.sh` la escribe solo si el binario terminó con el resumen de check. |
+| Prueba que lo verifica | Controles negativos de la entrega del 4c: con (1), la r3 acepta y la r4 rechaza; con (2), la r4 acepta y la r5 rechaza. |
+| Estado | Resuelto en los scripts (fuera del repo). |
+
+## R-32 · Con el pool andando, el stub de `resolve_done` no retiraba el job
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (paso 4c) |
+| Responsable | B (Tony) |
+| Base y entorno | `b6f56d6`. No depende del entorno. |
+| Caso reproducible | Un pedido con FQDN cuando `resolver_submit` ya funciona: el aviso llega a `conn_block`, que en `RESOLVING` llama a `resolve_done`. |
+| Resultado esperado | Que el job se retire (`resolver.h`, regla 4), la lista se libere y el cliente reciba una respuesta. |
+| Resultado obtenido | El stub del 3a retornaba `CONN_ERROR` sin llamar a `resolver_take`: quedaban el job y su lista sin liberar, y la conexión se cerraba sin respuesta. No se veía porque el stub del resolver rechazaba todo pedido. |
+| Decisión | Hasta el paso 4d, `resolve_done` retira el job (deja `dns_job` en `NULL`), libera la lista y responde `0x01`, como un pool sin iniciar (decisión 14). |
+| Prueba que lo verifica | `test_resolve_done_takes_job` (`handshake_test.c`, con un selector y un pool reales) y `test_fqdn_goes_through_resolver` (`socks_test.c`); valgrind y ASan sin fugas. |
+| Estado | Resuelto (transitorio hasta el 4d). |
+
+## R-33 · Después de `pthread_join`, el hilo puede seguir listado en `/proc/self/task`
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (paso 4c, al escribir `resolver_test.c`) |
+| Responsable | B (Tony) |
+| Base y entorno | `b6f56d6`. Ubuntu 24.04.5 LTS, glibc 2.39, kernel 6.18. |
+| Caso reproducible | `resolver_init(2, 4)`, `resolver_destroy()` y enseguida contar las entradas de `/proc/self/task`. |
+| Resultado esperado | Que, si `resolver_destroy` esperó a los hilos, la cuenta vuelva a la base al retornar. |
+| Resultado obtenido | A veces había un hilo de más. `pthread_join` retorna cuando el kernel avisa que el hilo terminó (borra su tid), y la entrada de `/proc` puede desaparecer un instante después. Contar hilos no distingue un `join` de un `detach`. |
+| Decisión | La prueba cuenta las llamadas a `pthread_join` y `pthread_detach` (funciones de juguete) para saber qué hizo `resolver_destroy`, y usa `/proc/self/task` solo esperando, con plazo, a que la cuenta llegue al valor final. |
+| Prueba que lo verifica | `test_workers_and_destroy_joins_idle`, `test_destroy_frees_pending`, `test_destroy_crossing` y `test_reinit`: 20 corridas seguidas sin fallas. |
+| Estado | Resuelto. |
+
+## R-34 · Una espera de `resolver_test.c` pasaba por el vencimiento de su plazo
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (v1 del 4c; lo corrige la v2) |
+| Responsable | B (Tony); lo detectó la auditoría externa del 4c |
+| Base y entorno | `b6f56d6`. Ubuntu 24.04.5 LTS, gcc 13.3.0, check 0.15.2. |
+| Caso reproducible | `paso4c-v2-espera-sin-aviso.sh` (fuera del repo): corre `resolver_test` con la prueba de la v1, con la v2 sin el aviso que faltaba y con la v2, y mide cuánto tarda. |
+| Resultado esperado | Que `test_destroy_during_notify_retry` vea `notify_calls >= 3` apenas ocurre, y que el plazo de 5 s solo sirva para detectar un cuelgue. |
+| Resultado obtenido | El `selector_notify_block` de juguete contaba el intento sin avisar con `fk_cond` cuando respondía `SELECTOR_ENOMEM`. La prueba, que ya esperaba, recién volvía a mirar el contador al vencer el plazo: pasaba igual, 5 s después (la suite tardaba 5,7 s en vez de 0,7 s). Un plazo que alcanza no prueba la sincronización. |
+| Decisión | Toda función de juguete avisa con `fk_cond` en cada cambio de su estado. `ASSERT_FK` falla si vence el plazo, aunque la condición se cumpla al final ("se cumplió sin aviso"): un aviso que falte ya no se disimula. |
+| Prueba que lo verifica | El script: la v1 pasa en ~5,7 s; la v2 sin el aviso falla con "se cumplió sin aviso"; la v2 pasa en ~0,7 s. |
 | Estado | Resuelto. |

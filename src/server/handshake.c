@@ -22,7 +22,7 @@
  * juguete y el enlazador no debe traer este objeto (todo lo demás es static).
  */
 
-/* STUB(Tony): resolve_done llega con el resolver (paso 4, tercer commit). */
+/* STUB(Tony): resolve_done responde 0x01 hasta el paso 4d (conectar con lo resuelto). */
 
 static void
 handshake_log(struct conn *c, enum access_event event) {
@@ -181,8 +181,14 @@ request_read_process(struct conn *c) {
 
 unsigned
 resolve_done(struct conn *c) {
-    (void)c;
-    return CONN_ERROR;
+    // Transitorio (paso 4c): con el pool andando, el job se retira siempre (resolver.h,
+    // regla 4) y la lista se libera. Todavía no se conecta: 0x01, como un pool sin iniciar.
+    struct addrinfo *result = NULL;
+    resolver_take(&c->dns_job, &result);
+    if(result != NULL) {
+        freeaddrinfo(result);
+    }
+    return handshake_fail(c, SOCKS_REPLY_GENERAL_FAILURE);
 }
 
 unsigned

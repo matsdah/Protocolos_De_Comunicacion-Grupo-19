@@ -39,6 +39,7 @@
 #include "conn.h"
 #include "metrics.h"
 #include "policy.h"
+#include "resolver.h"
 #include "selector.h"
 #include "tests.h"
 #include "users.h"
@@ -210,10 +211,16 @@ run_until(bool (*done)(void *), void *ctx, int64_t timeout_ms) {
 }
 
 /* Lo que setup() ya adquirió. release() libera exactamente eso, en orden inverso. */
-static bool selector_ready, log_ready, users_ready, conn_ready;
+static bool selector_ready, log_ready, users_ready, resolver_ready, conn_ready;
 
 static void
 release(void) {
+    if(resolver_ready) {
+        // Primero, como en main.c (contratos.md §9): después nadie más notifica al selector
+        // y conn_destroy_all() puede dar por inválidos los jobs.
+        resolver_destroy();
+        resolver_ready = false;
+    }
     if(conn_ready) {
         conn_stop_accepting();
         conn_destroy_all();
@@ -258,7 +265,7 @@ release(void) {
 static void
 setup(void) {
     selector_failed = false;
-    selector_ready = log_ready = users_ready = conn_ready = echo_running = false;
+    selector_ready = log_ready = users_ready = resolver_ready = conn_ready = echo_running = false;
     selector = NULL;
     echo_listener = mng_listener = proxy_listener = slow_listener = slow_filler = -1;
     echo_nworkers = 0;
@@ -289,6 +296,9 @@ setup(void) {
     users_ready = users_init();
     SETUP_CHECK(users_ready, "users_init");
     SETUP_CHECK(users_add("juan", "s3cr3t") == USERS_OK, "users_add");
+    // Después del selector: los hilos heredan su máscara (resolver.h).
+    resolver_ready = resolver_init(2, 16);
+    SETUP_CHECK(resolver_ready, "resolver_init");
 
     echo_listener = listen_loopback(&echo_addr, 128);
     SETUP_CHECK(echo_listener != -1, "socket del eco");
@@ -367,15 +377,16 @@ pause_ms(long ms) {
               NULL);
 }
 
-#define SOCKS_REQUEST_MAX (3 + 3 + 2 * 255 + 10)
+#define SOCKS_REQUEST_MAX (3 + 3 + 2 * 255 + 4 + 1 + 255 + 2)
 
 /**
  * Saludo, autenticación y CONNECT a `dst`, todo seguido. Sin `user`, ofrece 0x00 y no se
- * autentica; con `user`, ofrece solo 0x02 y manda la subnegociación (RFC 1929).
+ * autentica; con `user`, ofrece solo 0x02 y manda la subnegociación (RFC 1929). Con `fqdn`,
+ * el destino es ese nombre (ATYP 0x03) y el puerto de `dst`.
  */
 static size_t
 socks_request(uint8_t out[SOCKS_REQUEST_MAX], const struct sockaddr_in *dst,
-              const char *user, const char *pass) {
+              const char *user, const char *pass, const char *fqdn) {
     size_t n = 0;
     out[n++] = 0x05;
     out[n++] = 0x01;
@@ -390,9 +401,18 @@ socks_request(uint8_t out[SOCKS_REQUEST_MAX], const struct sockaddr_in *dst,
         memcpy(out + n, pass, plen);
         n += plen;
     }
-    out[n++] = 0x05; out[n++] = 0x01; out[n++] = 0x00; out[n++] = 0x01;
-    memcpy(out + n, &dst->sin_addr, 4);
-    n += 4;
+    out[n++] = 0x05; out[n++] = 0x01; out[n++] = 0x00;
+    if(fqdn != NULL) {
+        const size_t len = strlen(fqdn);
+        out[n++] = 0x03;
+        out[n++] = (uint8_t)len;
+        memcpy(out + n, fqdn, len);
+        n += len;
+    } else {
+        out[n++] = 0x01;
+        memcpy(out + n, &dst->sin_addr, 4);
+        n += 4;
+    }
     memcpy(out + n, &dst->sin_port, 2);
     n += 2;
     return n;
@@ -415,6 +435,7 @@ struct client {
     bool               leave;       /* se va sin esperar la respuesta */
     const char        *user;        /* NULL: sin autenticación */
     const char        *pass;
+    const char        *fqdn;        /* NULL: destino IPv4 literal */
     atomic_bool        finished;
     /* resultados */
     uint8_t            hello_reply[2];
@@ -490,7 +511,7 @@ socks_client(void *arg) {
     cl->fd = fd;
     pthread_mutex_unlock(&cl->fd_mutex);
     uint8_t req[SOCKS_REQUEST_MAX];
-    const size_t n = socks_request(req, &cl->dst, cl->user, cl->pass);
+    const size_t n = socks_request(req, &cl->dst, cl->user, cl->pass, cl->fqdn);
     if(cl->size > 0) {
         data = malloc(cl->size);
         for(size_t i = 0; i < cl->size; i++) {
@@ -899,6 +920,24 @@ START_TEST(test_auth_rejected) {
 }
 END_TEST
 
+/*
+ * Destino por nombre (paso 4c, transitorio): "127.0.0.1" como FQDN pasa por el pool del
+ * resolver (getaddrinfo lo resuelve sin DNS), el aviso llega a conn.c y resolve_done
+ * retira el job y responde 0x01; nadie se conecta al eco. Con el paso 4d, será un túnel.
+ */
+START_TEST(test_fqdn_goes_through_resolver) {
+    struct client cl = { .dst = echo_addr, .fqdn = "127.0.0.1" };
+    run_client(&cl);
+
+    ASSERT_REPLY(&cl, 0x01);
+    ck_assert(cl.eof);
+    ck_assert_uint_eq(snapshot().replies[0x01], 1);
+    ck_assert_int_eq(log_count("REJECT", "-", "01"), 1);
+    ck_assert_int_eq(log_count("CONNECT", NULL, NULL), 0);
+    ck_assert_int_eq(atomic_load(&echo_accepted), 0);
+}
+END_TEST
+
 /* ---- suite --------------------------------------------------------------------- */
 
 Suite *
@@ -919,6 +958,7 @@ suite(void) {
     tcase_add_test(tc, test_auth_tunnel);
     tcase_add_test(tc, test_auth_fragmented);
     tcase_add_test(tc, test_auth_rejected);
+    tcase_add_test(tc, test_fqdn_goes_through_resolver);
     suite_add_tcase(s, tc);
 
     return s;

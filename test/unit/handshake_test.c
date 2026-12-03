@@ -1,5 +1,6 @@
 #include <arpa/inet.h>
 #include <check.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,8 @@
 #include "conn.h"
 #include "handshake.h"
 #include "metrics.h"
+#include "resolver.h"
+#include "selector.h"
 #include "tests.h"
 #include "users.h"
 
@@ -22,7 +25,8 @@
  * lugar de llamada).
  *
  * El camino de un pedido a una IP literal termina en connect_start: se prueba con
- * connect.c (paso 3b). resolve_done llega con el resolver (paso 4d).
+ * connect.c (paso 3b). resolve_done, con un job real del resolver: hasta el paso 4d
+ * responde 0x01.
  */
 
 #define CAP CONFIG_BUFFER_MIN
@@ -769,6 +773,118 @@ START_TEST(test_resolve_timeout) {
 }
 END_TEST
 
+/* ---- resolve_done con un job real (paso 4c, transitorio) ----------------------- */
+
+/*
+ * Un selector y un pool de un hilo de verdad: el aviso llega como en conn.c. dns_fds[0] es
+ * el "cliente": el aviso viaja por su número.
+ */
+static fd_selector dns_selector;
+static int         dns_fds[2] = { -1, -1 };
+static bool        dns_selector_lib, dns_pool, dns_registered;
+
+static void
+dns_block(struct selector_key *key) {
+    *(bool *)key->data = true;
+}
+
+static const struct fd_handler dns_handler = { .handle_block = dns_block };
+static bool dns_arrived;
+
+static void
+dns_release(void) {
+    if(dns_pool) {
+        resolver_destroy();
+        dns_pool = false;
+    }
+    if(dns_registered) {
+        selector_unregister_fd(dns_selector, dns_fds[0]);
+        dns_registered = false;
+    }
+    if(dns_selector != NULL) {
+        selector_destroy(dns_selector);
+        dns_selector = NULL;
+    }
+    if(dns_selector_lib) {
+        selector_close();
+        dns_selector_lib = false;
+    }
+    for(int k = 0; k < 2; k++) {
+        if(dns_fds[k] != -1) {
+            close(dns_fds[k]);
+            dns_fds[k] = -1;
+        }
+    }
+    release();
+}
+
+#define DNS_CHECK(cond, msg) do {                   \
+        if(!(cond)) {                               \
+            dns_release();                          \
+            ck_abort_msg("setup: %s", (msg));       \
+        }                                           \
+    } while(0)
+
+static void
+dns_setup(void) {
+    setup();
+    dns_selector = NULL;
+    dns_selector_lib = dns_pool = dns_registered = dns_arrived = false;
+    const struct selector_init conf = {
+        .signal         = SIGALRM,
+        .select_timeout = { .tv_sec = 0, .tv_nsec = 50 * 1000 * 1000 },
+    };
+    dns_selector_lib = selector_init(&conf) == SELECTOR_SUCCESS;
+    DNS_CHECK(dns_selector_lib, "selector_init");
+    dns_selector = selector_new(64);
+    DNS_CHECK(dns_selector != NULL, "selector_new");
+    DNS_CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, dns_fds) == 0, "socketpair");
+    dns_registered = selector_register(dns_selector, dns_fds[0], &dns_handler, OP_NOOP,
+                                       &dns_arrived) == SELECTOR_SUCCESS;
+    DNS_CHECK(dns_registered, "selector_register");
+    // Después del selector: los hilos heredan su máscara (resolver.h).
+    dns_pool = resolver_init(1, 4);
+    DNS_CHECK(dns_pool, "resolver_init");
+}
+
+static void
+dns_teardown(void) {
+    dns_release();
+}
+
+/*
+ * Pedido con FQDN "127.0.0.1" (getaddrinfo lo resuelve sin DNS): queda en RESOLVING con un
+ * job; al llegar el aviso, resolve_done lo retira, deja dns_job en NULL, libera la lista
+ * (valgrind) y responde 0x01 con el FQDN en el registro.
+ */
+START_TEST(test_resolve_done_takes_job) {
+    static const uint8_t req[] = { 0x05, 0x01, 0x00, 0x03, 9, '1', '2', '7', '.', '0', '.',
+                                   '0', '.', '1', 0x00, 0x50 };
+    struct conn *c = new_conn();
+    c->selector  = dns_selector;
+    c->client_fd = dns_fds[0];
+    request_read_init(c);
+    feed(c, req, sizeof(req));
+
+    ck_assert_uint_eq(request_read_process(c), CONN_RESOLVING);
+    ck_assert_ptr_nonnull(c->dns_job);
+    for(int i = 0; i < 100 && !dns_arrived; i++) {      /* hasta 5 s: solo detecta un cuelgue */
+        ck_assert_int_eq(selector_select(dns_selector), SELECTOR_SUCCESS);
+    }
+    ck_assert_msg(dns_arrived, "el aviso del resolver no llegó");
+
+    const unsigned next = resolve_done(c);
+    ck_assert_ptr_null(c->dns_job);
+    const uint8_t expected[] = { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_REPLY_WRITE);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 1);
+    ck_assert_ptr_nonnull(strstr(log, "\tREJECT\t7\t-\t192.0.2.50:53882\t127.0.0.1:80\t-\t01\t"));
+    free_conn(c);
+}
+END_TEST
+
 /* ---- suite -------------------------------------------------------------------- */
 
 Suite *
@@ -821,6 +937,12 @@ suite(void) {
     tcase_add_test(reply, test_reply_write_done);
     tcase_add_test(reply, test_resolve_timeout);
     suite_add_tcase(s, reply);
+
+    TCase *dns = tcase_create("resolución");
+    tcase_add_checked_fixture(dns, dns_setup, dns_teardown);
+    tcase_set_timeout(dns, 10);
+    tcase_add_test(dns, test_resolve_done_takes_job);
+    suite_add_tcase(s, dns);
 
     return s;
 }
