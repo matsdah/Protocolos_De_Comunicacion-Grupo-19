@@ -25,6 +25,38 @@ Los escenarios 5 (backpressure) y 6 (DNS lento) van con scripts, no con JMeter.
   Para una prueba rápida del HTTP: `head -c 100M /dev/zero > 100M.bin && python3 -m http.server 8000`.
 - El proxy compilado para medir: `make clean && make CFLAGS=-O2` (sin `SAN=1`).
 
+## Entorno
+
+`netns.sh` crea tres *network namespaces* unidos por un bridge (requiere root, `iproute2` y `tc`):
+
+| Namespace | IPv4 | Extra | IPv6 |
+|-----------|------|-------|------|
+| `estoi-gen` | `10.0.0.1` | `10.0.1.1`–`10.0.1.4` | `fd00::1` |
+| `estoi-proxy` | `10.0.0.2` | – | `fd00::2` |
+| `estoi-origin` | `10.0.0.3` | `10.0.3.1`–`10.0.3.4` | `fd00::3` |
+
+Las IPs extra (y varios puertos de origen) evitan agotar los puertos efímeros. Cada namespace tiene
+`ip_local_port_range` 1024–65535, `tcp_tw_reuse` y `somaxconn` 4096, sin tocar los del host.
+
+```sh
+sudo env NETNS_DELAY=10ms test/stress/netns.sh up   # demora de netem al salir de cada namespace
+sudo test/stress/netns.sh exec origin python3 -m http.server 8000 &
+sudo test/stress/netns.sh exec proxy env SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto \
+    ./bin/socks5d -u juan:clave &
+sudo test/stress/netns.sh exec gen jmeter -n -t ... -DsocksProxyHost=10.0.0.2 ...
+sudo test/stress/netns.sh exec proxy test/stress/observe.sh "$(pgrep socks5d)" 5 > proxy.csv &
+sudo test/stress/netns.sh down
+```
+
+- `exec` sube `ulimit -n` a 65536 (`NETNS_NOFILE`) y corre como root: `sudo` descarta el entorno,
+  por eso las credenciales van con `env`. El proxy escribe `access.log` en el directorio actual.
+- Con `NETNS_DELAY=10ms` cada tramo suma 20 ms de RTT: 40 ms de punta a punta pasando por el proxy.
+- La línea base (sin proxy) es la misma corrida desde `estoi-gen` directo a `10.0.0.3`.
+- `observe.sh` va en el namespace del proceso, porque `ss` y `nstat` solo ven los sockets de su
+  namespace. Escribe una línea CSV por intervalo con lo del §6 de
+  [pruebas-de-carga.md](../../docs/pruebas-de-carga.md): CPU del intervalo, RSS, descriptores,
+  conexiones TCP establecidas y en TIME_WAIT, y desbordes de la cola de `accept`.
+
 ## Cómo correrlos
 
 ```sh

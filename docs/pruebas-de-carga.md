@@ -37,7 +37,8 @@ Estado: diseño. Todavía no se ejecutó ninguna prueba.
 
 ## 3. Entorno
 
-Tres *network namespaces*: generador, proxy y origen.
+Tres *network namespaces*: generador, proxy y origen. Los arma `test/stress/netns.sh` (uso en
+[test/stress/README.md](../test/stress/README.md)).
 
 - Cada uno tiene su IP. Java excluye a localhost de SOCKS por defecto (a confirmar): con un destino
   local la prueba no pasaría por el proxy.
