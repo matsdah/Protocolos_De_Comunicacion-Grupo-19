@@ -1,13 +1,11 @@
-# Protos TP — Proxy SOCKSv5
+# Proxy SOCKSv5 - Grupo 19
 
 Trabajo Práctico Especial de **Protocolos de Comunicación** (ITBA), 2º cuatrimestre 2026.
 
-Servidor proxy SOCKSv5 ([RFC 1928](https://www.rfc-editor.org/rfc/rfc1928)) con autenticación
-usuario/contraseña ([RFC 1929](https://www.rfc-editor.org/rfc/rfc1929)), escrito en C11 con
-sockets no bloqueantes multiplexados, más un protocolo y cliente propios de monitoreo/configuración.
-
-> Este README es preliminar: se va completando a medida que avanza el TP.
-> El estado de avance está en [TODO.md](TODO.md).
+Integrantes:
+Andrioli, Mateo (64042)
+Giambelluca, Santino (64697)
+Serrano, Antonio (...)
 
 ## Estructura del repositorio
 
