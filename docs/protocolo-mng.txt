@@ -1,10 +1,10 @@
-Protos TP 2026/2                                                      Mats
-                                                                 Grupo X
-                                                           Diciembre 2026
+Protos TP 2026/2                                                      
+Mats
+Grupo 19
+Diciembre 2026
 
-
-           Protocolo de administración del proxy SOCKSv5 (SOCKS5-ADMIN)
-                                 Versión 1
+Protocolo de administración del proxy SOCKSv5 (SOCKS5-ADMIN)
+Versión 1
 
 Resumen
 
