@@ -267,3 +267,78 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | `handshake_succeed` exige `origin_fd >= 0` y que `getsockname` devuelva `AF_INET` o `AF_INET6`. Si no, delega en `handshake_fail(0x01)`: no marca `connected`, cuenta `replies_01` y registra `REJECT`. Que el socket esté conectado lo confirma `connect.c` antes de llamarla (paso 3b: `SO_ERROR` y `getpeername`); queda escrito como precondición. |
 | Prueba que lo verifica | `test_succeed_without_origin_rejects`, `test_succeed_without_local_address_rejects` y `test_succeed_reports_bound_address`, que ahora usa un socket TCP conectado por loopback (`handshake_test.c`). El mutante 10 restituye el comportamiento de la v1 y el 11 quita la verificación de familia: los dos quedan detectados. |
 | Estado | Resuelto. |
+
+## R-16 · Los scripts de verificación podían terminar bien con fallas
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del paso 3a (revisiones 1 y 2); se registra al empezar `tony/paso3/connect` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | `resumen-paso.sh` y `verificacion-extra.sh` hasta la versión del 3a v1 (fuera del repo). Ubuntu 24.04.5 LTS y WSL. |
+| Caso reproducible | `pruebas-de-los-scripts.sh` arma cada caso en un worktree aparte: un desbordamiento de `int` en `handshake_fail`, una fuga de 7 bytes solo en `main.c`, un mutante cuyo `Espera-test` no falla, un mutante que hace caer otra prueba, una copia de trabajo distinta del stage. |
+| Resultado esperado | Que el script termine con un código distinto de 0 y diga qué falló. |
+| Resultado obtenido | El resumen terminaba con `make clean`: código 0 aunque algo hubiera fallado, y sin `bin/` para las integraciones. Verificaba el índice, pero `make` compila la copia de trabajo. UBSan informa y sigue: con el desbordamiento, "19 suites al 100 %" y 12 `runtime error` en el log. Los informes de los sanitizers de los servidores de `mng_test.sh` y `signals_test.sh` iban a un `stderr` que esas pruebas borran: con la fuga, "diagnósticos: 0 \| PASA". `verificacion-extra.sh` no exigía qué pruebas tenía que hacer fallar cada mutante ni que el original pasara, una `E` era solo un aviso, y no dejaba `entorno.txt`. El valgrind contra la base usaba otras opciones y no mostraba las fugas. |
+| Decisión | Versión `2026-12-03 r3` de los scripts: exigen copia de trabajo == stage; cada comando deja su log y su código en `codigos.tsv`, y el script sale con 1 ante cualquier falla; UBSan con `halt_on_error=1`; los informes de ASan, LSan y UBSan van a archivos propios (`log_path`) por comando y se copian a `san-diag/`; cada mutante declara `Espera-test` y `Espera-extra`, y una `E` es falla; valgrind contra la base con las mismas opciones que con el patch, y las fugas se informan; todo queda en un `.tar.gz` con `entorno.txt`. |
+| Prueba que lo verifica | `pruebas-de-los-scripts.sh`: 15 escenarios con el código exigido. Sobre los mismos patches, la primera versión del resumen terminaba con 0 ante el desbordamiento, y la del 3a v2 informaba "diagnósticos: 0" para `mng_test.sh` con la fuga. |
+| Estado | Resuelto en los scripts (fuera del repo). |
+
+## R-17 · La prueba de humo aceptaba resultados incorrectos
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del paso 3a (revisión 1); se registra al empezar `tony/paso3/connect` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | `paso3a-humo.sh` de la v1 del 3a (fuera del repo). Python 3. |
+| Caso reproducible | Un servidor simulado que responde `05 02` y cierra; otro que corta con RST; otro que manda un byte de más. Una salida de `METRICS` con `replies_07 30`. |
+| Resultado esperado | Que la prueba informe `FALLA` en los tres servidores y no acepte `30` como `3`. |
+| Resultado obtenido | Tras recibir los bytes esperados no leía más: el cierre pasaba como "sigue abierta". Comparaba las métricas por subcadena. Un RST hacía caer el cliente de Python, sin una línea `FALLA <caso>`. |
+| Decisión | Tras los bytes esperados, una lectura acotada de 0,5 s distingue cierre, RST, bytes de más y espera. Cada métrica se compara por nombre y valor exactos, y tiene que aparecer una vez. `access.log` se compara por los códigos de cada `REJECT`. |
+| Prueba que lo verifica | `pruebas-de-los-scripts.sh`: los cuatro servidores simulados y la métrica `replies_07 30`. |
+| Estado | Resuelto en la prueba de humo del 3a v2; la del 3b la hereda. |
+
+## R-18 · Pruebas de `connect.c` que fallaban en la base por la condición previa
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/connect` |
+| Responsable | B (Tony) |
+| Base y entorno | `e3cf1e4` (paso 3a). Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | Primera versión de `connect_test.c`, corrida contra el stub de `connect.c`. |
+| Resultado esperado | Que cada prueba falle por la aserción de su objetivo (como exige el criterio de discriminación). |
+| Resultado obtenido | Las 15 pruebas fallaban, pero las de `connect_ready` y `connect_timeout` llamaban antes a `connect_start` y fallaban ahí, sin llegar a la función que probaban. Otras verificaban primero el estado que retorna `connect_start` y después el código de error. Es el mismo error de R-01. |
+| Decisión | Las pruebas de `connect_ready` y `connect_timeout` arman el origen a mano, como lo deja `connect_start` (`pending_origin`). Las demás guardan el estado y verifican primero el objetivo (el código de error, el plazo, el socket entregado) y al final el estado. |
+| Prueba que lo verifica | Contra el stub, las 20 pruebas de `connect_test.c` fallan con F en la aserción de su objetivo (tabla del §5 de la auditoría del 3b). |
+| Estado | Resuelto antes de entregar. |
+
+## R-19 · Una prueba de `connect.c` recorría caminos distintos según el sistema
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/connect` (v2 del patch; la v1 no se commiteó) |
+| Responsable | B (Tony); lo detectó `verificacion-extra.sh` en el WSL de Tony, antes de la auditoría |
+| Base y entorno | `e3cf1e4`. Ubuntu 24.04.5 LTS sin IPv6 y WSL con IPv6, gcc 13.3.0 y 15.2.0. |
+| Caso reproducible | Mutante 9 de la v1 (corta el recorrido de candidatas cuando una no se puede iniciar) contra `test_next_candidate_after_failure`, que usaba la lista de `getaddrinfo(NULL, puerto)`: `::1` primero y `127.0.0.1` después. |
+| Resultado esperado | Que la prueba detecte al mutante en cualquier sistema. |
+| Resultado obtenido | Sin IPv6, `socket(AF_INET6)` falla en el acto: la falla pasa por el recorrido de `connect_start` y el mutante se detecta. Con IPv6, `connect()` a `::1` queda en curso y el rechazo llega por `SO_ERROR`, por otro camino (`connect_ready` → `connect_start`): el recorrido que corta el mutante no se ejecuta y el mutante sobrevive. La auditoría de la v1 había anotado la diferencia de IPv6, pero no que cambiaba el camino probado. |
+| Decisión | Cada camino tiene su prueba determinista, con candidatas armadas a mano: `test_next_candidate_after_immediate_failure` (la primera la rechaza la política, sin abrir un socket) y `test_next_candidate_after_timeout` (la primera, en curso, vence su plazo). La prueba con `getaddrinfo` queda para verificar que una lista real se recorre y se libera, sin ser la evidencia de ningún mutante cuyo camino dependa del sistema. Se agrega el mutante 13, para el camino de la falla que llega después. Un primer intento de esa prueba hacía que `connect.c` conectara al destino que no responde: con el mutante 2 (socket bloqueante) se colgaba y daba `E`. Ahora la primera candidata se arma a mano, ya en curso. |
+| Prueba que lo verifica | Los mutantes 9 y 13 se detectan por aserción con las pruebas nuevas, que no dependen de IPv6; los 13 mutantes, sin `E`. |
+| Estado | Resuelto en la v2 del patch. |
+
+## R-20 · Un intento vencido podía darse por conectado
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/connect` (v3 del patch) |
+| Responsable | B (Tony); lo detectó la auditoría externa del 3b v2 |
+| Base y entorno | `e3cf1e4`. Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | (1) El socket del origen queda listo después del plazo del intento, pero antes del barrido de plazos: `main.c` atiende los eventos del selector y recién después llama a `conn_tick()`, que barre cada 250 ms. (2) Varias candidatas que fallan en el acto mientras el reloj avanza. |
+| Resultado esperado | Ningún intento se confirma después de su plazo, y no se inicia una candidata después del plazo total (decisión 13). |
+| Resultado obtenido | (1) `connect_ready()` confirmaba el socket y llamaba a `handshake_succeed()`, hasta unos 250 ms tarde. (2) `connect_start()` tomaba una sola muestra del reloj para todo el recorrido: podía iniciar otra candidata con el total ya vencido, y el plazo relativo que recibe `conn_set_deadline()` se sumaba a una muestra posterior, corriendo el vencimiento. |
+| Decisión | `struct connect_ctx` guarda el vencimiento absoluto del intento (`attempt_deadline`, el menor entre el del intento y el total). `connect_ready()` lo verifica antes que nada: si venció, el intento cuenta como vencido (`0x06`) aunque haya conectado. `connect_start()` lee el reloj antes de cada candidata, y a `conn_set_deadline()` le pasa lo que falta según una muestra nueva. El campo es de `connect.h` (de Tony): no cambia ninguna firma (`contratos.md` §13). |
+| Prueba que lo verifica | `test_late_ready_is_timeout` y `test_total_rechecked_per_candidate`, con un reloj de juguete; `test_start_attaches_nonblocking_socket` y `test_attempt_deadline_capped_by_total` verifican el vencimiento absoluto. Las cuatro fallan con el `connect.c` de la v2. Mutantes 14 y 15. |
+| Estado | Resuelto. |
