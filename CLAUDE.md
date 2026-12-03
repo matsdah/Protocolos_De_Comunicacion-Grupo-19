@@ -33,6 +33,7 @@ make check-headers   # cada header debe compilar solo
 make stubs           # lista los STUB(dueño) pendientes
 make clean
 test/integration/mng_test.sh                  # servidor + cliente de administración (después de make)
+test/integration/socks_test.sh                # SOCKS de punta a punta y 500 clientes (python3; curl opcional)
 ```
 
 Para ejecutar: el servidor **no arranca** sin `SOCKS5_ADMIN_USER` y `SOCKS5_ADMIN_PASS` en el entorno

@@ -612,3 +612,33 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | `resolve_done` retira el job y, si `c->deadline` ya pasó, libera la lista y responde como `resolve_timeout` (0x01) sin considerar ninguna candidata. Es el mismo criterio de `connect_ready` con el plazo de un intento (R-20). |
 | Prueba que lo verifica | La de punta a punta y `test_resolve_done_after_deadline` (`handshake_test.c`): con la comprobación quitada, las dos fallan (0x00 en vez de 0x01; la lista queda en `connect_ctx`). |
 | Estado | Resuelto. |
+
+## R-39 · La evidencia de una versión se citaba desde otra, y los clientes de los scripts leían de una vez
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del 4d (revisión 2); se registra al empezar `tony/paso5/integracion` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | Auditoría del 4d v2 y `paso4d-dns-controlado.sh` r2 (fuera del repo). |
+| Caso reproducible | (1) La auditoría del 4d v2 citaba la corrida de IPv6 de la v1. (2) El cliente del script leía el saludo, la autenticación y el eco con un solo `recv`. |
+| Resultado esperado | (1) Que la evidencia corresponda a la versión que se audita. (2) Que una respuesta partida en varios segmentos se lea igual. |
+| Resultado obtenido | (1) La corrida de la v1 no prueba la v2, aunque el cambio no tocara IPv6. (2) Un saludo o un eco partidos daban un falso fallo. |
+| Decisión | (1) Cada auditoría adjunta la evidencia de su propia versión, con el hash del patch y el árbol verificado en el paquete; lo que viene de otra versión se marca como tal. (2) Todo cliente de prueba lee largos exactos (`recv_exact`), también en `socks_check.py`. |
+| Prueba que lo verifica | (1) Revisión 3 de la auditoría del 4d con el paquete de WSL de la v2. (2) Control con un proxy falso que responde de a un byte: `00 si`. |
+| Estado | Resuelto (proceso y scripts). |
+
+## R-40 · `curl` iba directo al origen por el `NO_PROXY` del entorno
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 5, `tony/paso5/integracion` |
+| Responsable | B (Tony) |
+| Base y entorno | `e05e771`. Contenedor de verificación con `NO_PROXY=localhost,127.0.0.1,...`; curl 8.5. |
+| Caso reproducible | `curl --socks5-hostname juan:clave@127.0.0.1:1080 http://127.0.0.1:8000/` con `NO_PROXY` o `no_proxy` que incluya `127.0.0.1`. |
+| Resultado esperado | Que el pedido pase por el proxy y deje `CONNECT` y `CLOSE` en `access.log`. |
+| Resultado obtenido | curl respondió 200, pero `access.log` quedó vacío: con un destino incluido en `NO_PROXY`, curl no usa el proxy, tampoco uno SOCKS pasado con `--socks5-hostname`. Un ejemplo funcional así "pasa" sin haber pasado por el proxy. |
+| Decisión | La prueba corre curl con `--noproxy ""` y sin `NO_PROXY`, `no_proxy` ni `ALL_PROXY` en el entorno, y exige el par `CONNECT`/`CLOSE` en el registro. Va al informe (ejemplos con curl): sin eso, una demo puede no estar usando el proxy. |
+| Prueba que lo verifica | El caso `[curl]` de `socks_check.py`: fuera del espacio aislado (con el `NO_PROXY` del contenedor) pasa y el registro tiene el par. |
+| Estado | Resuelto. |

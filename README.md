@@ -24,7 +24,7 @@ Serrano, Antonio (...)
 | `src/server/` | Servidor proxy y de administración. |
 | `src/client/` | Cliente de administración. |
 | `test/unit/` | Tests unitarios. |
-| `test/integration/` | Pruebas de integración (`mng_test.sh`: administración). |
+| `test/integration/` | Pruebas de integración (`mng_test.sh`: administración; `socks_test.sh`: SOCKS de punta a punta y 500 clientes). |
 | `test/stress/` | Planes de JMeter para las pruebas de carga y cómo correrlos. |
 | `catedra/ejemplo/` | Ejemplo de la cátedra (`main.c`, `socks5nio.c`) usado como referencia; no se compila. |
 | `Makefile` | Construcción del proyecto. |
@@ -46,10 +46,15 @@ make stubs          # lista lo que falta implementar
 make clean          # borra los artefactos
 ```
 
-Pruebas de integración (después de `make`):
+Pruebas de integración (después de `make`). `socks_test.sh` necesita además `python3` y, para un
+caso, `curl`; si el sistema permite `unshare -rn --mount`, corre aislado con un DNS propio:
 
 ```sh
 test/integration/mng_test.sh
+test/integration/socks_test.sh                 # protocolo SOCKS y 500 clientes simultáneos
+make clean && make SAN=1 && test/integration/socks_test.sh            # con ASan y UBSan
+SOCKS_TEST_WRAPPER="valgrind --error-exitcode=99 --leak-check=full --track-fds=yes" \
+    test/integration/socks_test.sh                                      # bajo valgrind
 ```
 
 ## Ejecución

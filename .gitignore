@@ -22,3 +22,6 @@ vgcore.*
 # Resultados de JMeter
 *.jtl
 test/stress/resultados/
+
+# Python
+__pycache__/
