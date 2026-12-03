@@ -342,3 +342,93 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | `struct connect_ctx` guarda el vencimiento absoluto del intento (`attempt_deadline`, el menor entre el del intento y el total). `connect_ready()` lo verifica antes que nada: si venció, el intento cuenta como vencido (`0x06`) aunque haya conectado. `connect_start()` lee el reloj antes de cada candidata, y a `conn_set_deadline()` le pasa lo que falta según una muestra nueva. El campo es de `connect.h` (de Tony): no cambia ninguna firma (`contratos.md` §13). |
 | Prueba que lo verifica | `test_late_ready_is_timeout` y `test_total_rechecked_per_candidate`, con un reloj de juguete; `test_start_attaches_nonblocking_socket` y `test_attempt_deadline_capped_by_total` verifican el vencimiento absoluto. Las cuatro fallan con el `connect.c` de la v2. Mutantes 14 y 15. |
 | Estado | Resuelto. |
+
+## R-21 · La prueba de humo del 3b no verificaba el BND de cada conexión
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del 3b (revisiones 1 y 2); se registra al empezar `tony/paso3/integracion` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | `paso3b-humo.sh` hasta la versión v3 (fuera del repo). Python 3. |
+| Caso reproducible | Un proxy simulado que responde un `BND.PORT` distinto de cero que no es el de la conexión; dos túneles seguidos en los que el segundo responde el puerto del primero. |
+| Resultado esperado | Que el humo falle en los dos casos. |
+| Resultado obtenido | La primera versión aceptaba cualquier puerto distinto de cero. La segunda buscaba el BND en todo el historial de conexiones del eco: aceptaba el puerto de un túnel anterior. |
+| Decisión | Antes de cada CONNECT se anota cuántas conexiones vio el eco; después tiene que haber exactamente una más, igual al BND (IP y puerto). En el repo, `socks_test.c` compara el BND con la dirección que el eco ve al aceptar esa conexión. |
+| Prueba que lo verifica | Proxy simulado (auditoría del 3b, revisión 3). `test_tunnel_with_real_bnd` y el mutante 4 del 3c. |
+| Estado | Resuelto. |
+
+## R-22 · Afirmaciones de la auditoría sin evidencia adjunta
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del 3b (revisiones 1 y 2); se registra al empezar `tony/paso3/integracion` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | Auditorías del 3b y `resumen-paso.sh` r3 (fuera del repo). |
+| Caso reproducible | (1) La auditoría afirmaba "sin descriptores abiertos" (`valgrind --track-fds=yes`), pero la corrida adjunta no usaba ese flag. (2) Afirmaba que un destino que no responde no retiene la conexión más de 20 s. (3) Con el campo nuevo de `connect.h`, la prueba no compilaba contra la base. |
+| Resultado esperado | Que cada afirmación tenga su evidencia en el paquete, y que la discriminación funcione cuando el patch cambia un header. |
+| Resultado obtenido | (1) La corrida con `--track-fds` era manual y no estaba adjunta. (2) 20 s es el presupuesto de los intentos; el cierre efectivo depende del barrido de `conn_tick()` (cada 250 ms) y de la respuesta. (3) El resumen r3 llevaba a la base solo el `.c` de la prueba; lo marcó como falla ("NO SE PUDO EJECUTAR"). |
+| Decisión | `resumen-paso.sh` r4 corre valgrind con `--track-fds=yes` y falla si queda abierto un descriptor que creó el programa (los heredados no cuentan). Lleva a la base la prueba y los headers del patch, nunca sus `.c`. La afirmación de los 20 s se corrigió en la auditoría. |
+| Prueba que lo verifica | `pruebas-de-los-scripts.sh` r4: una prueba que deja un socket abierto hace fallar el resumen r4 por "valgrind (descriptores)"; el r3 terminaba con 0. |
+| Estado | Resuelto en los scripts (fuera del repo). |
+
+## R-23 · Una rama que solo agrega pruebas no se puede discriminar contra su base
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/integracion` |
+| Responsable | B (Tony) |
+| Base y entorno | `3177d79` (paso 3b). Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | `socks_test.c` (pruebas de punta a punta) contra su base, con el criterio de discriminación (al menos una prueba falla en la base por su aserción). |
+| Resultado esperado | Que la discriminación muestre que las pruebas detectan la falta de lo que prueban. |
+| Resultado obtenido | Contra `3177d79` las 8 pruebas pasan: lo que prueban ya está en la base. El resumen exige F ≥ 1 y fallaría sin que haya un defecto. |
+| Decisión | `resumen-paso.sh` r5 acepta `DISC_BASE`: el stage se sigue verificando contra la base, y la discriminación corre contra el commit anterior a lo que se prueba (`e3cf1e4`, sin `connect.c`). Además, los mutantes de `connect.c` y `handshake.c` muestran qué defectos detecta la suite a través del servidor real. |
+| Prueba que lo verifica | Contra `e3cf1e4`: las 8 pruebas fallan con F. Los 7 mutantes del 3c se detectan según lo previsto. |
+| Estado | Resuelto. |
+
+## R-24 · El arnés de `socks_test.c` dejaba hilos vivos cuando un caso fallaba
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/integracion` (v2 del patch; la v1 no se commiteó) |
+| Responsable | B (Tony); lo detectó la auditoría externa del 3c |
+| Base y entorno | `3177d79`. Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | `paso3c-v2-falla-forzada.sh` (fuera del repo): compila la suite con la espera de cada cliente en 300 ms, para que los casos del destino lento la venzan con el cliente vivo, y la corre en un solo proceso (`CK_FORK=no`, como valgrind). |
+| Resultado esperado | Una falla (F) en ese caso, y los demás casos corren sin que los afecte. |
+| Resultado obtenido | En la v1, `client_wait` verificaba antes de `pthread_join`: la aserción cortaba el caso y el hilo del cliente seguía escribiendo en su `struct client`, que vivía en la pila del caso terminado. En 3 de 3 corridas el proceso abortó con "stack smashing detected" (código 134) en el sexto caso. Valgrind no lo ve: son escrituras en memoria de pila válida. Además, los hilos del eco eran detached y `teardown` no los esperaba, y si el caso fallaba antes de su final quedaban abiertos los dos sockets del destino lento. |
+| Decisión | `client_wait` destraba el socket del cliente si no terminó (`shutdown`, bajo un mutex) y siempre hace `pthread_join` antes de verificar. `run_until` no verifica nada: registra si falló el selector y se verifica después de esperar. Los hilos del eco quedan registrados y `teardown` deja de aceptar, destraba sus sockets y los espera a todos. Los sockets del destino lento son del fixture y los cierra `teardown`. |
+| Prueba que lo verifica | Con la misma falla forzada, la v2 termina con código 1 (una F) en 3 de 3 corridas, corre los 8 casos con un solo hilo vivo al empezar cada uno, y bajo valgrind no deja errores ni descriptores propios abiertos. |
+| Estado | Resuelto. |
+
+## R-25 · Una falla en la preparación de `socks_test.c` dejaba hilos y sockets
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/integracion` (v3 del patch; la v2 no se commiteó) |
+| Responsable | B (Tony); lo detectó la auditoría externa del 3c (revisión 2) |
+| Base y entorno | `3177d79`. Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | `paso3c-v3-fallas-forzadas.sh`, escenario 2: el tercer `setup()` falla después de tomar sus recursos; todo en un solo proceso (`CK_FORK=no`). |
+| Resultado esperado | Que el caso falle y los siguientes empiecen limpios. |
+| Resultado obtenido | Si `setup()` falla, check no llama a `teardown()`. En la v2, `setup()` arrancaba el hilo del eco antes de abrir los sockets del proxy y de la administración: tras la falla, el hilo seguía vivo y cada caso siguiente empezaba con 2 hilos. |
+| Decisión | `setup()` anota cada recurso al tomarlo y ante cualquier falla llama a `release()`, que libera exactamente lo tomado, antes de la aserción. El hilo del eco arranca al final. `teardown()` usa la misma `release()`. |
+| Prueba que lo verifica | Escenario 2: en la v3, un solo hilo al empezar cada caso, y valgrind sin errores ni descriptores propios al salir. |
+| Estado | Resuelto. |
+
+## R-26 · `socks_test.c` daba por cerrada una conexión que el proxy todavía no había aceptado
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/integracion` (v3 del patch) |
+| Responsable | B (Tony); apareció al repetir la suite bajo valgrind |
+| Base y entorno | `3177d79`. Ubuntu 24.04.5 LTS, gcc 13.3.0, valgrind 3.22.0. |
+| Caso reproducible | `test_client_leaves_before_reply` bajo valgrind con `CK_FORK=no`: falló 1 vez en 12 corridas (`replies[0x06] == 0`). `paso3c-v3-fallas-forzadas.sh`, escenario 3, lo fuerza con una pausa de 200 ms entre arrancar el cliente y esperarlo. |
+| Resultado esperado | Que la prueba espere a que el proxy procese la conexión del cliente. |
+| Resultado obtenido | El cliente que se va termina enseguida; `run_until(no_conns)` miraba `conn_count() == 0` antes de atender un solo evento. Si el selector todavía no había aceptado la conexión, la cuenta daba 0 y la prueba seguía sin que el pedido se hubiera procesado. No era un defecto del servidor: con `OP_NOOP` el selector saca el fd de epoll y, en `CONNECTING`, no se ve el corte del cliente, como dice `contratos.md` §4. |
+| Decisión | La espera exige que el proxy haya aceptado la conexión (`conns_total` aumentó) y que ya no quede ninguna abierta. |
+| Prueba que lo verifica | Escenario 3: la v2 falla en `test_client_leaves_before_reply` en 3 de 3 corridas; la v3 pasa los 8 casos en las 3. |
+| Estado | Resuelto. |
