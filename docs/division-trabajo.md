@@ -57,12 +57,12 @@ src/
 │   ├── main, args, config, fd_limits, listener, conn, copy, addr, clock, direction   A
 │   ├── socks5, parse, hello, auth, request, reply, handshake, resolver,
 │   │   connect, policy                                                          B
-│   ├── mng, users, metrics, access_log, credentials_log                         C
+│   ├── mng, mng_cmd, users, metrics, access_log, credentials_log, log_buffer    C
 │   └── dissector                                          B (segunda entrega)
-└── client/                                                                      C
+└── client/      main, client_args, mng_conn                                     C
 test/
 ├── unit/          tests con check: cada uno los de sus módulos
-├── integration/   B
+├── integration/   B (mng_test.sh: C)
 └── stress/        los tres (ver pruebas-de-carga.md)
 ```
 

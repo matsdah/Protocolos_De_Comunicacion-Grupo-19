@@ -18,3 +18,7 @@ vgcore.*
 *.swp
 *~
 .DS_Store
+
+# Resultados de JMeter
+*.jtl
+test/stress/resultados/

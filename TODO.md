@@ -15,7 +15,7 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] Pedir a la cátedra el parche `0002` (la numeración salta de 0001 a 0003; ver si falta algo)
 - [x] Acordar estructura de carpetas (p. ej. `src/server/`, `src/client/`, `src/shared/`) y actualizar el `Makefile`
 - [ ] Acordar convenciones: branches por feature, PRs/reviews, estilo de código, mensajes de commit
-- [ ] Completar `version()` en `src/server/args.c` (grupo y licencia)
+- [ ] Completar `version()` en `src/server/args.c` (grupo listo: 19; falta la licencia)
 
 ## 1. Núcleo SOCKSv5 — RFC 1928 (§1.1, §1.3, §1.4, §1.5, §2.2)
 - [ ] Parser `hello` (VER + NMETHODS + METHODS) usando `parser`/`buffer`, con tests
@@ -29,65 +29,65 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] `connect` no bloqueante (`EINPROGRESS` → OP_WRITE → `getsockopt(SO_ERROR)`)
 - [ ] Si un FQDN resuelve a varias IPs, probar la siguiente cuando una falla (§1.4)
 - [ ] Reply con todos los códigos posibles mapeando `errno`/`getaddrinfo` (0x01–0x08) y BND.ADDR/BND.PORT (§1.5)
-- [ ] Estado COPY: reenvío bidireccional con buffers, respetando escrituras parciales y backpressure
-- [ ] Cierre ordenado: half-close (`shutdown`) cuando un extremo termina de enviar
+- [x] Estado COPY: reenvío bidireccional con buffers, respetando escrituras parciales y backpressure
+- [x] Cierre ordenado: half-close (`shutdown`) cuando un extremo termina de enviar
 - [ ] Probar con `curl --socks5 ...` y `curl --socks5-hostname ...` (IPv4, IPv6, FQDN)
 
 ## 2. Autenticación usuario/contraseña — RFC 1929 (§1.2)
 - [ ] Parser de sub-negociación (VER=0x01, ULEN, UNAME, PLEN, PASSWD), con tests
 - [ ] Estados AUTH_READ / AUTH_WRITE en la máquina de estados
-- [ ] Base de usuarios en memoria cargada desde `-u user:pass`
-- [ ] Alta/baja/modificación de usuarios en runtime (ver §5)
+- [x] Base de usuarios en memoria cargada desde `-u user:pass`
+- [x] Alta/baja/modificación de usuarios en runtime (ver §5)
 
 ## 3. Concurrencia, performance y robustez (§1.1, §2.3)
-- [ ] Soportar ≥ 500 clientes simultáneos (ojo: `select` limita a `FD_SETSIZE` = 1024 fds y cada cliente usa 2)
-- [ ] Timeouts para conexiones inactivas / handshakes colgados
+- [x] Soportar ≥ 500 clientes simultáneos (`epoll`; prueba: `test_scale` en `conn_test.c`, 600 túneles)
+- [x] Timeouts para conexiones inactivas / handshakes colgados (plazos por estado en `conn.c`)
 - [ ] Pool de estructuras de conexión (ya presente en el ejemplo)
-- [ ] Manejo de señales (SIGTERM/SIGINT → cierre limpio; ignorar SIGPIPE)
-- [ ] No cargar mensajes grandes en memoria; buffers de tamaño acotado (configurable)
+- [x] Manejo de señales (SIGTERM/SIGINT → cierre limpio; ignorar SIGPIPE). Prueba: `test/integration/signals_test.sh`
+- [x] No cargar mensajes grandes en memoria; buffers de tamaño acotado (configurable)
 - [ ] Pasar `valgrind` sin leaks ni accesos inválidos
 
 ## 4. Métricas (§1.6)
-- [ ] Conexiones históricas
-- [ ] Conexiones concurrentes
-- [ ] Bytes transferidos (por sentido y totales)
-- [ ] Extras: conexiones fallidas, auth fallidas, errores DNS, pico de concurrencia, uptime, por usuario, etc.
+- [x] Conexiones históricas
+- [x] Conexiones concurrentes
+- [x] Bytes transferidos (por sentido y totales)
+- [x] Extras: auth fallidas, respuestas por código (incluye fallos de conexión y DNS), pico de concurrencia, líneas de registro perdidas, uptime
 
 ## 5. Protocolo de monitoreo y configuración (§1.7, §2.5)
 Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protocolo.txt).
 
-- [ ] Transporte: TCP (orientado a conexión y confiable)
-- [ ] Elegir formato texto o binario y documentar la decisión:
+- [x] Transporte: TCP (orientado a conexión y confiable)
+- [x] Elegir formato texto o binario y documentar la decisión:
   - Texto: alfabeto, encoding, fines de línea, cómo se marca el fin de mensaje
   - Binario: estructura de los mensajes, campos de longitud variable, endianness (network byte order), campos RSV
   - Si es binario, serializar campo por campo en un buffer (no mandar structs crudos con `send`: padding/alineación y endianness dependen del compilador/arquitectura)
-- [ ] Definir quién inicia la comunicación (¿el servidor manda un saludo o el cliente arranca?)
-- [ ] Future-proof: campo de versión, headers, bytes reservados
-- [ ] Autenticación del administrador (user/pass o token)
-- [ ] Decidir sobre encriptación (y si no se implementa, justificarlo en Limitaciones del informe)
-- [ ] Códigos de estado en todas las respuestas
-- [ ] Especificar la máquina de estados del protocolo (y reutilizar `stm` en la implementación)
-- [ ] Definir cómo y quién cierra la conexión
-- [ ] Documentarlo en detalle (estilo RFC) en `docs/`
-- [ ] Servidor de management escuchando en `-L` / `-P`, también no bloqueante dentro del mismo selector
-- [ ] Comandos: consultar métricas
-- [ ] Comandos: alta / baja / listado de usuarios
-- [ ] Comandos: cambiar configuración en runtime (tamaño de buffers, timeouts, activar/desactivar disectores, etc.)
+- [x] Definir quién inicia la comunicación (¿el servidor manda un saludo o el cliente arranca?)
+- [x] Future-proof: campo de versión, headers, bytes reservados
+- [x] Autenticación del administrador (user/pass o token)
+- [x] Decidir sobre encriptación (y si no se implementa, justificarlo en Limitaciones del informe)
+- [x] Códigos de estado en todas las respuestas
+- [x] Especificar la máquina de estados del protocolo (AUTORIZACIÓN → TRANSACCIÓN; dos estados no justifican `stm`)
+- [x] Definir cómo y quién cierra la conexión
+- [x] Documentarlo en detalle (estilo RFC) en `docs/`
+- [x] Servidor de management escuchando en `-L` / `-P`, también no bloqueante dentro del mismo selector
+- [x] Comandos: consultar métricas
+- [x] Comandos: alta / baja / listado de usuarios
+- [x] Comandos: cambiar configuración en runtime (`CONFIG`/`SET` sobre la tabla de `config.c`)
 
 ## 6. Cliente de monitoreo/configuración (§2.5, §2.7)
-- [ ] Aplicación cliente en C11 que implemente el protocolo de §5
-- [ ] Argumentos de línea de comandos uniformes con el servidor y según POSIX Utility Conventions (§2.4)
+- [x] Aplicación cliente en C11 que implemente el protocolo de §5
+- [x] Argumentos de línea de comandos uniformes con el servidor y según POSIX Utility Conventions (§2.4)
 - [x] Linkear `bin/client` en el `Makefile`
 
 ## 7. Registro de accesos (§1.8)
-- [ ] Log por conexión: fecha/hora, usuario, IP/puerto origen, destino (host/IP y puerto), resultado (código de reply)
-- [ ] Escritura del log sin bloquear el selector (buffer en memoria + escritura diferida)
-- [ ] Formato fácil de filtrar (p. ej. una línea por acceso, separador fijo)
+- [x] Log por conexión: fecha/hora, usuario, IP/puerto origen, destino (host/IP y puerto), resultado (código de reply)
+- [x] Escritura del log sin bloquear el selector (buffer en memoria + escritura diferida)
+- [x] Formato fácil de filtrar (p. ej. una línea por acceso, separador fijo)
 
 ## 8. [Segunda entrega] Disector de credenciales POP3 (§1.9)
 - [ ] Detectar tráfico POP3 (puerto 110 por defecto) en el estado COPY
 - [ ] Parsear `USER` / `PASS` y verificar respuesta `+OK` / `-ERR` del servidor
-- [ ] Registrar credenciales (similar a ettercap): fecha, usuario del proxy, destino, user, pass
+- [x] Registrar credenciales (similar a ettercap): fecha, usuario del proxy, destino, user, pass (`credentials_log`; falta el disector)
 - [ ] Respetar `-N` (deshabilitar disectores) y el toggle en runtime
 
 ## 9. Pruebas (§2.3, §3)

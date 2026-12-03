@@ -46,8 +46,8 @@ static void
 version(void)
 {
     fprintf(stderr, "socks5v version 0.0\n"
-            "ITBA Protocolos de Comunicación 2026/2 -- Grupo X\n"
-            "AQUI VA LA LICENCIA\n");
+            "ITBA Protocolos de Comunicación 2026/2 -- Grupo 19\n"
+            "Licencia: pendiente de definir\n");
 }
 
 static void
