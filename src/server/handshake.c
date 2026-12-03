@@ -1,25 +1,76 @@
 #include "handshake.h"
 
-#include "conn.h"
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <string.h>
+#include <sys/socket.h>
 
-/* STUB(Tony): todo handshake falla. */
+#include "access_log.h"
+#include "config.h"
+#include "conn.h"
+#include "connect.h"
+#include "metrics.h"
+#include "reply.h"
+#include "resolver.h"
+
+/*
+ * Decisiones del handshake (contratos.md §3-§4). conn.c hace toda la E/S: acá solo se
+ * interpretan los buffers y se elige el estado siguiente.
+ *
+ * Solo funciones de handshake.h son públicas: conn_test.c las reemplaza por unas de
+ * juguete y el enlazador no debe traer este objeto (todo lo demás es static).
+ */
+
+/* STUB(Tony): auth_* y resolve_done llegan con auth.c y el resolver (Hito 2). */
+
+static void
+handshake_log(struct conn *c, enum access_event event) {
+    struct access_info info;
+    conn_access_info(c, &info);
+    access_log_write(event, &info);
+}
+
+/* ---- CONN_HELLO_READ / CONN_HELLO_WRITE --------------------------------------- */
 
 void
 hello_read_init(struct conn *c) {
-    (void)c;
+    hello_parser_init(&c->parser.hello);
 }
 
 unsigned
 hello_read_process(struct conn *c) {
-    (void)c;
-    return CONN_ERROR;
+    const enum parse_status st = hello_parser_consume(&c->parser.hello, &c->buf[DIR_C2O]);
+    if(st == PARSE_MORE) {
+        return CONN_HELLO_READ;
+    }
+    if(st != PARSE_DONE) {
+        // No es un saludo SOCKSv5: no hay respuesta posible (R-03).
+        return CONN_ERROR;
+    }
+
+    // allow_no_auth se lee ahora: un SET vale en el acto (config.h).
+    c->method = hello_select_method(&c->parser.hello, config_get()->allow_no_auth);
+    if(!hello_marshall(&c->buf[DIR_O2C], c->method)) {
+        // buf[DIR_O2C] está vacío y mide al menos CONFIG_BUFFER_MIN (contratos.md §6)
+        return CONN_ERROR;
+    }
+    return CONN_HELLO_WRITE;
 }
 
 unsigned
 hello_write_done(struct conn *c) {
-    (void)c;
-    return CONN_ERROR;
+    switch(c->method) {
+        case SOCKS_METHOD_USERPASS:
+            return CONN_AUTH_READ;
+        case SOCKS_METHOD_NO_AUTH:
+            return CONN_REQUEST_READ;
+        default:
+            // 0xFF: no hay método aceptable; se cierra sin RST (decisión 22)
+            return CONN_LINGER;
+    }
 }
+
+/* ---- CONN_AUTH_READ / CONN_AUTH_WRITE ------------------------------------------ */
 
 void
 auth_read_init(struct conn *c) {
@@ -38,16 +89,67 @@ auth_write_done(struct conn *c) {
     return CONN_ERROR;
 }
 
+/* ---- CONN_REQUEST_READ -------------------------------------------------------- */
+
 void
 request_read_init(struct conn *c) {
-    (void)c;
+    request_parser_init(&c->parser.request, &c->request);
+    c->has_request = false;
+}
+
+/** destino pedido como IP literal, en un sockaddr. Retorna su largo */
+static socklen_t
+handshake_literal(const struct socks_request *r, struct sockaddr_storage *ss) {
+    memset(ss, 0, sizeof(*ss));
+    if(r->atyp == SOCKS_ATYP_IPV4) {
+        struct sockaddr_in *in = (struct sockaddr_in *)ss;
+        in->sin_family = AF_INET;
+        in->sin_port   = htons(r->port);
+        in->sin_addr   = r->addr.ipv4;
+        return sizeof(*in);
+    }
+    struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)ss;
+    in6->sin6_family = AF_INET6;
+    in6->sin6_port   = htons(r->port);
+    in6->sin6_addr   = r->addr.ipv6;
+    return sizeof(*in6);
 }
 
 unsigned
 request_read_process(struct conn *c) {
-    (void)c;
-    return CONN_ERROR;
+    struct request_parser *p = &c->parser.request;
+    const enum parse_status st = request_parser_consume(p, &c->buf[DIR_C2O]);
+    if(st == PARSE_MORE) {
+        return CONN_REQUEST_READ;
+    }
+    if(st != PARSE_DONE) {
+        return handshake_fail(c, p->error);
+    }
+    c->has_request = true;
+
+    // Se responde recién con el pedido completo leído (request.h).
+    if(c->request.cmd != SOCKS_CMD_CONNECT) {
+        return handshake_fail(c, SOCKS_REPLY_CMD_NOT_SUPPORTED);
+    }
+
+    if(c->request.atyp == SOCKS_ATYP_FQDN) {
+        // Cola llena o pool sin iniciar: falla temporal (decisión 14).
+        if(resolver_submit(c->selector, c->client_fd, c->request.addr.fqdn, c->request.port,
+                           &c->dns_job) != RESOLVER_OK) {
+            return handshake_fail(c, SOCKS_REPLY_GENERAL_FAILURE);
+        }
+        return CONN_RESOLVING;
+    }
+
+    struct sockaddr_storage ss;
+    const socklen_t len = handshake_literal(&c->request, &ss);
+    connect_ctx_set_literal(&c->connect, (const struct sockaddr *)&ss, len);
+    // connect_start se llama acá y no al llegar a CONN_CONNECTING: puede fallar
+    // (contratos.md §4).
+    return connect_start(c);
 }
+
+/* ---- CONN_RESOLVING ----------------------------------------------------------- */
 
 unsigned
 resolve_done(struct conn *c) {
@@ -57,25 +159,55 @@ resolve_done(struct conn *c) {
 
 unsigned
 resolve_timeout(struct conn *c) {
-    (void)c;
-    return CONN_ERROR;
+    // El job puede seguir en vuelo: lo retira conn.c cuando llegue el aviso.
+    return handshake_fail(c, SOCKS_REPLY_GENERAL_FAILURE);
 }
+
+/* ---- Respuesta al pedido ------------------------------------------------------ */
 
 unsigned
 handshake_succeed(struct conn *c) {
-    (void)c;
-    return CONN_ERROR;
+    // Precondición (connect.c): origin_fd ya está conectado al destino. BND.ADDR y
+    // BND.PORT son su dirección local (RFC 1928 §6, decisión 14). Sin un origen o sin
+    // una dirección IP real que informar no hay éxito que anunciar: 0x01, sin marcar
+    // connected (R-15).
+    struct sockaddr_storage bound;
+    socklen_t len = sizeof(bound);
+    if(c->origin_fd < 0
+       || getsockname(c->origin_fd, (struct sockaddr *)&bound, &len) != 0
+       || (bound.ss_family != AF_INET && bound.ss_family != AF_INET6)) {
+        return handshake_fail(c, SOCKS_REPLY_GENERAL_FAILURE);
+    }
+
+    if(!reply_marshall(&c->buf[DIR_O2C], SOCKS_REPLY_SUCCEEDED, (const struct sockaddr *)&bound)) {
+        return CONN_ERROR;
+    }
+    c->reply     = SOCKS_REPLY_SUCCEEDED;
+    c->connected = true;
+    metrics_reply(SOCKS_REPLY_SUCCEEDED);
+    handshake_log(c, ACCESS_CONNECT);
+    return CONN_REPLY_WRITE;
 }
 
 unsigned
 handshake_fail(struct conn *c, enum socks_reply code) {
-    (void)c;
-    (void)code;
-    return CONN_ERROR;
+    // Solo responde errores. Un 0x00 o un código fuera del RFC sería un error de
+    // programación: se responde 0x01, y además metrics_reply no se sale de su tabla.
+    if(code == SOCKS_REPLY_SUCCEEDED || (unsigned)code >= SOCKS_REPLY_COUNT) {
+        code = SOCKS_REPLY_GENERAL_FAILURE;
+    }
+    if(!reply_marshall(&c->buf[DIR_O2C], code, NULL)) {
+        return CONN_ERROR;
+    }
+    c->reply = code;
+    metrics_reply(code);
+    handshake_log(c, ACCESS_REJECT);
+    return CONN_REPLY_WRITE;
 }
 
 unsigned
 reply_write_done(struct conn *c) {
-    (void)c;
-    return CONN_ERROR;
+    // `connected` solo lo marca handshake_succeed: no depende de que `reply` valga 0
+    // por haber nacido en cero.
+    return c->connected && c->reply == SOCKS_REPLY_SUCCEEDED ? CONN_COPY : CONN_LINGER;
 }

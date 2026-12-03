@@ -1,0 +1,589 @@
+#include <arpa/inet.h>
+#include <check.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include "access_log.h"
+#include "config.h"
+#include "conn.h"
+#include "handshake.h"
+#include "metrics.h"
+#include "tests.h"
+
+/*
+ * Pruebas de handshake.c con un struct conn armado a mano: sin sockets de cliente ni
+ * selector (contratos.md §11). Cuando una prueba necesita un origen, es un socket TCP
+ * conectado por loopback (R-15). Se verifican los tres efectos de cada respuesta: los
+ * bytes en buf[DIR_O2C], el contador de metrics y la línea de access.log (§8: un solo
+ * lugar de llamada).
+ *
+ * El camino de un pedido a una IP literal termina en connect_start: se prueba con
+ * connect.c (paso 3b). La autenticación y resolve_done llegan en el Hito 2.
+ */
+
+#define CAP CONFIG_BUFFER_MIN
+
+static char log_path[] = "/tmp/handshake_test_XXXXXX";
+
+/* ---- entorno ------------------------------------------------------------------ */
+
+static void
+setup(void) {
+    const struct socks5args args = { .disectors_enabled = false };
+    config_init(&args, 500);
+    metrics_init();
+    strcpy(log_path, "/tmp/handshake_test_XXXXXX");
+    const int fd = mkstemp(log_path);
+    ck_assert_int_ne(fd, -1);
+    close(fd);
+    ck_assert(access_log_init(log_path));
+}
+
+static void
+teardown(void) {
+    access_log_destroy();
+    unlink(log_path);
+}
+
+/** conexión mínima, toda en cero salvo lo que conn.c fija al aceptar (R-06) */
+static struct conn *
+new_conn(void) {
+    struct conn *c = calloc(1, sizeof(*c));
+    ck_assert_ptr_nonnull(c);
+    for(int d = 0; d < DIR_COUNT; d++) {
+        c->raw[d] = malloc(CAP);
+        ck_assert_ptr_nonnull(c->raw[d]);
+        buffer_init(&c->buf[d], CAP, c->raw[d]);
+    }
+    c->client_fd = -1;
+    c->origin_fd = -1;
+    c->id        = 7;
+    struct sockaddr_in *in = (struct sockaddr_in *)&c->client_addr;
+    in->sin_family = AF_INET;
+    in->sin_port   = htons(53882);
+    inet_pton(AF_INET, "192.0.2.50", &in->sin_addr);
+    connect_ctx_init(&c->connect);
+    return c;
+}
+
+static void
+free_conn(struct conn *c) {
+    if(c->origin_fd != -1) {
+        close(c->origin_fd);
+    }
+    connect_ctx_destroy(&c->connect);
+    free(c->raw[DIR_C2O]);
+    free(c->raw[DIR_O2C]);
+    free(c);
+}
+
+static void
+feed(struct conn *c, const uint8_t *data, size_t n) {
+    size_t room;
+    uint8_t *ptr = buffer_write_ptr(&c->buf[DIR_C2O], &room);
+    ck_assert_uint_ge(room, n);
+    memcpy(ptr, data, n);
+    buffer_write_adv(&c->buf[DIR_C2O], (ssize_t)n);
+}
+
+/** lo que hay en el buffer, como macro para que check informe la línea de la prueba */
+#define ASSERT_BUF(b, expected, n) do {                         \
+        size_t avail_;                                          \
+        const uint8_t *ptr_ = buffer_read_ptr((b), &avail_);    \
+        ck_assert_uint_eq(avail_, (n));                         \
+        ck_assert_mem_eq(ptr_, (expected), (n));                \
+    } while(0)
+
+#define ASSERT_EMPTY(b) do {                                    \
+        size_t avail_;                                          \
+        buffer_read_ptr((b), &avail_);                          \
+        ck_assert_uint_eq(avail_, 0);                           \
+    } while(0)
+
+/**
+ * Origen real: un socket TCP conectado por loopback, como el que deja connect.c antes
+ * de llamar a handshake_succeed. Retorna el otro extremo, que cierra la prueba.
+ */
+static int
+connect_origin(struct conn *c) {
+    const int lfd = socket(AF_INET, SOCK_STREAM, 0);
+    ck_assert_int_ne(lfd, -1);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = 0 };
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ck_assert_int_eq(bind(lfd, (struct sockaddr *)&a, sizeof(a)), 0);
+    ck_assert_int_eq(listen(lfd, 1), 0);
+    socklen_t len = sizeof(a);
+    ck_assert_int_eq(getsockname(lfd, (struct sockaddr *)&a, &len), 0);
+    c->origin_fd = socket(AF_INET, SOCK_STREAM, 0);
+    ck_assert_int_ne(c->origin_fd, -1);
+    ck_assert_int_eq(connect(c->origin_fd, (struct sockaddr *)&a, sizeof(a)), 0);
+    const int peer = accept(lfd, NULL, NULL);
+    ck_assert_int_ne(peer, -1);
+    close(lfd);
+    return peer;
+}
+
+/** contenido de access.log; retorna la cantidad de líneas */
+static int
+read_log(char *buf, size_t size) {
+    access_log_flush();
+    FILE *f = fopen(log_path, "r");
+    ck_assert_ptr_nonnull(f);
+    const size_t n = fread(buf, 1, size - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    int lines = 0;
+    for(size_t i = 0; i < n; i++) {
+        lines += buf[i] == '\n';
+    }
+    return lines;
+}
+
+static uint64_t
+replies(enum socks_reply code) {
+    struct metrics_snapshot m;
+    metrics_get(&m);
+    return m.replies[code];
+}
+
+static uint64_t
+replies_total(void) {
+    struct metrics_snapshot m;
+    metrics_get(&m);
+    uint64_t t = 0;
+    for(int i = 0; i < SOCKS_REPLY_COUNT; i++) {
+        t += m.replies[i];
+    }
+    return t;
+}
+
+/* ---- saludo ------------------------------------------------------------------- */
+
+START_TEST(test_hello_no_auth_allowed) {
+    ck_assert_int_eq(config_set("allow_no_auth", "true"), CONFIG_OK);
+    struct conn *c = new_conn();
+    const uint8_t hello[] = { 0x05, 0x01, 0x00 };
+    hello_read_init(c);
+    feed(c, hello, sizeof(hello));
+
+    const unsigned next = hello_read_process(c);
+    const uint8_t expected[] = { 0x05, 0x00 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_HELLO_WRITE);
+    ck_assert_uint_eq(hello_write_done(c), CONN_REQUEST_READ);
+    free_conn(c);
+}
+END_TEST
+
+START_TEST(test_hello_userpass) {
+    ck_assert_int_eq(config_set("allow_no_auth", "true"), CONFIG_OK);
+    struct conn *c = new_conn();
+    const uint8_t hello[] = { 0x05, 0x02, 0x00, 0x02 };
+    hello_read_init(c);
+    feed(c, hello, sizeof(hello));
+
+    const unsigned next = hello_read_process(c);
+    const uint8_t expected[] = { 0x05, 0x02 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_HELLO_WRITE);
+    ck_assert_uint_eq(hello_write_done(c), CONN_AUTH_READ);
+    free_conn(c);
+}
+END_TEST
+
+/* sin 0x00 permitido (valor por defecto) y sin 0x02 ofrecido: 0xFF y LINGER */
+START_TEST(test_hello_no_acceptable) {
+    struct conn *c = new_conn();
+    const uint8_t hello[] = { 0x05, 0x01, 0x00 };
+    hello_read_init(c);
+    feed(c, hello, sizeof(hello));
+
+    const unsigned next = hello_read_process(c);
+    const uint8_t expected[] = { 0x05, 0xFF };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_HELLO_WRITE);
+    ck_assert_uint_eq(hello_write_done(c), CONN_LINGER);
+    free_conn(c);
+}
+END_TEST
+
+/* allow_no_auth se lee al elegir: un SET vale para la conexión siguiente */
+START_TEST(test_hello_reads_config_now) {
+    const uint8_t hello[] = { 0x05, 0x01, 0x00 };
+    struct conn *a = new_conn();
+    hello_read_init(a);
+    feed(a, hello, sizeof(hello));
+    hello_read_process(a);
+    ck_assert_int_eq(config_set("allow_no_auth", "true"), CONFIG_OK);
+    struct conn *b = new_conn();
+    hello_read_init(b);
+    feed(b, hello, sizeof(hello));
+    hello_read_process(b);
+
+    const uint8_t no[] = { 0x05, 0xFF }, yes[] = { 0x05, 0x00 };
+    ASSERT_BUF(&b->buf[DIR_O2C], yes, sizeof(yes));
+    ASSERT_BUF(&a->buf[DIR_O2C], no, sizeof(no));
+    free_conn(a);
+    free_conn(b);
+}
+END_TEST
+
+START_TEST(test_hello_incomplete) {
+    struct conn *c = new_conn();
+    const uint8_t part[] = { 0x05, 0x02, 0x00 };
+    hello_read_init(c);
+    feed(c, part, sizeof(part));
+
+    ck_assert_uint_eq(hello_read_process(c), CONN_HELLO_READ);
+    ASSERT_EMPTY(&c->buf[DIR_O2C]);
+    free_conn(c);
+}
+END_TEST
+
+/* no es SOCKSv5: se cierra sin responder */
+START_TEST(test_hello_invalid) {
+    struct conn *c = new_conn();
+    const uint8_t hello[] = { 0x04, 0x01, 0x00 };
+    hello_read_init(c);
+    feed(c, hello, sizeof(hello));
+
+    ck_assert_uint_eq(hello_read_process(c), CONN_ERROR);
+    ASSERT_EMPTY(&c->buf[DIR_O2C]);
+    free_conn(c);
+}
+END_TEST
+
+/* lo que llega pegado al saludo queda para REQUEST_READ (after_event lo procesa) */
+START_TEST(test_hello_leaves_request_bytes) {
+    ck_assert_int_eq(config_set("allow_no_auth", "true"), CONFIG_OK);
+    struct conn *c = new_conn();
+    const uint8_t stream[] = { 0x05, 0x01, 0x00, 0x05, 0x01, 0x00, 0x01, 127 };
+    hello_read_init(c);
+    feed(c, stream, sizeof(stream));
+
+    const unsigned next = hello_read_process(c);
+    ASSERT_BUF(&c->buf[DIR_C2O], stream + 3, sizeof(stream) - 3);
+    ck_assert_uint_eq(next, CONN_HELLO_WRITE);
+    free_conn(c);
+}
+END_TEST
+
+/* ---- pedido ------------------------------------------------------------------- */
+
+/* BIND: 0x07 después de leer el pedido completo; se registra y se cuenta */
+START_TEST(test_request_cmd_not_supported) {
+    struct conn *c = new_conn();
+    const uint8_t req[] = { 0x05, 0x02, 0x00, 0x01, 1, 2, 3, 4, 0x00, 0x50 };
+    request_read_init(c);
+    feed(c, req, sizeof(req));
+
+    const unsigned next = request_read_process(c);
+    const uint8_t expected[] = { 0x05, 0x07, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_REPLY_WRITE);
+    ck_assert(c->has_request);
+    ck_assert_uint_eq(replies(SOCKS_REPLY_CMD_NOT_SUPPORTED), 1);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 1);
+    ck_assert_ptr_nonnull(strstr(log, "\tREJECT\t7\t-\t192.0.2.50:53882\t-\t-\t07\t-\t-\t-\n"));
+    ck_assert(!c->connected);
+    free_conn(c);
+}
+END_TEST
+
+/* ATYP desconocido: 0x08, sin pedido válido */
+START_TEST(test_request_atyp_not_supported) {
+    struct conn *c = new_conn();
+    const uint8_t req[] = { 0x05, 0x01, 0x00, 0x05, 1, 2, 3, 4, 0x00, 0x50 };
+    request_read_init(c);
+    feed(c, req, sizeof(req));
+
+    const unsigned next = request_read_process(c);
+    const uint8_t expected[] = { 0x05, 0x08, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_REPLY_WRITE);
+    ck_assert(!c->has_request);
+    ck_assert_uint_eq(replies(SOCKS_REPLY_ATYP_NOT_SUPPORTED), 1);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 1);
+    ck_assert_ptr_nonnull(strstr(log, "\tREJECT\t7\t-\t192.0.2.50:53882\t-\t-\t08\t"));
+    free_conn(c);
+}
+END_TEST
+
+START_TEST(test_request_bad_version) {
+    struct conn *c = new_conn();
+    const uint8_t req[] = { 0x04, 0x01, 0x00, 0x01, 1, 2, 3, 4, 0x00, 0x50 };
+    request_read_init(c);
+    feed(c, req, sizeof(req));
+
+    const unsigned next = request_read_process(c);
+    const uint8_t expected[] = { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_REPLY_WRITE);
+    ck_assert_uint_eq(replies(SOCKS_REPLY_GENERAL_FAILURE), 1);
+    free_conn(c);
+}
+END_TEST
+
+START_TEST(test_request_incomplete) {
+    struct conn *c = new_conn();
+    const uint8_t part[] = { 0x05, 0x01, 0x00, 0x01, 1, 2 };
+    request_read_init(c);
+    feed(c, part, sizeof(part));
+
+    ck_assert_uint_eq(request_read_process(c), CONN_REQUEST_READ);
+    ASSERT_EMPTY(&c->buf[DIR_O2C]);
+    ck_assert_uint_eq(replies_total(), 0);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 0);
+    free_conn(c);
+}
+END_TEST
+
+/* sin pool de DNS (o con la cola llena) se responde 0x01; el registro lleva el FQDN */
+START_TEST(test_request_fqdn_resolver_unavailable) {
+    struct conn *c = new_conn();
+    const uint8_t req[] = { 0x05, 0x01, 0x00, 0x03, 11, 'e', 'x', 'a', 'm', 'p', 'l', 'e',
+                            '.', 'o', 'r', 'g', 0x01, 0xBB };
+    request_read_init(c);
+    feed(c, req, sizeof(req));
+
+    const unsigned next = request_read_process(c);
+    const uint8_t expected[] = { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_REPLY_WRITE);
+    ck_assert_ptr_null(c->dns_job);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 1);
+    ck_assert_ptr_nonnull(strstr(log, "\tREJECT\t7\t-\t192.0.2.50:53882\texample.org:443\t-\t01\t"));
+    free_conn(c);
+}
+END_TEST
+
+/* el CMD se revisa antes de resolver: un BIND con FQDN no llega al DNS */
+START_TEST(test_request_cmd_checked_before_resolving) {
+    struct conn *c = new_conn();
+    const uint8_t req[] = { 0x05, 0x03, 0x00, 0x03, 3, 'a', '.', 'b', 0x00, 0x35 };
+    request_read_init(c);
+    feed(c, req, sizeof(req));
+
+    const unsigned next = request_read_process(c);
+    const uint8_t expected[] = { 0x05, 0x07, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_REPLY_WRITE);
+    ck_assert_ptr_null(c->dns_job);
+    free_conn(c);
+}
+END_TEST
+
+/* ---- respuesta al pedido ------------------------------------------------------ */
+
+START_TEST(test_fail_replies_counts_and_logs) {
+    struct conn *c = new_conn();
+
+    const unsigned next = handshake_fail(c, SOCKS_REPLY_CONNECTION_REFUSED);
+    const uint8_t expected[] = { 0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_REPLY_WRITE);
+    ck_assert_int_eq(c->reply, SOCKS_REPLY_CONNECTION_REFUSED);
+    ck_assert_uint_eq(replies(SOCKS_REPLY_CONNECTION_REFUSED), 1);
+    ck_assert_uint_eq(replies_total(), 1);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 1);
+    ck_assert_ptr_nonnull(strstr(log, "\tREJECT\t7\t"));
+    ck_assert(!c->connected);
+    free_conn(c);
+}
+END_TEST
+
+/* handshake_fail nunca responde éxito ni un código fuera del RFC: responde 0x01 */
+START_TEST(test_fail_never_success) {
+    const unsigned codes[] = { SOCKS_REPLY_SUCCEEDED, SOCKS_REPLY_COUNT, 0xFF };
+    for(size_t i = 0; i < N(codes); i++) {
+        struct conn *c = new_conn();
+        handshake_fail(c, (enum socks_reply)codes[i]);
+        const uint8_t expected[] = { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+        ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+        ck_assert(!c->connected);
+        free_conn(c);
+    }
+    ck_assert_uint_eq(replies(SOCKS_REPLY_GENERAL_FAILURE), N(codes));
+    ck_assert_uint_eq(replies(SOCKS_REPLY_SUCCEEDED), 0);
+}
+END_TEST
+
+/* BND.ADDR y BND.PORT: la dirección local del socket conectado al origen (getsockname) */
+START_TEST(test_succeed_reports_bound_address) {
+    struct conn *c = new_conn();
+    const int peer = connect_origin(c);
+    struct sockaddr_in local;
+    socklen_t len = sizeof(local);
+    ck_assert_int_eq(getsockname(c->origin_fd, (struct sockaddr *)&local, &len), 0);
+    const uint8_t *addr = (const uint8_t *)&local.sin_addr;
+    const uint8_t *port = (const uint8_t *)&local.sin_port;
+
+    const unsigned next = handshake_succeed(c);
+    const uint8_t expected[] = { 0x05, 0x00, 0x00, 0x01,
+                                 addr[0], addr[1], addr[2], addr[3], port[0], port[1] };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_ne(local.sin_port, 0);
+    ck_assert_uint_eq(next, CONN_REPLY_WRITE);
+    ck_assert(c->connected);
+    ck_assert_int_eq(c->reply, SOCKS_REPLY_SUCCEEDED);
+    ck_assert_uint_eq(replies(SOCKS_REPLY_SUCCEEDED), 1);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 1);
+    ck_assert_ptr_nonnull(strstr(log, "\tCONNECT\t7\t"));
+    close(peer);
+    free_conn(c);
+}
+END_TEST
+
+/* sin origen no hay éxito que anunciar: 0x01, sin connected, cuenta como rechazo (R-15) */
+START_TEST(test_succeed_without_origin_rejects) {
+    struct conn *c = new_conn();
+
+    const unsigned next = handshake_succeed(c);
+    const uint8_t expected[] = { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_REPLY_WRITE);
+    ck_assert(!c->connected);
+    ck_assert_int_eq(c->reply, SOCKS_REPLY_GENERAL_FAILURE);
+    ck_assert_uint_eq(replies(SOCKS_REPLY_SUCCEEDED), 0);
+    ck_assert_uint_eq(replies(SOCKS_REPLY_GENERAL_FAILURE), 1);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 1);
+    ck_assert_ptr_nonnull(strstr(log, "\tREJECT\t7\t"));
+    ck_assert_uint_eq(reply_write_done(c), CONN_LINGER);
+    free_conn(c);
+}
+END_TEST
+
+/*
+ * Un fd del que no sale una dirección IP local: getsockname falla (una tubería) o
+ * devuelve otra familia (AF_UNIX). En ningún caso se informa 0.0.0.0:0 como éxito.
+ */
+START_TEST(test_succeed_without_local_address_rejects) {
+    int fds[2][2];
+    ck_assert_int_eq(pipe(fds[0]), 0);
+    ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, fds[1]), 0);
+    for(size_t i = 0; i < N(fds); i++) {
+        struct conn *c = new_conn();
+        c->origin_fd = fds[i][0];
+
+        handshake_succeed(c);
+        const uint8_t expected[] = { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+        ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+        ck_assert(!c->connected);
+        free_conn(c);                           /* cierra fds[i][0] */
+        close(fds[i][1]);
+    }
+    ck_assert_uint_eq(replies(SOCKS_REPLY_SUCCEEDED), 0);
+    ck_assert_uint_eq(replies(SOCKS_REPLY_GENERAL_FAILURE), N(fds));
+}
+END_TEST
+
+/* sin lugar para la respuesta (error de programación): CONN_ERROR, sin contar ni registrar */
+START_TEST(test_reply_without_room_is_error) {
+    struct conn *c = new_conn();
+    const int peer = connect_origin(c);
+    size_t room;
+    buffer_write_ptr(&c->buf[DIR_O2C], &room);
+    buffer_write_adv(&c->buf[DIR_O2C], (ssize_t)(room - 5));
+
+    ck_assert_uint_eq(handshake_fail(c, SOCKS_REPLY_HOST_UNREACHABLE), CONN_ERROR);
+    ck_assert_uint_eq(handshake_succeed(c), CONN_ERROR);
+    ck_assert_uint_eq(replies_total(), 0);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 0);
+    ck_assert(!c->connected);
+    close(peer);
+    free_conn(c);
+}
+END_TEST
+
+START_TEST(test_reply_write_done) {
+    struct conn *ok = new_conn(), *bad = new_conn(), *fresh = new_conn();
+    const int peer = connect_origin(ok);
+    handshake_succeed(ok);
+    handshake_fail(bad, SOCKS_REPLY_HOST_UNREACHABLE);
+
+    ck_assert_uint_eq(reply_write_done(ok), CONN_COPY);
+    ck_assert_uint_eq(reply_write_done(bad), CONN_LINGER);
+    /* recién creada: reply vale 0 por el calloc, pero no hubo éxito */
+    ck_assert_uint_eq(reply_write_done(fresh), CONN_LINGER);
+    close(peer);
+    free_conn(ok);
+    free_conn(bad);
+    free_conn(fresh);
+}
+END_TEST
+
+START_TEST(test_resolve_timeout) {
+    struct conn *c = new_conn();
+
+    const unsigned next = resolve_timeout(c);
+    const uint8_t expected[] = { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_REPLY_WRITE);
+    free_conn(c);
+}
+END_TEST
+
+/* ---- suite -------------------------------------------------------------------- */
+
+Suite *
+suite(void) {
+    Suite *s = suite_create("handshake");
+
+    TCase *hello = tcase_create("saludo");
+    tcase_add_checked_fixture(hello, setup, teardown);
+    tcase_add_test(hello, test_hello_no_auth_allowed);
+    tcase_add_test(hello, test_hello_userpass);
+    tcase_add_test(hello, test_hello_no_acceptable);
+    tcase_add_test(hello, test_hello_reads_config_now);
+    tcase_add_test(hello, test_hello_incomplete);
+    tcase_add_test(hello, test_hello_invalid);
+    tcase_add_test(hello, test_hello_leaves_request_bytes);
+    suite_add_tcase(s, hello);
+
+    TCase *req = tcase_create("pedido");
+    tcase_add_checked_fixture(req, setup, teardown);
+    tcase_add_test(req, test_request_cmd_not_supported);
+    tcase_add_test(req, test_request_atyp_not_supported);
+    tcase_add_test(req, test_request_bad_version);
+    tcase_add_test(req, test_request_incomplete);
+    tcase_add_test(req, test_request_fqdn_resolver_unavailable);
+    tcase_add_test(req, test_request_cmd_checked_before_resolving);
+    suite_add_tcase(s, req);
+
+    TCase *reply = tcase_create("respuesta");
+    tcase_add_checked_fixture(reply, setup, teardown);
+    tcase_add_test(reply, test_fail_replies_counts_and_logs);
+    tcase_add_test(reply, test_fail_never_success);
+    tcase_add_test(reply, test_succeed_reports_bound_address);
+    tcase_add_test(reply, test_succeed_without_origin_rejects);
+    tcase_add_test(reply, test_succeed_without_local_address_rejects);
+    tcase_add_test(reply, test_reply_without_room_is_error);
+    tcase_add_test(reply, test_reply_write_done);
+    tcase_add_test(reply, test_resolve_timeout);
+    suite_add_tcase(s, reply);
+
+    return s;
+}
+
+int
+main(void) {
+    SRunner *sr = srunner_create(suite());
+    int number_failed;
+
+    /* CK_ENV: igual que CK_NORMAL salvo que CK_VERBOSITY indique otra cosa */
+    srunner_run_all(sr, CK_ENV);
+    number_failed = srunner_ntests_failed(sr);
+    srunner_free(sr);
+    return (number_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+}

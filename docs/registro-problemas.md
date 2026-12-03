@@ -222,3 +222,48 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | Validar el destino primero y recién después mirar si hay administración. Se agrega `test_invalid_destination_denied_without_management`. |
 | Prueba que lo verifica | Con el `policy.c` anterior, la prueba nueva falla ("NULL debía rechazarse"); con el corregido, pasa. |
 | Estado | Resuelto |
+
+## R-13 · El script de resumen no verificaba que el stage fuera el patch indicado
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | Se vio al integrar el paso 2c y se registra en el 3a, `tony/paso3/handshake` |
+| Responsable | B (Tony) |
+| Base y entorno | `0b31b4e` con la versión 2 del patch del 2c en stage. WSL2, Ubuntu 26.04.1 LTS, gcc 15.2.0. Se reprodujo en Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | Con la versión 2 en stage, ejecutar `resumen-paso.sh` pasándole el archivo de la versión 1, que había quedado con el mismo nombre en la carpeta de descargas. |
+| Resultado esperado | Que el script avise que el stage no corresponde al patch indicado. |
+| Resultado obtenido | El script siguió y mezcló versiones: mostró el SHA-256 de la versión 1, compiló y probó el stage de la versión 2 (14 checks) e hizo la prueba contra la base con el test de la versión 1 (F = 8 en lugar de 9). Nada en la salida indicaba la mezcla. |
+| Decisión | Antes de empezar, el script aplica el patch sobre la base en un índice temporal y compara el árbol resultante con el del stage (`git write-tree`). Si no coinciden, termina con código 2. Se compara el árbol y no el texto del diff, para no depender de la versión de git. Además, al bajar una versión nueva de un archivo se usa un nombre distinto. |
+| Prueba que lo verifica | Mismo caso: "error: el stage no coincide con el patch … aplicado sobre 0b31b4e", con código 2. Con el patch correcto: `stage == base + patch: SÍ`. |
+| Estado | Resuelto |
+
+## R-14 · `conn_test.c` reemplaza las funciones de `handshake.h` y `connect.h`
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/handshake` |
+| Responsable | B (Tony) |
+| Base y entorno | `7d63a34` (merge de `main` en la rama del paso 3). Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | Agregar a `handshake.c` (o a `connect.c`) una función pública que no esté en su header y compilar `bin/conn_test`. |
+| Resultado esperado | Que `conn_test` siga enlazando. |
+| Resultado obtenido | `conn_test.c` define sus propias versiones de todas las funciones de `handshake.h` y `connect.h` (contratos.md §11), y el enlazador no trae `handshake.o` ni `connect.o` de `libserver.a`. Si alguno de esos objetos exportara un símbolo más que alguien usara, el enlazador lo traería y habría definiciones duplicadas. No es un error del código: es una restricción de diseño que no está escrita. |
+| Decisión | `handshake.c` y `connect.c` exportan **exactamente** las funciones de su header; todo lo demás es `static`. Se verifica con `nm -g --defined-only` sobre el objeto. Conviene agregarlo a `contratos.md` §12 en la rama de documentación. |
+| Prueba que lo verifica | `nm -g --defined-only obj/server/handshake.o` lista solo las 13 funciones de `handshake.h`; `bin/conn_test` enlaza y pasa (13 checks). |
+| Estado | Resuelto en `handshake.c`; se aplica también a `connect.c` en el paso 3b. |
+
+## R-15 · `handshake_succeed` anunciaba éxito sin un origen conectado
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/handshake` (v2 del patch) |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 3a |
+| Base y entorno | `7d63a34`. Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | Llamar a `handshake_succeed` con `origin_fd == -1`, o con un fd del que `getsockname` no devuelve una dirección IP (una tubería, un socket `AF_UNIX`). |
+| Resultado esperado | Ningún `0x00`: sin un origen conectado no hay túnel que anunciar. |
+| Resultado obtenido | En la v1 se respondía `05 00 00 01 0.0.0.0:0`, se marcaba `connected`, se contaba un éxito y se registraba `CONNECT`; después `reply_write_done` pasaba a `COPY`. La prueba `test_succeed_without_bound_address` exigía ese comportamiento. La prueba de éxito usaba un socket con `bind` pero sin conectar, así que tampoco verificaba la precondición. |
+| Decisión | `handshake_succeed` exige `origin_fd >= 0` y que `getsockname` devuelva `AF_INET` o `AF_INET6`. Si no, delega en `handshake_fail(0x01)`: no marca `connected`, cuenta `replies_01` y registra `REJECT`. Que el socket esté conectado lo confirma `connect.c` antes de llamarla (paso 3b: `SO_ERROR` y `getpeername`); queda escrito como precondición. |
+| Prueba que lo verifica | `test_succeed_without_origin_rejects`, `test_succeed_without_local_address_rejects` y `test_succeed_reports_bound_address`, que ahora usa un socket TCP conectado por loopback (`handshake_test.c`). El mutante 10 restituye el comportamiento de la v1 y el 11 quita la verificación de familia: los dos quedan detectados. |
+| Estado | Resuelto. |
