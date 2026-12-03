@@ -132,3 +132,48 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | `out` empieza en cero en todas las pruebas (`= { 0 }`). La única excepción es `test_init_clears_request`, que lo llena con `0xAB` justamente para verificar la limpieza. Regla para las pruebas siguientes: **una prueba no puede depender del comportamiento que está probando para tener un estado inicial definido.** |
 | Prueba que lo verifica | El mismo caso con la versión corregida: 0 errores de valgrind contra el stub y contra la implementación. Las fallas en la base muestran valores fijos (`out.atyp == 0`). |
 | Estado | Resuelto |
+
+## R-07 · El script de resumen seguía con argumentos inválidos
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | Se vio al verificar el paso 2a y se registra en el 2b, `tony/paso2/reply` |
+| Responsable | B (Tony) |
+| Base y entorno | `b7c731d` con el patch del paso 2a. WSL2, Ubuntu 26.04.1 LTS, gcc 15.2.0. Se reprodujo en Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | `bash resumen-paso.sh "DIRW/paso2a-request-parser.patch" b7c731d request`: a la ruta le falta el `$` de la variable. |
+| Resultado esperado | Que el script se detenga enseguida con un mensaje claro. |
+| Resultado obtenido | El script siguió. Falló `realpath`, el SHA-256 quedó vacío y la prueba contra la base no se ejecutó (`can't open patch ''`), pero el resumen terminó igual con `F= P= E=` vacíos, como si fuera un resultado parcial. Además, el auditor observó que el procedimiento manual usaba una ruta fija (`/tmp/base-paso2a`) seguida de `git worktree remove --force` sin verificar que el worktree se hubiera creado: si la creación fallaba, se podía borrar una copia anterior. |
+| Decisión | Antes de empezar, el script verifica que exista el patch, que la base sea un commit del repositorio y que exista `test/unit/<suite>_test.c`; si algo falla, termina con código 2. La prueba contra la base usa `mktemp -d`, solo borra el worktree si lo creó y, si no obtiene resultados, termina con código 1. El procedimiento manual de la auditoría del paso 2a (revisión 2) sigue la misma regla. |
+| Prueba que lo verifica | Ruta inválida: "error: no existe el patch …" con código 2. Base inválida: "error: '…' no es un commit …" con código 2. Argumentos correctos: F = 16, P = 5, E = 0. |
+| Estado | Resuelto. El §4(c) de la auditoría del paso 1 todavía usa una ruta fija; queda a decisión de Tony actualizarlo. |
+
+## R-08 · La decisión 14 no cubre todos los errores posibles
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | 2, `tony/paso2/reply` |
+| Responsable | B (Tony) |
+| Base y entorno | `17f46b8`. Ubuntu 24.04.5 LTS, gcc 13.3.0, glibc 2.39. |
+| Caso reproducible | `reply_from_errno` con `EACCES`, `EPERM`, `ENETDOWN`, `EHOSTDOWN` o `EADDRNOTAVAIL`, y `reply_from_gai` con `EAI_FAIL`, `EAI_NODATA` (−5) o `EAI_ADDRFAMILY` (−9). |
+| Resultado esperado | Que la decisión 14 indique qué responder ante cada error. |
+| Resultado obtenido | La decisión nombra `ECONNREFUSED`, `ENETUNREACH`, `EHOSTUNREACH`, el vencimiento del plazo, el nombre inexistente y `ECONNRESET`; asigna `0x01` a la falla temporal del DNS, a la falta de memoria o descriptores y al pedido mal formado, y `0x08` a la familia no soportada. El resto no está cubierto. Además, con `-D_POSIX_C_SOURCE=200809L`, glibc no define `EAI_NODATA` ni `EAI_ADDRFAMILY` (solo los expone con `_GNU_SOURCE`), así que el código no puede nombrarlos. En una prueba con `/etc/hosts`, glibc 2.39 devolvió `EAI_NONAME` (−2) para un nombre que solo tiene IPv4 pedido como IPv6, para un nombre inexistente y para el nombre vacío. No se probó con un DNS real. |
+| Decisión | Todo lo que la decisión no nombra se responde `0x01` y nunca `0x00`: las pruebas recorren rangos completos de valores para garantizarlo. `EAI_FAMILY` se responde `0x08`, como lectura de "familia no soportada". Propuestas para el grupo, a tratar en `tony/docs/decisiones-socks`: `EACCES` y `EPERM` (lo rechazó un firewall local) → `0x02`; `ENETDOWN` → `0x03`; `EHOSTDOWN` → `0x04`; `EAI_FAIL` y `EAI_NODATA` → `0x04`, si en el paso del resolver se comprueba que glibc los devuelve. |
+| Prueba que lo verifica | `test_errno_unlisted`, `test_gai_general_failure`, `test_errno_never_success`, `test_gai_never_success` |
+| Estado | Pendiente del grupo. `EAI_NODATA` se verifica con DNS real en el paso del resolver. |
+
+## R-09 · El comando de la verificación extra omitía los flags del proyecto y ocultaba el error
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | 2, `tony/paso2/reply` |
+| Responsable | B (Tony) |
+| Base y entorno | `17f46b8` con el patch del paso 2b, en una copia limpia. Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | Compilar la prueba de propiedades de `reply_marshall` con `gcc -std=c11 …` sin `-D_POSIX_C_SOURCE=200809L`, y con `2>/dev/null` delante de `&&`. |
+| Resultado esperado | Que se compile y corra, o que el error se vea. |
+| Resultado obtenido | No compiló: sin ese flag, `<netdb.h>` no declara `EAI_NONAME`, `EAI_AGAIN` y los demás que usa `reply.c`. Como la salida de errores estaba descartada, la verificación no imprimió nada, ni resultado ni error, y la falta pasaba inadvertida. El Makefile siempre agrega el flag, así que el código del patch no tiene el problema: el problema estaba solo en el comando de verificación. |
+| Decisión | Los comandos de verificación extra usan los flags obligatorios del Makefile (`-std=c11 -pedantic -D_POSIX_C_SOURCE=200809L`) y no descartan la salida de errores. Regla general, junto con R-07: **una herramienta de verificación nunca oculta una falla propia.** |
+| Prueba que lo verifica | El comando del §7 de la auditoría del paso 2b, corrido tal como está escrito en una copia limpia. |
+| Estado | Resuelto |
