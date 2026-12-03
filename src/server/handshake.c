@@ -12,6 +12,7 @@
 #include "metrics.h"
 #include "reply.h"
 #include "resolver.h"
+#include "users.h"
 
 /*
  * Decisiones del handshake (contratos.md §3-§4). conn.c hace toda la E/S: acá solo se
@@ -21,7 +22,7 @@
  * juguete y el enlazador no debe traer este objeto (todo lo demás es static).
  */
 
-/* STUB(Tony): auth_* y resolve_done llegan con auth.c y el resolver (Hito 2). */
+/* STUB(Tony): resolve_done llega con el resolver (paso 4, tercer commit). */
 
 static void
 handshake_log(struct conn *c, enum access_event event) {
@@ -74,19 +75,46 @@ hello_write_done(struct conn *c) {
 
 void
 auth_read_init(struct conn *c) {
-    (void)c;
+    auth_parser_init(&c->parser.auth);
 }
 
 unsigned
 auth_read_process(struct conn *c) {
-    (void)c;
-    return CONN_ERROR;
+    struct auth_parser *p = &c->parser.auth;
+    const enum parse_status st = auth_parser_consume(p, &c->buf[DIR_C2O]);
+    if(st == PARSE_MORE) {
+        return CONN_AUTH_READ;
+    }
+    if(st != PARSE_DONE) {
+        // No es una subnegociación válida (VER, o un largo en cero): no hay credenciales que
+        // validar ni que contar. Se cierra sin responder, como un saludo inválido (R-03).
+        return CONN_ERROR;
+    }
+
+    // Con el largo: las credenciales llegan de la red y pueden tener bytes cero (users.h).
+    c->authenticated = users_check(p->username, p->ulen, p->password, p->plen);
+    // La contraseña no se guarda más de lo necesario.
+    memset(p->password, 0, sizeof(p->password));
+    p->plen = 0;
+    // conn.h: con ACCESS_AUTH_FAIL, el nombre que se intentó (R-29: se registra como texto).
+    memcpy(c->username, p->username, p->ulen);
+    c->username[p->ulen] = '\0';
+
+    if(!auth_marshall(&c->buf[DIR_O2C], c->authenticated)) {
+        // buf[DIR_O2C] está vacío y mide al menos CONFIG_BUFFER_MIN (contratos.md §6)
+        return CONN_ERROR;
+    }
+    if(!c->authenticated) {
+        metrics_auth_failed();
+        handshake_log(c, ACCESS_AUTH_FAIL);
+    }
+    return CONN_AUTH_WRITE;
 }
 
 unsigned
 auth_write_done(struct conn *c) {
-    (void)c;
-    return CONN_ERROR;
+    // RFC 1929 §2: tras una falla, el servidor DEBE cerrar; sin RST (decisión 22).
+    return c->authenticated ? CONN_REQUEST_READ : CONN_LINGER;
 }
 
 /* ---- CONN_REQUEST_READ -------------------------------------------------------- */

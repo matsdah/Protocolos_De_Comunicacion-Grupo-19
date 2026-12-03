@@ -447,3 +447,48 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | Cada veredicto describe el defecto y no un síntoma (la v1: muere por una señal o un caso empieza con más de un hilo), y exige que la falla forzada haya ocurrido (código, una sola F, ninguna E y el mensaje de la falla). Cada criterio nuevo se prueba con un control negativo. |
 | Prueba que lo verifica | Control negativo: sin la falla, el veredicto de la v3 da `no` en las 3 corridas. Corrida normal: `RESULTADO: OK`. |
 | Estado | Resuelto en los scripts (fuera del repo). |
+
+## R-28 · Dos pruebas del parser de autenticación no detectaban defectos posibles
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-parser` (v1 del patch; la corrigió la v2, `d82cf59`). Se registra al empezar `tony/paso4/auth-dns`: debió quedar en su rama. |
+| Responsable | B (Tony); lo detectó la auditoría externa del 4a |
+| Base y entorno | `5784bc7`. Ubuntu 24.04.5 LTS, gcc 13.3.0, check 0.15.2. |
+| Caso reproducible | Con `test/unit/auth_test.c` de la v1: (1) un `auth_marshall` que escribe `VER` antes de verificar que hay 2 bytes libres; (2) un `auth.c` que guarda cada byte del nombre sin el bit alto. Son los mutantes 9 y 10 de la v2. |
+| Resultado esperado | Que alguna prueba falle con cada uno. |
+| Resultado obtenido | Pasaban las 14 pruebas. (1) `test_marshall_needs_room` solo miraba los bytes ya publicados: no veía una escritura en el único byte libre si el índice no avanzaba. (2) Las credenciales binarias tenían bytes cero, pero ninguno con el bit alto. |
+| Decisión | `test_marshall_needs_room` llena el byte libre con un centinela (`0xCC`) y verifica que sigue ahí después del `false`. `test_zero_bytes_are_kept` agrega `0x80` y `0xFF` al nombre y a la contraseña. Cada prueba nueva se acompaña con un mutante que la v1 no detecta. |
+| Prueba que lo verifica | Mutantes 9 y 10 de la v2: los detecta la v2 (F en la aserción del objetivo) y con la v1 pasaban las 14. |
+| Estado | Resuelto. |
+
+## R-29 · Un nombre con un byte cero aparece cortado en `access.log`
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (autenticación en el handshake, v2 del patch) |
+| Responsable | B (Tony); la auditoría externa del 4b lo marcó como incumplimiento de `contratos.md` §8 |
+| Base y entorno | `d82cf59`. Ubuntu 24.04.5 LTS, gcc 13.3.0, check 0.15.2. |
+| Caso reproducible | `01 05 'j' 'u' 00 'a' 'n' 06 "s3cr3t"` (`test_auth_name_with_zero_byte` en `handshake_test.c`). |
+| Resultado esperado | Que la línea `AUTH_FAIL` muestre el nombre que se intentó, con el cero escapado (`ju\x00an`), como pide `contratos.md` §8. |
+| Resultado obtenido | Se registra `ju`. El parser guarda el nombre con su largo, pero `c->username` (`conn.h`) y `access_info.user` (`access_log.h`) son cadenas terminadas en cero: el escapado del registro nunca ve lo que sigue. La autenticación no se ve afectada: `users_check` compara con el largo y un nombre así nunca es un usuario (decisión 18). Consecuencia: `juan\0x` deja una línea `AUTH_FAIL` con `juan`, indistinguible de una contraseña equivocada de `juan`. |
+| Decisión | Queda pendiente para no frenar el Hito 2. Camino elegido, a acordar con C (Mats): `struct access_info` suma `user_len` (0 = `user` es una cadena, como hoy), `log_buffer` suma un escape con largo y `access_log.c` lo usa para `user`. En `AUTH_FAIL`, `handshake.c` pasa el nombre y el largo que dejó el parser. `struct conn` no cambia (sin cambios para A): es el único flujo con un nombre arbitrario de la red; en `CONNECT` y `CLOSE` el nombre ya pasó `users_check` y es ASCII imprimible (decisión 18). Descartados: guardar el largo también en `struct conn` (no hace falta) y escapar al copiar (`c->username` necesitaría hasta 4 × 255 bytes y el registro volvería a escapar la barra). |
+| Prueba que lo verifica | `test_auth_name_with_zero_byte`: la respuesta es `01 01`, se cuenta la falla y hay una línea `AUTH_FAIL`; el nombre no se verifica, para no fijar el resultado cortado. Al resolverlo, la prueba tiene que exigir `ju\x00an`. |
+| Estado | Pendiente del grupo. |
+
+## R-30 · Una falla en la preparación de `handshake_test.c` dejaba el registro abierto
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (v1 del 4b; lo corrige la v2) |
+| Responsable | B (Tony); lo detectó la auditoría externa del 4b |
+| Base y entorno | `d82cf59`. Ubuntu 24.04.5 LTS, gcc 13.3.0, check 0.15.2, valgrind 3.22.0. |
+| Caso reproducible | `paso4b-v2-falla-forzada.sh` (fuera del repo): `users_add` falla en el `setup()` del tercer caso de `autenticación`, todo en un proceso (`CK_FORK=no`) y bajo valgrind con `--track-fds`. |
+| Resultado esperado | Que el caso falle y no quede nada abierto: ni el archivo temporal, ni su descriptor, ni la tabla de usuarios. |
+| Resultado obtenido | Si `setup()` falla, check no llama a `teardown()`. La v1 verificaba con `ck_assert` después de abrir el registro y crear la tabla: quedaban el archivo en `/tmp`, su descriptor y la memoria de `users`. Es el mismo defecto que R-25 en `socks_test.c`. Para `access_log_init` ya estaba desde el 3a (`e3cf1e4`: quedaba el temporal); el 4b lo amplió al registro abierto y a la tabla de usuarios. |
+| Decisión | El patrón de R-25: `setup()` anota cada recurso al tomarlo y, ante una falla, `release()` libera exactamente eso antes de la aserción (`SETUP_CHECK`). `teardown()` usa la misma `release()`. |
+| Prueba que lo verifica | `paso4b-v2-falla-forzada.sh`: con la v1, valgrind informa el descriptor del registro y bytes en uso, y queda el temporal; con la v2, ninguno de los tres. |
+| Estado | Resuelto. |

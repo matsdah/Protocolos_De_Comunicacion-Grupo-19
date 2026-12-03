@@ -41,6 +41,7 @@
 #include "policy.h"
 #include "selector.h"
 #include "tests.h"
+#include "users.h"
 
 /* ---- Origen de eco ------------------------------------------------------------- */
 
@@ -209,7 +210,7 @@ run_until(bool (*done)(void *), void *ctx, int64_t timeout_ms) {
 }
 
 /* Lo que setup() ya adquirió. release() libera exactamente eso, en orden inverso. */
-static bool selector_ready, log_ready, conn_ready;
+static bool selector_ready, log_ready, users_ready, conn_ready;
 
 static void
 release(void) {
@@ -227,6 +228,10 @@ release(void) {
         }
     }
     policy_set_management(NULL);
+    if(users_ready) {
+        users_destroy();
+        users_ready = false;
+    }
     if(log_ready) {
         access_log_destroy();
         unlink(log_path);
@@ -253,7 +258,7 @@ release(void) {
 static void
 setup(void) {
     selector_failed = false;
-    selector_ready = log_ready = conn_ready = echo_running = false;
+    selector_ready = log_ready = users_ready = conn_ready = echo_running = false;
     selector = NULL;
     echo_listener = mng_listener = proxy_listener = slow_listener = slow_filler = -1;
     echo_nworkers = 0;
@@ -281,6 +286,9 @@ setup(void) {
         unlink(log_path);
     }
     SETUP_CHECK(log_ready, "access_log_init");
+    users_ready = users_init();
+    SETUP_CHECK(users_ready, "users_init");
+    SETUP_CHECK(users_add("juan", "s3cr3t") == USERS_OK, "users_add");
 
     echo_listener = listen_loopback(&echo_addr, 128);
     SETUP_CHECK(echo_listener != -1, "socket del eco");
@@ -359,15 +367,35 @@ pause_ms(long ms) {
               NULL);
 }
 
-/** saludo con 0x00 y CONNECT a `dst`, en 3 + 10 bytes */
+#define SOCKS_REQUEST_MAX (3 + 3 + 2 * 255 + 10)
+
+/**
+ * Saludo, autenticación y CONNECT a `dst`, todo seguido. Sin `user`, ofrece 0x00 y no se
+ * autentica; con `user`, ofrece solo 0x02 y manda la subnegociación (RFC 1929).
+ */
 static size_t
-socks_request(uint8_t out[13], const struct sockaddr_in *dst) {
-    const uint8_t hello[] = { 0x05, 0x01, 0x00 };
-    memcpy(out, hello, 3);
-    out[3] = 0x05; out[4] = 0x01; out[5] = 0x00; out[6] = 0x01;
-    memcpy(out + 7, &dst->sin_addr, 4);
-    memcpy(out + 11, &dst->sin_port, 2);
-    return 13;
+socks_request(uint8_t out[SOCKS_REQUEST_MAX], const struct sockaddr_in *dst,
+              const char *user, const char *pass) {
+    size_t n = 0;
+    out[n++] = 0x05;
+    out[n++] = 0x01;
+    out[n++] = user == NULL ? 0x00 : 0x02;
+    if(user != NULL) {
+        const size_t ulen = strlen(user), plen = strlen(pass);
+        out[n++] = 0x01;
+        out[n++] = (uint8_t)ulen;
+        memcpy(out + n, user, ulen);
+        n += ulen;
+        out[n++] = (uint8_t)plen;
+        memcpy(out + n, pass, plen);
+        n += plen;
+    }
+    out[n++] = 0x05; out[n++] = 0x01; out[n++] = 0x00; out[n++] = 0x01;
+    memcpy(out + n, &dst->sin_addr, 4);
+    n += 4;
+    memcpy(out + n, &dst->sin_port, 2);
+    n += 2;
+    return n;
 }
 
 #ifndef CLIENT_WAIT_MS
@@ -385,9 +413,12 @@ struct client {
     bool               fragment;    /* saludo y pedido de a un byte */
     bool               pipeline;    /* datos en el mismo envío que el pedido */
     bool               leave;       /* se va sin esperar la respuesta */
+    const char        *user;        /* NULL: sin autenticación */
+    const char        *pass;
     atomic_bool        finished;
     /* resultados */
     uint8_t            hello_reply[2];
+    uint8_t            auth_reply[2];
     uint8_t            reply[10];
     size_t             reply_len;
     bool               tunnel_ok;
@@ -458,8 +489,8 @@ socks_client(void *arg) {
     pthread_mutex_lock(&cl->fd_mutex);
     cl->fd = fd;
     pthread_mutex_unlock(&cl->fd_mutex);
-    uint8_t req[13];
-    const size_t n = socks_request(req, &cl->dst);
+    uint8_t req[SOCKS_REQUEST_MAX];
+    const size_t n = socks_request(req, &cl->dst, cl->user, cl->pass);
     if(cl->size > 0) {
         data = malloc(cl->size);
         for(size_t i = 0; i < cl->size; i++) {
@@ -490,6 +521,9 @@ socks_client(void *arg) {
         goto out;               /* se va sin esperar la respuesta */
     }
     if(recv_all(fd, cl->hello_reply, 2) != 2) {
+        goto out;
+    }
+    if(cl->user != NULL && recv_all(fd, cl->auth_reply, 2) != 2) {
         goto out;
     }
     cl->reply_len = recv_all(fd, cl->reply, sizeof(cl->reply));
@@ -543,7 +577,11 @@ run_client(struct client *cl) {
 #define ASSERT_REPLY(cl, code) do {                                               \
         static const uint8_t zero_[6] = { 0 };                                    \
         ck_assert_uint_eq((cl)->hello_reply[0], 0x05);                            \
-        ck_assert_uint_eq((cl)->hello_reply[1], 0x00);                            \
+        ck_assert_uint_eq((cl)->hello_reply[1], (cl)->user == NULL ? 0x00 : 0x02); \
+        if((cl)->user != NULL) {                                                  \
+            ck_assert_uint_eq((cl)->auth_reply[0], 0x01);                         \
+            ck_assert_uint_eq((cl)->auth_reply[1], 0x00);                         \
+        }                                                                         \
         ck_assert_uint_eq((cl)->reply_len, 10);                                   \
         ck_assert_uint_eq((cl)->reply[0], 0x05);                                  \
         ck_assert_uint_eq((cl)->reply[1], (code));                                \
@@ -605,6 +643,30 @@ log_count(const char *event, const char *col7, const char *code) {
             continue;
         }
         if((col7 == NULL || strcmp(cols[6], col7) == 0) && (code == NULL || strcmp(cols[7], code) == 0)) {
+            n++;
+        }
+    }
+    fclose(f);
+    return n;
+}
+
+/** cantidad de líneas de access.log con `event` en la columna 2 y `user` en la 4 */
+static int
+log_user_count(const char *event, const char *user) {
+    access_log_flush();
+    FILE *f = fopen(log_path, "r");
+    ck_assert_ptr_nonnull(f);
+    char line[1024];
+    int n = 0;
+    while(fgets(line, sizeof(line), f) != NULL) {
+        char *cols[4] = { 0 };
+        int k = 0;
+        char *save = NULL;
+        for(char *t = strtok_r(line, "\t\n", &save); t != NULL && k < 4;
+            t = strtok_r(NULL, "\t\n", &save)) {
+            cols[k++] = t;
+        }
+        if(k == 4 && strcmp(cols[1], event) == 0 && strcmp(cols[3], user) == 0) {
             n++;
         }
     }
@@ -782,6 +844,61 @@ START_TEST(test_counts_add_up) {
 }
 END_TEST
 
+/*
+ * Con usuario y contraseña (RFC 1929): 05 02, 01 00 y el mismo túnel. El registro lleva el
+ * usuario en CONNECT y en CLOSE; ninguna autenticación fallida.
+ */
+START_TEST(test_auth_tunnel) {
+    struct client cl = { .dst = echo_addr, .size = 4096, .user = "juan", .pass = "s3cr3t" };
+    run_client(&cl);
+
+    ASSERT_REPLY(&cl, 0x00);
+    ck_assert(cl.tunnel_ok);
+    ck_assert(cl.eof);
+    ck_assert_uint_eq(snapshot().auth_failed, 0);
+    ck_assert_int_eq(log_user_count("CONNECT", "juan"), 1);
+    ck_assert_int_eq(log_user_count("CLOSE", "juan"), 1);
+    ck_assert_int_eq(log_count("AUTH_FAIL", NULL, NULL), 0);
+}
+END_TEST
+
+/* la autenticación de a un byte: el mismo resultado */
+START_TEST(test_auth_fragmented) {
+    struct client cl = { .dst = echo_addr, .size = 1024, .fragment = true,
+                         .user = "juan", .pass = "s3cr3t" };
+    run_client(&cl);
+
+    ASSERT_REPLY(&cl, 0x00);
+    ck_assert(cl.tunnel_ok);
+    ck_assert(cl.eof);
+}
+END_TEST
+
+/*
+ * Contraseña equivocada: 01 01 y cierre ordenado (RFC 1929 §2, decisión 22). El pedido que
+ * llegó pegado se descarta: nadie se conecta al eco y no hay respuesta 05 xx. Se cuenta una
+ * autenticación fallida y se registra AUTH_FAIL con el nombre que se intentó.
+ */
+START_TEST(test_auth_rejected) {
+    struct client cl = { .dst = echo_addr, .size = 1024, .user = "juan", .pass = "mala" };
+    run_client(&cl);
+
+    ck_assert_uint_eq(cl.hello_reply[0], 0x05);
+    ck_assert_uint_eq(cl.hello_reply[1], 0x02);
+    ck_assert_uint_eq(cl.auth_reply[0], 0x01);
+    ck_assert_uint_eq(cl.auth_reply[1], 0x01);
+    ck_assert_uint_eq(cl.reply_len, 0);
+    ck_assert(cl.eof);
+    const struct metrics_snapshot m = snapshot();
+    ck_assert_uint_eq(m.auth_failed, 1);
+    ck_assert_uint_eq(m.tunnels_total, 0);
+    ck_assert_int_eq(log_user_count("AUTH_FAIL", "juan"), 1);
+    ck_assert_int_eq(log_count("CONNECT", NULL, NULL), 0);
+    ck_assert_int_eq(log_count("REJECT", NULL, NULL), 0);
+    ck_assert_int_eq(atomic_load(&echo_accepted), 0);
+}
+END_TEST
+
 /* ---- suite --------------------------------------------------------------------- */
 
 Suite *
@@ -799,6 +916,9 @@ suite(void) {
     tcase_add_test(tc, test_unresponsive_destination);
     tcase_add_test(tc, test_client_leaves_before_reply);
     tcase_add_test(tc, test_counts_add_up);
+    tcase_add_test(tc, test_auth_tunnel);
+    tcase_add_test(tc, test_auth_fragmented);
+    tcase_add_test(tc, test_auth_rejected);
     suite_add_tcase(s, tc);
 
     return s;

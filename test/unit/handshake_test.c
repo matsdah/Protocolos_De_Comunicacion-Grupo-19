@@ -12,6 +12,7 @@
 #include "handshake.h"
 #include "metrics.h"
 #include "tests.h"
+#include "users.h"
 
 /*
  * Pruebas de handshake.c con un struct conn armado a mano: sin sockets de cliente ni
@@ -21,7 +22,7 @@
  * lugar de llamada).
  *
  * El camino de un pedido a una IP literal termina en connect_start: se prueba con
- * connect.c (paso 3b). La autenticación y resolve_done llegan en el Hito 2.
+ * connect.c (paso 3b). resolve_done llega con el resolver (paso 4d).
  */
 
 #define CAP CONFIG_BUFFER_MIN
@@ -30,22 +31,54 @@ static char log_path[] = "/tmp/handshake_test_XXXXXX";
 
 /* ---- entorno ------------------------------------------------------------------ */
 
+/* Lo que setup() ya tomó. release() libera exactamente eso, en orden inverso (R-25). */
+static bool file_ready, log_ready, users_ready;
+
+static void
+release(void) {
+    if(users_ready) {
+        users_destroy();
+        users_ready = false;
+    }
+    if(log_ready) {
+        access_log_destroy();
+        log_ready = false;
+    }
+    if(file_ready) {
+        unlink(log_path);
+        file_ready = false;
+    }
+}
+
+/** check no llama a teardown() si setup() falla: libera y después informa */
+#define SETUP_CHECK(cond, msg) do {                 \
+        if(!(cond)) {                               \
+            release();                              \
+            ck_abort_msg("setup: %s", (msg));       \
+        }                                           \
+    } while(0)
+
 static void
 setup(void) {
+    file_ready = log_ready = users_ready = false;
     const struct socks5args args = { .disectors_enabled = false };
     config_init(&args, 500);
     metrics_init();
     strcpy(log_path, "/tmp/handshake_test_XXXXXX");
     const int fd = mkstemp(log_path);
-    ck_assert_int_ne(fd, -1);
+    SETUP_CHECK(fd != -1, "mkstemp");
     close(fd);
-    ck_assert(access_log_init(log_path));
+    file_ready = true;
+    log_ready = access_log_init(log_path);
+    SETUP_CHECK(log_ready, "access_log_init");
+    users_ready = users_init();
+    SETUP_CHECK(users_ready, "users_init");
+    SETUP_CHECK(users_add("juan", "s3cr3t") == USERS_OK, "users_add");
 }
 
 static void
 teardown(void) {
-    access_log_destroy();
-    unlink(log_path);
+    release();
 }
 
 /** conexión mínima, toda en cero salvo lo que conn.c fija al aceptar (R-06) */
@@ -380,6 +413,208 @@ START_TEST(test_request_cmd_checked_before_resolving) {
 }
 END_TEST
 
+/* ---- autenticación (RFC 1929) ------------------------------------------------ */
+
+/* 01 | 04 "juan" | 06 "s3cr3t" */
+static const uint8_t AUTH_JUAN[] = { 0x01, 0x04, 'j', 'u', 'a', 'n', 0x06, 's', '3', 'c', 'r', '3', 't' };
+
+static uint64_t
+auth_failed(void) {
+    struct metrics_snapshot m;
+    metrics_get(&m);
+    return m.auth_failed;
+}
+
+/* credenciales válidas: 01 00, autenticado, el nombre copiado, sin métrica ni registro */
+START_TEST(test_auth_ok) {
+    struct conn *c = new_conn();
+    auth_read_init(c);
+    feed(c, AUTH_JUAN, sizeof(AUTH_JUAN));
+
+    const unsigned next = auth_read_process(c);
+    const uint8_t expected[] = { 0x01, 0x00 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_AUTH_WRITE);
+    ck_assert(c->authenticated);
+    ck_assert_str_eq(c->username, "juan");
+    ck_assert_uint_eq(auth_failed(), 0);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 0);
+    ck_assert_uint_eq(auth_write_done(c), CONN_REQUEST_READ);
+    free_conn(c);
+}
+END_TEST
+
+/*
+ * La contraseña no queda en el parser después de validarla. Se exige antes que se haya
+ * validado: un parser sin usar ya está en cero.
+ */
+START_TEST(test_auth_wipes_password) {
+    struct conn *c = new_conn();
+    auth_read_init(c);
+    feed(c, AUTH_JUAN, sizeof(AUTH_JUAN));
+    ck_assert_uint_eq(auth_read_process(c), CONN_AUTH_WRITE);
+    ck_assert(c->authenticated);
+
+    static const char zero[sizeof(c->parser.auth.password)] = { 0 };
+    ck_assert_mem_eq(c->parser.auth.password, zero, sizeof(zero));
+    ck_assert_uint_eq(c->parser.auth.plen, 0);
+    free_conn(c);
+}
+END_TEST
+
+/*
+ * Contraseña equivocada: 01 01, sin autenticar, una métrica y una línea AUTH_FAIL con el
+ * nombre que se intentó; después se cierra (RFC 1929 §2).
+ */
+START_TEST(test_auth_bad_password) {
+    static const uint8_t msg[] = { 0x01, 0x04, 'j', 'u', 'a', 'n', 0x04, 'm', 'a', 'l', 'a' };
+    struct conn *c = new_conn();
+    auth_read_init(c);
+    feed(c, msg, sizeof(msg));
+
+    const unsigned next = auth_read_process(c);
+    const uint8_t expected[] = { 0x01, 0x01 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_AUTH_WRITE);
+    ck_assert(!c->authenticated);
+    ck_assert_uint_eq(auth_failed(), 1);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 1);
+    ck_assert_ptr_nonnull(strstr(log, "\tAUTH_FAIL\t7\tjuan\t192.0.2.50:53882\t"));
+    ck_assert_uint_eq(auth_write_done(c), CONN_LINGER);
+    free_conn(c);
+}
+END_TEST
+
+/* usuario que no existe: lo mismo, con el nombre que se intentó */
+START_TEST(test_auth_unknown_user) {
+    static const uint8_t msg[] = { 0x01, 0x03, 'a', 'n', 'a', 0x06, 's', '3', 'c', 'r', '3', 't' };
+    struct conn *c = new_conn();
+    auth_read_init(c);
+    feed(c, msg, sizeof(msg));
+
+    auth_read_process(c);
+    const uint8_t expected[] = { 0x01, 0x01 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert(!c->authenticated);
+    ck_assert_str_eq(c->username, "ana");
+    ck_assert_uint_eq(auth_failed(), 1);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 1);
+    ck_assert_ptr_nonnull(strstr(log, "\tAUTH_FAIL\t7\tana\t"));
+    free_conn(c);
+}
+END_TEST
+
+/*
+ * La contraseña se compara con su largo: "s3cr3t" seguido de un byte cero y más bytes no es
+ * "s3cr3t" (users.h).
+ */
+START_TEST(test_auth_compares_with_length) {
+    static const uint8_t msg[] = { 0x01, 0x04, 'j', 'u', 'a', 'n',
+                                   0x08, 's', '3', 'c', 'r', '3', 't', 0x00, 'x' };
+    struct conn *c = new_conn();
+    auth_read_init(c);
+    feed(c, msg, sizeof(msg));
+
+    auth_read_process(c);
+    const uint8_t expected[] = { 0x01, 0x01 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert(!c->authenticated);
+    free_conn(c);
+}
+END_TEST
+
+/*
+ * Un nombre con un byte cero nunca es un usuario (decisión 18: ASCII imprimible), así que
+ * falla: se responde, se cuenta y se registra AUTH_FAIL. Qué nombre aparece no se verifica:
+ * hoy sale cortado en el cero (R-29, pendiente). Con R-29 resuelto, esta prueba tiene que
+ * exigir "ju\x00an".
+ */
+START_TEST(test_auth_name_with_zero_byte) {
+    static const uint8_t msg[] = { 0x01, 0x05, 'j', 'u', 0x00, 'a', 'n',
+                                   0x06, 's', '3', 'c', 'r', '3', 't' };
+    struct conn *c = new_conn();
+    auth_read_init(c);
+    feed(c, msg, sizeof(msg));
+
+    ck_assert_uint_eq(auth_read_process(c), CONN_AUTH_WRITE);
+    const uint8_t expected[] = { 0x01, 0x01 };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert(!c->authenticated);
+    ck_assert_uint_eq(auth_failed(), 1);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 1);
+    ck_assert_ptr_nonnull(strstr(log, "\tAUTH_FAIL\t7\t"));
+    free_conn(c);
+}
+END_TEST
+
+/* mensaje incompleto: espera, sin escribir, contar ni registrar */
+START_TEST(test_auth_incomplete) {
+    struct conn *c = new_conn();
+    auth_read_init(c);
+    feed(c, AUTH_JUAN, 5);
+
+    ck_assert_uint_eq(auth_read_process(c), CONN_AUTH_READ);
+    ASSERT_EMPTY(&c->buf[DIR_O2C]);
+    ck_assert_uint_eq(auth_failed(), 0);
+    feed(c, AUTH_JUAN + 5, sizeof(AUTH_JUAN) - 5);
+    ck_assert_uint_eq(auth_read_process(c), CONN_AUTH_WRITE);
+    ck_assert(c->authenticated);
+    free_conn(c);
+}
+END_TEST
+
+/* mal formado (VER 0x05): se cierra sin responder; no son credenciales, no se cuenta */
+START_TEST(test_auth_malformed) {
+    static const uint8_t msg[] = { 0x05, 0x04, 'j', 'u', 'a', 'n' };
+    struct conn *c = new_conn();
+    auth_read_init(c);
+    feed(c, msg, sizeof(msg));
+
+    ck_assert_uint_eq(auth_read_process(c), CONN_ERROR);
+    ASSERT_EMPTY(&c->buf[DIR_O2C]);
+    ck_assert_uint_eq(auth_failed(), 0);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 0);
+    free_conn(c);
+}
+END_TEST
+
+/* lo que llega pegado a la autenticación (el pedido) queda para REQUEST_READ */
+START_TEST(test_auth_leaves_request_bytes) {
+    static const uint8_t req[] = { 0x05, 0x01, 0x00, 0x01, 127, 0, 0, 1, 0, 80 };
+    struct conn *c = new_conn();
+    auth_read_init(c);
+    feed(c, AUTH_JUAN, sizeof(AUTH_JUAN));
+    feed(c, req, sizeof(req));
+
+    ck_assert_uint_eq(auth_read_process(c), CONN_AUTH_WRITE);
+    ASSERT_BUF(&c->buf[DIR_C2O], req, sizeof(req));
+    free_conn(c);
+}
+END_TEST
+
+/* sin lugar para la respuesta (error de programación): CONN_ERROR, sin contar ni registrar */
+START_TEST(test_auth_without_room_is_error) {
+    static const uint8_t msg[] = { 0x01, 0x04, 'j', 'u', 'a', 'n', 0x04, 'm', 'a', 'l', 'a' };
+    struct conn *c = new_conn();
+    size_t room;
+    buffer_write_ptr(&c->buf[DIR_O2C], &room);
+    buffer_write_adv(&c->buf[DIR_O2C], (ssize_t)(room - 1));
+    auth_read_init(c);
+    feed(c, msg, sizeof(msg));
+
+    ck_assert_uint_eq(auth_read_process(c), CONN_ERROR);
+    ck_assert_uint_eq(auth_failed(), 0);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 0);
+    free_conn(c);
+}
+END_TEST
+
 /* ---- respuesta al pedido ------------------------------------------------------ */
 
 START_TEST(test_fail_replies_counts_and_logs) {
@@ -550,6 +785,20 @@ suite(void) {
     tcase_add_test(hello, test_hello_invalid);
     tcase_add_test(hello, test_hello_leaves_request_bytes);
     suite_add_tcase(s, hello);
+
+    TCase *auth = tcase_create("autenticación");
+    tcase_add_checked_fixture(auth, setup, teardown);
+    tcase_add_test(auth, test_auth_ok);
+    tcase_add_test(auth, test_auth_wipes_password);
+    tcase_add_test(auth, test_auth_bad_password);
+    tcase_add_test(auth, test_auth_unknown_user);
+    tcase_add_test(auth, test_auth_compares_with_length);
+    tcase_add_test(auth, test_auth_name_with_zero_byte);
+    tcase_add_test(auth, test_auth_incomplete);
+    tcase_add_test(auth, test_auth_malformed);
+    tcase_add_test(auth, test_auth_leaves_request_bytes);
+    tcase_add_test(auth, test_auth_without_room_is_error);
+    suite_add_tcase(s, auth);
 
     TCase *req = tcase_create("pedido");
     tcase_add_checked_fixture(req, setup, teardown);
