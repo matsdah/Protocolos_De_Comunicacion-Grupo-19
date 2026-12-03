@@ -13,7 +13,10 @@ Antes de tocar código, leer:
   el código y este documento no coinciden se corrigen en el mismo PR.
 - `docs/decisiones.md`: decisiones de diseño cerradas y por qué (con lo descartado).
 - `docs/division-trabajo.md`: dueño de cada archivo (Santi = E/S, Tony = SOCKS, Mats = administración).
-- `docs/enunciado-2026-2-r0.txt`: enunciado. `TODO.md`: avance.
+- `docs/protocolo-mng.txt`: especificación del protocolo de administración (SOCKS5-ADMIN). Si cambia el
+  comportamiento de `mng`/`mng_cmd` o del cliente, se actualiza en el mismo commit.
+- `docs/enunciado-2026-2-r0.txt`: enunciado. `TODO.md`: avance. `docs/informe.md`: plantilla del informe
+  con el responsable de cada parte.
 
 ## Comandos
 
@@ -29,7 +32,20 @@ make SAN=1           # ASan + UBSan (hacer `make clean` antes; lo mismo al cambi
 make check-headers   # cada header debe compilar solo
 make stubs           # lista los STUB(dueño) pendientes
 make clean
+test/integration/mng_test.sh                  # servidor + cliente de administración (después de make)
 ```
+
+Para ejecutar: el servidor **no arranca** sin `SOCKS5_ADMIN_USER` y `SOCKS5_ADMIN_PASS` en el entorno
+(credenciales del administrador; el cliente lee las mismas). Escribe `access.log` y `credentials.log` en
+el directorio actual: al probar a mano, correrlo desde un directorio temporal.
+
+```sh
+SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/socks5d -u juan:clave -P 9090
+printf 'METRICS\nUSERS\n' | SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/client -P 9090
+```
+
+Los planes de JMeter (`test/stress/`) no se pueden correr hasta que el proxy haga túneles; ver
+`test/stress/README.md`.
 
 `CFLAGS` es libre (`make CFLAGS=-O2`); los flags obligatorios (`-std=c11 -Wall -Wextra -pedantic
 -pthread -D_POSIX_C_SOURCE=200809L`) se agregan siempre. El Makefile descubre los `.c` solos: agregar un
@@ -64,7 +80,15 @@ src/server ─► src/shared ─► src/lib
     Tabla de intereses y plazos en `contratos.md` §4.
   - Orden de arranque y cierre en `main.c`, documentado en `contratos.md` §9: no reordenar.
   - Cada métrica y cada línea de `access.log` tiene **un solo lugar de llamada** (`contratos.md` §8).
-- `src/client/`: cliente interactivo de administración.
+  - Administración, con el mismo reparto que `conn`/parsers: `mng.c` hace toda la E/S de las sesiones
+    (en el mismo selector, una respuesta pendiente por vez: mientras hay salida no lee) y `mng_cmd.c`
+    interpreta líneas y arma respuestas sin sockets, así se prueba con `check`. Las respuestas del
+    protocolo son ASCII (sin tildes): no usar `users_strerror()` en ellas.
+  - `access_log` y `credentials_log` escriben con `log_buffer` (buffer de 1 MiB volcado una vez por vuelta
+    del loop en `main.c`; los fallos de disco se cuentan con `metrics_log_lost`, nunca se reportan a quien
+    llama). Todo texto que venga de la red se escapa con `log_buffer_escape`.
+- `src/client/`: cliente de administración (`poll()` sobre stdin y socket). Puede bloquear: la regla de
+  E/S no bloqueante es del servidor. Salida 0 / 1 (hubo `-ERR` con la entrada redirigida) / 2 (sin sesión).
 - `catedra/ejemplo/`: ejemplo original de la cátedra, solo referencia; no se compila.
 
 Los módulos pendientes tienen la macro `STUB(dueño)` y compilan con comportamiento mínimo.
