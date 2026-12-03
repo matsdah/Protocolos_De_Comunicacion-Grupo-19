@@ -19,7 +19,6 @@ Integrantes:
 | `docs/division-trabajo.md` | Reparto de responsabilidades. |
 | `docs/contratos.md` | Contratos entre módulos: leer antes de programar. |
 | `docs/protocolo-mng.txt` | Especificación del protocolo de administración (SOCKS5-ADMIN). |
-| `docs/informe.md` | Informe (en redacción): plantilla con el responsable de cada parte. |
 | `src/lib/` | Librerías base de la cátedra. |
 | `src/shared/` | Lo que comparten servidor y cliente. |
 | `src/server/` | Servidor proxy y de administración. |
