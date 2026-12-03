@@ -47,7 +47,7 @@ version(void)
 {
     fprintf(stderr, "EstoiSocks version 0.0\n"
             "ITBA Protocolos de Comunicación 2026/2 -- Grupo 19\n"
-            "Licencia: pendiente de definir\n");
+            "Licencia: MIT (ver LICENSE)\n");
 }
 
 static void
