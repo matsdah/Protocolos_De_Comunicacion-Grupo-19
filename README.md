@@ -3,9 +3,10 @@
 Trabajo Práctico Especial de **Protocolos de Comunicación** (ITBA), 2º cuatrimestre 2026.
 
 Integrantes:
-Andrioli, Mateo (64042)
-Giambelluca, Santino (64697)
-Serrano, Antonio (...)
+
+- Andrioli, Mateo (64042)
+- Giambelluca, Santino (64697)
+- Serrano, Antonio (...)
 
 ## Estructura del repositorio
 
