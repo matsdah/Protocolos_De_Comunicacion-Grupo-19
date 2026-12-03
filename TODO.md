@@ -124,7 +124,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 
   Se redacta en un Google Doc aparte (responsables en `docs/division-trabajo.md` §3); el §3 sale de `docs/registro-problemas.md`.
 - [x] README en la raíz: ubicación de los materiales, cómo compilar, ubicación de los artefactos, cómo ejecutarlos y sus opciones
-- [ ] Completar el legajo de Antonio Serrano en el README
+- [x] Completar el legajo de Antonio Serrano en el README
 - [ ] `make` compila limpio desde un clon nuevo (hoy: warning `-Wsign-compare` en `src/lib/parser.c:63`)
 - [ ] Cualquier librería/fragmento de terceros aprobado en el foro de la cátedra (§2.8) y atribuido
 - [ ] Tarball generado a partir de un `git clone` (incluye historia) y subido a Campus

@@ -6,7 +6,7 @@ Integrantes:
 
 - Andrioli, Mateo (64042)
 - Giambelluca, Santino (64697)
-- Serrano, Antonio (...)
+- Serrano, Antonio (69525)
 
 ## Estructura del repositorio
 
