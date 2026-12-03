@@ -251,9 +251,14 @@ Terminología
       C: CONFIG
       S: +OK
       S: handshake_timeout_ms 10000
+      S: dns_timeout_ms 10000
+      S: connect_attempt_timeout_ms 5000
+      S: connect_total_timeout_ms 20000
+      S: idle_timeout_ms 300000
       S: buffer_size 16384
+      S: max_clients 5056
       S: allow_no_auth false
-      S:   ...
+      S: dissectors_enabled true
       S: .
 
    La lista exacta la define el servidor (src/server/config.c).  Un

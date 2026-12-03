@@ -46,7 +46,7 @@ Dentro de `server`:
 main ─► todos
 conn ─► handshake, connect, copy, resolver, users*, metrics, access_log, config
 handshake ─► hello, auth, request, reply, resolver, connect, users, metrics, access_log, config
-connect ─► conn, policy, reply, config            copy ─► conn, dissector, metrics, config
+connect ─► conn, handshake, policy, reply, config            copy ─► conn, dissector, metrics, config
 mng ─► mng_cmd, config            mng_cmd ─► users, metrics, config
 access_log, credentials_log ─► log_buffer, addr            log_buffer ─► metrics
 ```
@@ -97,8 +97,8 @@ Cualquiera puede pasar a `ERROR`. Con `DONE` o `ERROR`, `conn.c` cierra.
 - **Los plazos son del estado.** `conn.c` fija los de `RESOLVING`, `REPLY_WRITE`, `LINGER` y `COPY` al
   entrar. El de `CONNECTING` lo fija `connect.c` por intento (el menor entre el intento y lo que
   queda del total). `copy.c` renueva el de inactividad con cada byte.
-- **Al vencer** se llama a `stm_handler_timeout()`: `resolve_timeout()`, `connect_timeout()`, o pasa a
-  `ERROR` en los demás. Todos los estados no terminales definen `on_timeout`.
+- **Al vencer** se llama a `stm_handler_timeout()`: `resolve_timeout()`, `connect_timeout()`;
+  `LINGER` pasa a `DONE` y los demás a `ERROR`. Todos los estados no terminales definen `on_timeout`.
 - **`on_arrival` no puede fallar** ni elegir otro estado: `stm` no lo permite. Lo que puede fallar va
   en la función que retorna el estado. Por eso `connect_start()` se llama desde quien termina el
   estado anterior y no al llegar a `CONNECTING`.
@@ -195,8 +195,8 @@ Un solo lugar de llamada por función. Es lo que garantiza que los números cuad
 | `metrics_tunnel_closed` | `conn.c` | `conn_close`, si hubo túnel |
 | `metrics_bytes` | `copy.c` | `send` aceptó bytes |
 | `metrics_auth_failed` | `handshake.c` | Credenciales inválidas |
-| `metrics_reply` | `handshake.c` | Se armó una respuesta |
-| `metrics_log_lost` | `access_log.c`, `credentials_log.c` | No se pudo escribir |
+| `metrics_reply` | `handshake.c` | Se armó una respuesta (`handshake_succeed` / `handshake_fail`) |
+| `metrics_log_lost` | `log_buffer.c` | No se pudo escribir `access.log` o `credentials.log` |
 | `access_log_write(AUTH_FAIL)` | `handshake.c` | Credenciales inválidas |
 | `access_log_write(CONNECT / REJECT)` | `handshake.c` | `handshake_succeed` / `handshake_fail` |
 | `access_log_write(CLOSE)` | `conn.c` | `conn_close`, si `connected` |
@@ -287,26 +287,17 @@ otra variable `conf`.
 
 Cada `.c` pendiente tiene una marca `STUB(dueño)`. `make stubs` las lista.
 
-Quedan solo los de Tony:
-
-| Stub | Qué hace | Para quién sirve |
-|------|----------|------------------|
-| `resolver` | Rechaza todo | Santi |
-| `policy` | Permite todo | – |
-| `handshake`, `connect` y parsers (`hello`, `auth`, `request`, `reply`) | Fallan o terminan en el acto | – |
-| `dissector` | Nunca analiza | Santi |
+Queda uno solo: `dissector` (Tony), que nunca analiza. Es de la segunda entrega y no aplica, porque
+el grupo se presenta en la primera fecha. El enganche en `copy.c` y `credentials_log` ya están.
 
 Implementados:
-- **Santi (A):** `main`, `listener`, `addr`, `clock`, `config` (con la tabla de `CONFIG`/`SET`),
-  `fd_limits`, `conn`, `copy` y el selector con `epoll`.
+- **Santi (A):** `main`, `args`, `listener`, `addr`, `clock`, `config` (con la tabla de
+  `CONFIG`/`SET`), `fd_limits`, `conn`, `copy` y el selector con `epoll`.
+- **Tony (B):** `hello`, `auth`, `request`, `reply`, `handshake`, `resolver`, `connect` y `policy`.
 - **Mats (C):** `users`, `metrics`, `access_log`, `credentials_log`, `mng`, `mng_cmd`, `log_buffer` y el
   cliente.
 
 Revisarlos: hay que poder defenderlos.
-
-Cómo avanzar con lo que falta (Tony): los parsers se prueban con un buffer, y `handshake.c` con un
-`struct conn` armado a mano, porque no hace E/S. `conn.c` y `copy.c` ya funcionan: `conn_test.c` tiene
-ejemplos de cómo levantar un túnel en una prueba.
 
 ## 12. Reglas de código
 

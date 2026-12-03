@@ -64,8 +64,8 @@ src/server ─► src/shared ─► src/lib
 
 - `src/lib/`: librerías de la cátedra (Codagnone): `selector` (multiplexor + notificación de trabajos
   bloqueantes por señal), `stm` (máquina de estados), `buffer`, `parser`, `netutils`. El grupo las
-  modificó (`selector.c`, `stm` con `on_timeout`, includes); ver `contratos.md` §10. `selector.h` no
-  cambia aunque el interior pase a `epoll`.
+  modificó (`selector.c`, `stm` con `on_timeout`, un cast en `parser.c`, includes); ver `contratos.md`
+  §10. `selector.h` no cambia aunque el interior use `epoll`.
 - `src/shared/mng_proto.h`: único header común a servidor y cliente (constantes del protocolo de
   administración: texto por líneas `\r\n`, `+OK` / `-ERR`, listas terminadas en `.`).
 - `src/server/`: un hilo principal con el selector + un pool de hilos para `getaddrinfo` (`resolver`).
@@ -92,7 +92,8 @@ src/server ─► src/shared ─► src/lib
   E/S no bloqueante es del servidor. Salida 0 / 1 (hubo `-ERR` con la entrada redirigida) / 2 (sin sesión).
 - `catedra/ejemplo/`: ejemplo original de la cátedra, solo referencia; no se compila.
 
-Los módulos pendientes tienen la macro `STUB(dueño)` y compilan con comportamiento mínimo.
+Los módulos pendientes tienen la macro `STUB(dueño)` y compilan con comportamiento mínimo. Solo queda
+`dissector` (POP3, segunda entrega: no aplica, el grupo va a la primera fecha).
 
 ## Reglas que no son obvias
 

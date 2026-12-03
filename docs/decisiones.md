@@ -69,9 +69,11 @@ no soportada; `0x01` falla temporal de DNS, falta de memoria o descriptores, o p
 - Ante un error la conexión se cierra como máximo a los 10 s de detectado (RFC 1928, §6).
 - Éxito: `BND.ADDR` y `BND.PORT` llevan la dirección local real (`getsockname`). Error: `0.0.0.0:0`.
 
-**Destino prohibido (15).** Si el destino ya resuelto es la dirección y puerto de administración se
-responde `0x02`. Se contemplan también `::1` y `::ffff:127.0.0.1`. Sin esto, un usuario del proxy
-podría saltear la protección de que la administración escuche solo en loopback.
+**Destino prohibido (15).** Se responde `0x02` si el destino ya resuelto va al puerto de
+administración y además es su misma IP (normalizada: `::ffff:127.0.0.1` es `127.0.0.1`), es
+`0.0.0.0` o `::`, o es loopback y la administración escucha en un comodín (`policy.c`, R-11). Sin
+esto, un usuario del proxy podría saltear la protección de que la administración escuche solo en
+loopback.
 
 ## 3. Entrada/salida y concurrencia
 
@@ -160,7 +162,9 @@ Junto con el envío de la respuesta (6 s) queda dentro de los 10 s del RFC 1928.
 el estado siguiente. Las lecturas y escrituras parciales quedan en un solo lugar y los parsers se
 prueban sin red. Ver [contratos.md](contratos.md).
 
-**Timeouts (11).** Handshake 10 s, inactividad 300 s, barrido cada 1 s.
+**Timeouts (11).** Configurables con `SET`: handshake 10 s, DNS 10 s, conexión 5 s por intento y
+20 s en total, inactividad 300 s. Fijos: envío de la respuesta 6 s y `LINGER` 2 s. El loop despierta
+al menos cada 1 s y revisa los plazos como mucho cada 250 ms.
 
 **Señales (12).** SIGTERM o SIGINT: se deja de aceptar, se esperan 5 s y se cierra. Una segunda
 señal cierra de inmediato. SIGPIPE se ignora.
@@ -183,7 +187,7 @@ cierra. El prompt aparece solo si stdin es una terminal, así `./client < comand
 automatizar. En ese modo el código de salida es distinto de 0 si hubo algún `-ERR`.
 
 **Argumentos.** Vale `args.c`: `-p` es SOCKS y `-P` administración (el ejemplo del enunciado usa
-`-p` para administración). El cliente usa los mismos `-L` y `-P`. Hay que agregar `-N` a la ayuda.
+`-p` para administración). El cliente usa los mismos `-L` y `-P`.
 
 **Usuarios (18).** Nombre y contraseña en ASCII imprimible, sin espacios ni `:` (`args.c` separa en
 el primer `:`). Se guardan en memoria, en texto plano y sin persistencia. Limitación.
@@ -197,7 +201,8 @@ guarda una copia del nombre, no un puntero.
 - *Históricas:* cada `accept` exitoso.
 - *Concurrentes:* desde el `accept` hasta el cierre. Aparte se cuentan los túneles activos.
 - *Bytes:* los aceptados por `send` en COPY, por sentido. No incluye el handshake.
-- *Extra:* fallos de autenticación, errores por código de respuesta y pico de concurrencia.
+- *Extra:* fallos de autenticación, respuestas por código, pico de concurrencia, líneas de registro
+  perdidas y uptime.
 
 JMeter no las reemplaza: mide desde afuera y sirve para contrastarlas. Ver
 [pruebas-de-carga.md](pruebas-de-carga.md).
@@ -224,11 +229,11 @@ escalón se aprueba con 0 errores y p99 ≤ línea base + 100 ms. Detalle en
 
 No bloquean la estructura.
 
-**Para definir en el grupo** (la columna derecha es una propuesta, todavía no acordada):
+**Para confirmar en el grupo** (el código ya usa la propuesta):
 
-| Punto | Propuesta |
-|-------|-----------|
-| Plazo y cola de DNS | 10 s y 1024 pedidos |
+| Punto | Propuesta | En el código |
+|-------|-----------|--------------|
+| Plazo y cola de DNS | 10 s y 1024 pedidos | `dns_timeout_ms` (cambia con `SET`) y `CONFIG_RESOLVER_QUEUE_MAX` |
 
 **Resuelto:** los comandos de administración están especificados en
 [protocolo-mng.txt](protocolo-mng.txt).
@@ -249,6 +254,7 @@ No bloquean la estructura.
 | `selector.c`, `handle_block_notifications` | Llamaba a los handlers con el mutex tomado: deadlock con un pool de hilos. **Corregido** |
 | `selector.c`, `selector_thread` | Se escribía en cada vuelta mientras otros hilos la leían. **Corregido** |
 | `selector.c`, `conf` | Era global y chocaba con cualquier otra `conf` al enlazar. **Corregido** |
+| `parser.c`, `parser_feed` | Compara `int` con `unsigned` (`-Wsign-compare`). **Corregido** |
 | `netutils.c`, `sockaddr_to_human` | Escribe `::1:80`, ambiguo. Usar `addr_to_str` |
 | `netutils.c` | `sock_blocking_*` son bloqueantes: no usar en el loop |
 | `socks5nio.c` (ejemplo) | Trata todo `recv <= 0` como error, incluido `EAGAIN` |
