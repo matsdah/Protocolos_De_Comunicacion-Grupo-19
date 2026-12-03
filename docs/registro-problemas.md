@@ -432,3 +432,18 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | La espera exige que el proxy haya aceptado la conexión (`conns_total` aumentó) y que ya no quede ninguna abierta. |
 | Prueba que lo verifica | Escenario 3: la v2 falla en `test_client_leaves_before_reply` en 3 de 3 corridas; la v3 pasa los 8 casos en las 3. |
 | Estado | Resuelto. |
+
+## R-27 · Los veredictos de las fallas forzadas no exigían que la falla hubiera ocurrido
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del 3c (revisiones 2 y 3); se registra al empezar `tony/paso4/auth-parser` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | `paso3c-v2-falla-forzada.sh` y `paso3c-v3-fallas-forzadas.sh` (fuera del repo). Ubuntu 24.04.5 LTS (gcc 13) y WSL (gcc 15). |
+| Caso reproducible | (1) La v1 de la prueba, con la falla forzada, en WSL. (2) Una copia del script que inyecta la falla del `setup()` en un caso que no existe (control negativo). |
+| Resultado esperado | Que cada veredicto distinga "el defecto se manifestó" de "no pasó nada". |
+| Resultado obtenido | (1) El primer script exigía el código 134 (`SIGABRT`); en WSL la v1 murió con 139 (`SIGSEGV`), y en otra corrida no murió: un caso empezó con 2 hilos. Los tres son el mismo defecto. (2) El veredicto de la v3 en el escenario 2 solo exigía un hilo por caso: también pasaba si la falla no ocurría. |
+| Decisión | Cada veredicto describe el defecto y no un síntoma (la v1: muere por una señal o un caso empieza con más de un hilo), y exige que la falla forzada haya ocurrido (código, una sola F, ninguna E y el mensaje de la falla). Cada criterio nuevo se prueba con un control negativo. |
+| Prueba que lo verifica | Control negativo: sin la falla, el veredicto de la v3 da `no` en las 3 corridas. Corrida normal: `RESULTADO: OK`. |
+| Estado | Resuelto en los scripts (fuera del repo). |
