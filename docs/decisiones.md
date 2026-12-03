@@ -229,7 +229,9 @@ No bloquean la estructura.
 | Punto | Propuesta |
 |-------|-----------|
 | Plazo y cola de DNS | 10 s y 1024 pedidos |
-| Comandos exactos de administración | Especificarlos en `docs/protocolo-mng.txt` antes de programar |
+
+**Resuelto:** los comandos de administración están especificados en
+[protocolo-mng.txt](protocolo-mng.txt).
 
 **Para consultar a la cátedra**
 - Fecha límite y significado de "segunda entrega" (¿recuperatorio u obligatoria?).

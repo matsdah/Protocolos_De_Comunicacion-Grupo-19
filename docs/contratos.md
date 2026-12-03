@@ -47,8 +47,12 @@ main ─► todos
 conn ─► handshake, connect, copy, resolver, users*, metrics, access_log, config
 handshake ─► hello, auth, request, reply, resolver, connect, users, metrics, access_log, config
 connect ─► conn, policy, reply, config            copy ─► conn, dissector, metrics, config
-mng ─► users, metrics, config, listener
+mng ─► mng_cmd, config            mng_cmd ─► users, metrics, config
+access_log, credentials_log ─► log_buffer, addr            log_buffer ─► metrics
 ```
+
+`mng_cmd` interpreta el protocolo de administración sin tocar sockets; toda la E/S de las sesiones está
+en `mng.c`. Es el mismo reparto que entre `conn.c` y los parsers del handshake.
 
 `hello`, `auth`, `request`, `reply`, `users`, `metrics`, `access_log`, `config`, `addr` y `clock` **no
 incluyen `conn.h`**. Es lo que permite probarlos sin sockets. (*) `conn` no llama a `users`: usa la
@@ -221,6 +225,25 @@ corresponde es `-`.
 Usuario y FQDN vienen de la red: todo byte fuera de `0x21`–`0x7E`, y la barra invertida, se escriben
 `\xHH`. Si no, un nombre con un salto de línea permitiría falsificar el registro.
 
+### Formato de credentials.log (segunda entrega)
+
+Mismas reglas que `access.log` (TAB, `-`, escapado). El archivo queda con permisos `0600` aunque ya
+existiera: contiene contraseñas.
+
+| # | Columna | Ejemplo |
+|---|---------|---------|
+| 1 | Fecha UTC, ISO 8601 con milisegundos | `2026-11-30T21:15:04.123Z` |
+| 2 | Id de conexión (une con `access.log`) | `412` |
+| 3 | Usuario del proxy | `juan` |
+| 4 | Origen | `200.1.2.3:53882` |
+| 5 | Destino pedido: FQDN y puerto (`-` si pidió una IP) | `pop.example.org:110` |
+| 6 | IP de destino | `192.168.1.10:110` |
+| 7 | Protocolo | `POP3` |
+| 8, 9 | Usuario y contraseña capturados | `alice`, `s3cr3t` |
+| 10 | `OK` si el servidor aceptó la contraseña, `ERR` si no | `OK` |
+
+Los dos registros se escriben con `log_buffer` (buffer de 1 MiB que se vuelca en cada vuelta).
+
 ## 9. Arranque y cierre
 
 Está implementado en `main.c`. El orden importa:
@@ -263,27 +286,26 @@ como global chocaría al enlazar con cualquier otra variable `conf`.
 
 Cada `.c` pendiente tiene una marca `STUB(dueño)`. `make stubs` las lista.
 
+Quedan solo los de Tony:
+
 | Stub | Qué hace | Para quién sirve |
 |------|----------|------------------|
-| `users` | Solo existe `test:test` | Tony |
-| `metrics`, `access_log`, `credentials_log` | No hacen nada | Santi, Tony |
-| `config` | Valores por defecto; `config_set` no conoce opciones | Tony, Mats |
-| `fd_limits` | 500 clientes | Santi |
-| `conn`, `mng` | Aceptan y cierran | – |
 | `resolver` | Rechaza todo | Santi |
-| `policy` | Permite todo | Tony |
-| `copy`, `handshake`, `connect` y parsers | Fallan o terminan en el acto | – |
+| `policy` | Permite todo | – |
+| `handshake`, `connect` y parsers (`hello`, `auth`, `request`, `reply`) | Fallan o terminan en el acto | – |
 | `dissector` | Nunca analiza | Santi |
 
-Ya implementados, porque sin ellos nadie puede ejecutar nada: `main`, `listener`, `addr`, `clock`.
+Implementados:
+- **Santi (A):** `main`, `listener`, `addr`, `clock`, `config` (con la tabla de `CONFIG`/`SET`),
+  `fd_limits`, `conn`, `copy` y el selector con `epoll`.
+- **Mats (C):** `users`, `metrics`, `access_log`, `credentials_log`, `mng`, `mng_cmd`, `log_buffer` y el
+  cliente.
+
 Revisarlos: hay que poder defenderlos.
 
-Cómo avanzar sin esperar:
-- **Tony:** los parsers se prueban con un buffer. `handshake.c` se prueba con un `struct conn` armado
-  a mano: no hace E/S.
-- **Santi:** `conn.c` con un `handshake` provisorio que conecta a un destino fijo con
-  `connect_ctx_set_literal()`; `copy.c` no depende de SOCKS.
-- **Mats:** `mng` y el cliente hablan entre sí. `bin/socks5d` ya abre los dos puertos.
+Cómo avanzar con lo que falta (Tony): los parsers se prueban con un buffer, y `handshake.c` con un
+`struct conn` armado a mano, porque no hace E/S. `conn.c` y `copy.c` ya funcionan: `conn_test.c` tiene
+ejemplos de cómo levantar un túnel en una prueba.
 
 ## 12. Reglas de código
 

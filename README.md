@@ -19,11 +19,15 @@ sockets no bloqueantes multiplexados, más un protocolo y cliente propios de mon
 | `docs/pruebas-de-carga.md` | Diseño de las pruebas de carga. |
 | `docs/division-trabajo.md` | Reparto de responsabilidades. |
 | `docs/contratos.md` | Contratos entre módulos: leer antes de programar. |
+| `docs/protocolo-mng.txt` | Especificación del protocolo de administración (SOCKS5-ADMIN). |
+| `docs/informe.md` | Informe (en redacción): plantilla con el responsable de cada parte. |
 | `src/lib/` | Librerías base de la cátedra. |
 | `src/shared/` | Lo que comparten servidor y cliente. |
 | `src/server/` | Servidor proxy y de administración. |
 | `src/client/` | Cliente de administración. |
 | `test/unit/` | Tests unitarios. |
+| `test/integration/` | Pruebas de integración (`mng_test.sh`: administración). |
+| `test/stress/` | Planes de JMeter para las pruebas de carga y cómo correrlos. |
 | `catedra/ejemplo/` | Ejemplo de la cátedra (`main.c`, `socks5nio.c`) usado como referencia; no se compila. |
 | `Makefile` | Construcción del proyecto. |
 | `TODO.md` | Lista de tareas pendientes. |
@@ -43,6 +47,68 @@ make check-headers  # verifica que cada header compile solo
 make stubs          # lista lo que falta implementar
 make clean          # borra los artefactos
 ```
+
+Pruebas de integración (después de `make`):
+
+```sh
+test/integration/mng_test.sh
+```
+
+## Ejecución
+
+### Servidor
+
+```sh
+export SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto
+./bin/socks5d -u juan:clave
+```
+
+| Opción | Significado | Por defecto |
+|--------|-------------|-------------|
+| `-l <dir>` | Dirección del proxy SOCKS | `::` (IPv4 e IPv6) |
+| `-p <puerto>` | Puerto del proxy SOCKS | `1080` |
+| `-L <dir>` | Dirección de la administración | `127.0.0.1` |
+| `-P <puerto>` | Puerto de la administración | `8080` |
+| `-u <user>:<pass>` | Usuario del proxy (hasta 10) | – |
+| `-N` | Deshabilita los disectores de credenciales | habilitados |
+| `-h`, `-v` | Ayuda y versión | – |
+
+Las credenciales del administrador se leen de `SOCKS5_ADMIN_USER` y `SOCKS5_ADMIN_PASS` (no de la
+línea de comandos, donde quedarían visibles en `ps`). Si faltan, el servidor no arranca.
+
+Archivos que escribe en el directorio actual:
+
+| Archivo | Contenido | Formato |
+|---------|-----------|---------|
+| `access.log` | Un registro por acceso: quién se conectó a dónde y cuándo | `docs/contratos.md` §8 |
+| `credentials.log` | Credenciales POP3 capturadas (permisos `0600`) | `docs/contratos.md` §8 |
+
+### Cliente de administración
+
+```sh
+export SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto
+./bin/client                         # interactivo
+printf 'METRICS
+USERS
+' | ./bin/client   # automatizado
+```
+
+Opciones: `-L <dir>` y `-P <puerto>` (por defecto `127.0.0.1:8080`), `-h` y `-v`. Código de salida:
+0 si todo salió bien, 1 si algún comando respondió `-ERR` (con la entrada redirigida) y 2 si no se pudo
+conectar, autenticar o se perdió la conexión.
+
+Comandos (detalle en `docs/protocolo-mng.txt`):
+
+| Comando | Qué hace |
+|---------|----------|
+| `METRICS` | Métricas: conexiones, túneles, bytes, respuestas por código, uptime |
+| `USERS` | Lista los usuarios del proxy |
+| `ADDUSER <user> <pass>` | Agrega un usuario |
+| `DELUSER <user>` | Borra un usuario (sus conexiones abiertas siguen) |
+| `PASSWD <user> <pass>` | Cambia la contraseña |
+| `CONFIG` | Lista la configuración modificable |
+| `SET <opción> <valor>` | Cambia una opción sin reiniciar |
+| `HELP`, `QUIT` | Ayuda y salida |
 
 ## Código de terceros
 
