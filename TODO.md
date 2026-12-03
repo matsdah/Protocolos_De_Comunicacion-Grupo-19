@@ -16,7 +16,7 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] Hacer el resto de las consultas a la cátedra de `docs/decisiones.md` §6: fecha límite, plataforma de corrección, si `check` requiere aprobación (§2.8) y cómo declarar el uso de IA
 - [x] Acordar estructura de carpetas (p. ej. `src/server/`, `src/client/`, `src/shared/`) y actualizar el `Makefile`
 - [x] Acordar convenciones: branches por feature, PRs/reviews, estilo de código, mensajes de commit (`CLAUDE.md` y `docs/division-trabajo.md` §7)
-- [ ] Completar `version()` en `src/server/args.c` (grupo listo: 19; falta la licencia)
+- [x] Completar `version()` en `src/server/args.c` (grupo 19, licencia MIT en `LICENSE`)
 - [x] Integrar en `main` el trabajo SOCKS de Tony (los PRs #6–#12 se habían mergeado en cadena sobre sus ramas; entró con el merge de `tony/paso5/integracion`)
 
 ## 1. Núcleo SOCKSv5 — RFC 1928 (§1.1, §1.3, §1.4, §1.5, §2.2)
@@ -102,7 +102,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 - [x] Pruebas de integración: SOCKS de punta a punta y 500 clientes (`socks_test.sh`), administración (`mng_test.sh`) y cierre ante señales (`signals_test.sh`)
 - [ ] Stress tests: máxima cantidad de conexiones simultáneas y degradación del throughput (resultados para el informe). Plan en `docs/pruebas-de-carga.md`:
   - [x] Planes de JMeter (`test/stress/jmeter/`: concurrencia, justicia, tasa, throughput)
-  - [ ] Entorno con tres network namespaces: generador, proxy y origen (§3 del plan)
+  - [x] Entorno con tres network namespaces: generador, proxy y origen (§3 del plan): `test/stress/netns.sh`; muestreo del §6 del plan con `test/stress/observe.sh`
   - [ ] Generador propio (epoll o asyncio) si JMeter se satura antes que el proxy (escenario 1)
   - [ ] Origen y scripts de los escenarios 5 (backpressure) y 6 (DNS lento)
   - [ ] Correr los escenarios (el proxy ya hace túneles) y registrar lo del §6 del plan
@@ -125,7 +125,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
   Se redacta en un Google Doc aparte (responsables en `docs/division-trabajo.md` §3); el §3 sale de `docs/registro-problemas.md`.
 - [x] README en la raíz: ubicación de los materiales, cómo compilar, ubicación de los artefactos, cómo ejecutarlos y sus opciones
 - [x] Completar el legajo de Antonio Serrano en el README
-- [ ] `make` compila limpio desde un clon nuevo (hoy: warning `-Wsign-compare` en `src/lib/parser.c:63`)
+- [x] `make` compila sin warnings desde un árbol limpio (se corrigió el `-Wsign-compare` de `src/lib/parser.c`). Repetirlo con un `git clone` al generar el tarball
 - [ ] Cualquier librería/fragmento de terceros aprobado en el foro de la cátedra (§2.8) y atribuido
 - [ ] Tarball generado a partir de un `git clone` (incluye historia) y subido a Campus
 - [ ] Antes de entregar, cada uno explica a los demás el módulo de otro (defensa, `docs/division-trabajo.md` §7)

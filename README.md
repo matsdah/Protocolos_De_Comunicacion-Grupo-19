@@ -25,10 +25,11 @@ Integrantes:
 | `src/client/` | Cliente de administración. |
 | `test/unit/` | Tests unitarios. |
 | `test/integration/` | Pruebas de integración (`mng_test.sh`: administración; `socks_test.sh`: SOCKS de punta a punta y 500 clientes). |
-| `test/stress/` | Planes de JMeter para las pruebas de carga y cómo correrlos. |
+| `test/stress/` | Pruebas de carga: planes de JMeter, entorno con network namespaces (`netns.sh`) y muestreo (`observe.sh`). |
 | `catedra/ejemplo/` | Ejemplo de la cátedra (`main.c`, `socks5nio.c`) usado como referencia; no se compila. |
 | `Makefile` | Construcción del proyecto. |
 | `TODO.md` | Lista de tareas pendientes. |
+| `LICENSE` | Licencia (MIT) del código del grupo. |
 
 ## Compilación
 
@@ -121,7 +122,7 @@ Los siguientes archivos fueron provistos por la cátedra (Juan F. Codagnone) dur
 se incorporan con su autoría original en el historial de git (`git log --follow -- src/lib/<archivo>`):
 
 - En `src/lib/`: `buffer`, `netutils`, `parser`, `parser_utils`, `selector`, `stm` y `tests.h`; en
-  `test/unit/`, sus `*_test.c`. El grupo modificó `buffer.h`, `selector` y `stm`
+  `test/unit/`, sus `*_test.c`. El grupo modificó `buffer.h`, `parser.c`, `selector` y `stm`
   (ver `docs/contratos.md`, §10).
 - `src/server/args.{c,h}` (parseo de argumentos de línea de comandos).
 - `catedra/ejemplo/main.c`, `catedra/ejemplo/socks5nio.c`.
