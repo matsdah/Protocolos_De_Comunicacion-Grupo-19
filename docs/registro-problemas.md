@@ -177,3 +177,48 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | Los comandos de verificación extra usan los flags obligatorios del Makefile (`-std=c11 -pedantic -D_POSIX_C_SOURCE=200809L`) y no descartan la salida de errores. Regla general, junto con R-07: **una herramienta de verificación nunca oculta una falla propia.** |
 | Prueba que lo verifica | El comando del §7 de la auditoría del paso 2b, corrido tal como está escrito en una copia limpia. |
 | Estado | Resuelto |
+
+## R-10 · Huecos en la verificación extra del paso 2b
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | Se vio en la auditoría del paso 2b y se registra en el 2c, `tony/paso2/policy` |
+| Responsable | B (Tony) |
+| Base y entorno | `17f46b8` con el patch del paso 2b. WSL2, Ubuntu 26.04.1 LTS, gcc 15.2.0 (auditor). Se reprodujo en Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | (a) Un `reply_marshall` que, sin lugar, escribe un byte dentro de la reserva, no avanza el cursor y retorna `false` (mutante 6 del paso 2b). (b) Comandos del §7 con la forma `./prueba \| grep … \| head -1`. |
+| Resultado esperado | (a) Que la prueba de propiedades lo detecte. (b) Ver el código de salida de cada prueba. |
+| Resultado obtenido | (a) La primera versión del harness comparaba el valor de retorno, la cantidad de bytes y el prefijo, pero no el contenido físico del buffer fuera de lo escrito: dio 0 diferencias contra ese mutante. (b) En una tubería, el código de salida que se ve es el del último filtro. No se distinguía una falla esperada de un mutante de una falla del procedimiento. |
+| Decisión | (a) Todo lo que no debía escribirse se llena con un byte centinela aleatorio en cada caso y se verifica después, haya habido lugar o no. (b) La verificación extra se hace con un script que guarda la salida completa de cada ejecutable, informa su código de salida antes de filtrar y avisa si un mutante no compila o no se puede aplicar o revertir. |
+| Prueba que lo verifica | Con el harness nuevo, el mutante 6 del paso 2b da 376 996 diferencias (antes 0). `verificacion-extra-paso2b.sh` informa `exit=` para cada ejecutable. |
+| Estado | Resuelto |
+
+## R-11 · `policy.h` no define qué es un destino "local"
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | 2, `tony/paso2/policy` |
+| Responsable | B (Tony), con A (Santi) para `main` |
+| Base y entorno | `0b31b4e`. Ubuntu 24.04.5 LTS, gcc 13.3.0, glibc 2.39. |
+| Caso reproducible | Servidor en `192.168.1.50` arrancado con `-L 0.0.0.0`; un usuario del proxy pide `CONNECT 192.168.1.50:8080`. |
+| Resultado esperado | La regla 3 de `policy.h` rechaza un destino "local" cuando la administración escucha en un comodín, pero no define "local". |
+| Resultado obtenido | Opciones evaluadas: solo loopback; las IPs de las interfaces con `getifaddrs` (no es POSIX y la lista envejece); comparar después de conectar (cambia contratos y ocupa sesiones de la administración); la tabla de rutas por `NETLINK_ROUTE` (demasiado complejo para este hito); y prohibir que la administración escuche en un comodín. Además, `listener_open` interpreta `-L` con `getaddrinfo` y `AI_NUMERICHOST`, que acepta siete formas del comodín además de `0.0.0.0` y `::` (`0`, `0.0`, `000.000.000.000`, `0::0`, `::0`, `0:0:0:0:0:0:0:0`, `::ffff:0.0.0.0`): una validación sobre el texto no alcanza. |
+| Decisión | Se propone al grupo la opción D: si la dirección de la administración, ya interpretada y normalizada, es un comodín, el servidor termina con un error de configuración (en `main.c`, después del `listener_open` de la administración). Mientras tanto, `policy` aplica la regla 3 **solo para loopback**, que es un subconjunto válido para cualquier opción: con un comodín IPv4 rechaza `127.0.0.0/8`; con uno IPv6 (que acepta también IPv4, porque `listener.c` deja `IPV6_V6ONLY` en 0) rechaza además `::1`. El detalle está en `propuesta-policy-comodin.md`. |
+| Prueba que lo verifica | `test_ipv4_wildcard_loopback_denied`, `test_ipv6_wildcard_loopback_denied`. La IP de LAN con un comodín no está cubierta a propósito: depende de la decisión. |
+| Estado | Pendiente del grupo (opción D). |
+
+## R-12 · Sin administración registrada, la política permitía un destino que no es IP
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | 2, `tony/paso2/policy`; se vio en la auditoría de la primera versión del patch |
+| Responsable | B (Tony) |
+| Base y entorno | `0b31b4e` con la primera versión del patch del paso 2c. WSL2, Ubuntu 26.04.1 LTS, gcc 15.2.0 (auditor). Se reprodujo en Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | `policy_set_management(NULL)` y después `policy_allows(NULL)`, o un destino con familia `AF_UNIX`. |
+| Resultado esperado | Rechazo: la decisión D3 de la auditoría dice que un destino que no es IP se rechaza. |
+| Resultado obtenido | Se permitía. `policy_allows()` retornaba `true` apenas veía que no había administración registrada, antes de validar el destino. Las pruebas no lo detectaban porque solo probaban el destino inválido **con** administración registrada. |
+| Decisión | Validar el destino primero y recién después mirar si hay administración. Se agrega `test_invalid_destination_denied_without_management`. |
+| Prueba que lo verifica | Con el `policy.c` anterior, la prueba nueva falla ("NULL debía rechazarse"); con el corregido, pasa. |
+| Estado | Resuelto |
