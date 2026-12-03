@@ -45,7 +45,7 @@ SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/socks5d -u juan:clave -P
 printf 'METRICS\nUSERS\n' | SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/client -P 9090
 ```
 
-Los planes de JMeter (`test/stress/`) no se pueden correr hasta que el proxy haga túneles; ver
+Los planes de JMeter (`test/stress/`) todavía no se ejecutaron; cómo correrlos, en
 `test/stress/README.md`.
 
 `CFLAGS` es libre (`make CFLAGS=-O2`); los flags obligatorios (`-std=c11 -Wall -Wextra -pedantic

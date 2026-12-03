@@ -11,18 +11,20 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 
 ## 0. Setup del equipo
 - [ ] Todos con entorno Linux/WSL: `sudo apt install build-essential pkg-config check valgrind curl netcat-openbsd`
-- [ ] Correr `make` y `make test` (los tests de la cátedra usan `check`) y verificar que pasan
+- [x] Correr `make` y `make test` (los tests de la cátedra usan `check`) y verificar que pasan (en `main`: 23 suites, 0 fallas)
 - [ ] Pedir a la cátedra el parche `0002` (la numeración salta de 0001 a 0003; ver si falta algo)
+- [ ] Hacer el resto de las consultas a la cátedra de `docs/decisiones.md` §6: fecha límite, plataforma de corrección, si `check` requiere aprobación (§2.8) y cómo declarar el uso de IA
 - [x] Acordar estructura de carpetas (p. ej. `src/server/`, `src/client/`, `src/shared/`) y actualizar el `Makefile`
-- [ ] Acordar convenciones: branches por feature, PRs/reviews, estilo de código, mensajes de commit
+- [x] Acordar convenciones: branches por feature, PRs/reviews, estilo de código, mensajes de commit (`CLAUDE.md` y `docs/division-trabajo.md` §7)
 - [ ] Completar `version()` en `src/server/args.c` (grupo listo: 19; falta la licencia)
+- [x] Integrar en `main` el trabajo SOCKS de Tony (los PRs #6–#12 se habían mergeado en cadena sobre sus ramas; entró con el merge de `tony/paso5/integracion`)
 
 ## 1. Núcleo SOCKSv5 — RFC 1928 (§1.1, §1.3, §1.4, §1.5, §2.2)
 - [x] Parser `hello` (VER + NMETHODS + METHODS) usando `parser`/`buffer`, con tests
 - [x] Respuesta de método elegido (0x00 / 0x02 / 0xFF si no hay método aceptable)
 - [x] Parser `request` (VER, CMD, RSV, ATYP, DST.ADDR, DST.PORT) con ATYP IPv4, IPv6 y FQDN, con tests
 - [x] Soportar `CMD = CONNECT`; responder `0x07 Command not supported` para BIND/UDP ASSOCIATE (`socks_test.sh`)
-- [ ] Adaptar `catedra/ejemplo/socks5nio.c` a `src/` (máquina de estados con `stm` + `selector`)
+- [x] Adaptar `catedra/ejemplo/socks5nio.c` a `src/` (máquina de estados con `stm` + `selector`: tabla de estados en `conn.c`; la lógica de cada estado va en `handshake.c`)
 - [x] `main.c` del servidor usando `args` (`-l -p -L -P -u -N -h -v`) y linkear `bin/socks5d` en el `Makefile`
 - [x] Socket pasivo escuchando en IPv4 e IPv6 (dual-stack o dos sockets)
 - [x] Resolución DNS sin bloquear el selector (`getaddrinfo` en un thread + `selector_notify_block`)
@@ -31,7 +33,8 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [x] Reply con todos los códigos posibles mapeando `errno`/`getaddrinfo` (0x01–0x08) y BND.ADDR/BND.PORT (§1.5)
 - [x] Estado COPY: reenvío bidireccional con buffers, respetando escrituras parciales y backpressure
 - [x] Cierre ordenado: half-close (`shutdown`) cuando un extremo termina de enviar
-- [ ] Probar con `curl --socks5 ...` y `curl --socks5-hostname ...` (IPv4, IPv6, FQDN)
+- [ ] Probar con `curl --socks5 ...` y `curl --socks5-hostname ...` (IPv4, IPv6, FQDN). `socks_test.sh` ya cubre `--socks5-hostname` con FQDN y túneles a IPv4/IPv6 literales; falta `curl --socks5` a mano
+- [ ] Cerrar en `docs/decisiones.md` §6 el plazo y la cola del DNS: sigue como propuesta, pero el código ya usa 10 s y 1024 pedidos (`config.c`, `config.h`)
 
 ## 2. Autenticación usuario/contraseña — RFC 1929 (§1.2)
 - [x] Parser de sub-negociación (VER=0x01, ULEN, UNAME, PLEN, PASSWD), con tests
@@ -42,7 +45,7 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 ## 3. Concurrencia, performance y robustez (§1.1, §2.3)
 - [x] Soportar ≥ 500 clientes simultáneos (`epoll`; prueba: `test_scale` en `conn_test.c`, 600 túneles)
 - [x] Timeouts para conexiones inactivas / handshakes colgados (plazos por estado en `conn.c`)
-- [ ] Pool de estructuras de conexión (ya presente en el ejemplo)
+- [ ] Pool de estructuras de conexión (ya presente en el ejemplo; opcional: hoy `conn.c` reserva cada conexión con `calloc`)
 - [x] Manejo de señales (SIGTERM/SIGINT → cierre limpio; ignorar SIGPIPE). Prueba: `test/integration/signals_test.sh`
 - [x] No cargar mensajes grandes en memoria; buffers de tamaño acotado (configurable)
 - [x] Pasar `valgrind` sin leaks ni accesos inválidos (`socks5d` con 500 clientes: `socks_test.sh` con `SOCKS_TEST_WRAPPER`)
@@ -85,6 +88,8 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 - [x] Formato fácil de filtrar (p. ej. una línea por acceso, separador fijo)
 
 ## 8. [Segunda entrega] Disector de credenciales POP3 (§1.9)
+> No aplica: el grupo se presenta en la primera fecha.
+
 - [ ] Detectar tráfico POP3 (puerto 110 por defecto) en el estado COPY
 - [ ] Parsear `USER` / `PASS` y verificar respuesta `+OK` / `-ERR` del servidor
 - [x] Registrar credenciales (similar a ettercap): fecha, usuario del proxy, destino, user, pass (`credentials_log`; falta el disector)
@@ -92,9 +97,15 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 
 ## 9. Pruebas (§2.3, §3)
 - [x] Unit tests con `check` para cada parser nuevo
-- [ ] Pruebas funcionales con `curl`, `nc`, `proxychains`; casos de error (destino caído, DNS inexistente, auth inválida)
+- [ ] Pruebas funcionales con `curl`, `nc`, `proxychains`; casos de error (destino caído, DNS inexistente, auth inválida). Los casos de error ya están automatizados en `socks_test.sh`; falta probar a mano con `nc` y `proxychains`
 - [x] Pruebas de lecturas/escrituras parciales (clientes que mandan de a 1 byte)
-- [ ] Stress tests: máxima cantidad de conexiones simultáneas y degradación del throughput (resultados para el informe)
+- [x] Pruebas de integración: SOCKS de punta a punta y 500 clientes (`socks_test.sh`), administración (`mng_test.sh`) y cierre ante señales (`signals_test.sh`)
+- [ ] Stress tests: máxima cantidad de conexiones simultáneas y degradación del throughput (resultados para el informe). Plan en `docs/pruebas-de-carga.md`:
+  - [x] Planes de JMeter (`test/stress/jmeter/`: concurrencia, justicia, tasa, throughput)
+  - [ ] Entorno con tres network namespaces: generador, proxy y origen (§3 del plan)
+  - [ ] Generador propio (epoll o asyncio) si JMeter se satura antes que el proxy (escenario 1)
+  - [ ] Origen y scripts de los escenarios 5 (backpressure) y 6 (DNS lento)
+  - [ ] Correr los escenarios (el proxy ya hace túneles) y registrar lo del §6 del plan
 - [ ] Preparar casos de prueba propios para la demo (§3)
 
 ## 10. Entrega (§3)
@@ -110,7 +121,11 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
   9. Instrucciones para la configuración
   10. Ejemplos de configuración y monitoreo
   11. Documento de diseño del proyecto (arquitectura)
-- [ ] README en la raíz: ubicación de los materiales, cómo compilar, ubicación de los artefactos, cómo ejecutarlos y sus opciones
-- [ ] `make` compila limpio desde un clon nuevo
+
+  Se redacta en un Google Doc aparte (responsables en `docs/division-trabajo.md` §3); el §3 sale de `docs/registro-problemas.md`.
+- [x] README en la raíz: ubicación de los materiales, cómo compilar, ubicación de los artefactos, cómo ejecutarlos y sus opciones
+- [ ] Completar el legajo de Antonio Serrano en el README
+- [ ] `make` compila limpio desde un clon nuevo (hoy: warning `-Wsign-compare` en `src/lib/parser.c:63`)
 - [ ] Cualquier librería/fragmento de terceros aprobado en el foro de la cátedra (§2.8) y atribuido
 - [ ] Tarball generado a partir de un `git clone` (incluye historia) y subido a Campus
+- [ ] Antes de entregar, cada uno explica a los demás el módulo de otro (defensa, `docs/division-trabajo.md` §7)

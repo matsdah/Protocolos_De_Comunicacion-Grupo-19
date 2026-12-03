@@ -3,9 +3,8 @@
 Planes para los escenarios de [pruebas-de-carga.md](../../docs/pruebas-de-carga.md). Ese documento
 define **qué** medir y cómo evitar medir mal; este explica cómo correr los planes.
 
-> Estado: los planes están escritos pero **todavía no se ejecutaron**. No se puede hasta que el proxy
-> haga túneles (`conn`, `handshake`, `copy`). Lo primero a verificar es la autenticación SOCKS de Java
-> (ver abajo).
+> Estado: los planes están escritos pero **todavía no se ejecutaron**. El proxy ya hace túneles; lo
+> primero a verificar es la autenticación SOCKS de Java (ver abajo).
 
 | Plan | Escenario | Qué mide |
 |------|-----------|----------|
