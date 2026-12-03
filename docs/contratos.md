@@ -279,8 +279,9 @@ En cada vuelta: `selector_select` → `conn_tick` → `mng_tick` → volcado de 
 - La espera sigue desbloqueando solo la señal de notificación (`epoll_pwait`).
 
 Cambios ya hechos a las librerías de la cátedra: `selector.c` (`epoll`, mutex, `selector_thread`, `conf`
-estática), `stm` (`on_timeout`), `buffer.h` y `selector.h` (`#include`). `conf` es `static` porque
-como global chocaría al enlazar con cualquier otra variable `conf`.
+estática), `stm` (`on_timeout`), `parser.c` (cast en una comparación con signo), `buffer.h` y
+`selector.h` (`#include`). `conf` es `static` porque como global chocaría al enlazar con cualquier
+otra variable `conf`.
 
 ## 11. Stubs
 
