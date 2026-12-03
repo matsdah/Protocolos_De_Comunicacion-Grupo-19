@@ -18,24 +18,24 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] Completar `version()` en `src/server/args.c` (grupo listo: 19; falta la licencia)
 
 ## 1. Núcleo SOCKSv5 — RFC 1928 (§1.1, §1.3, §1.4, §1.5, §2.2)
-- [ ] Parser `hello` (VER + NMETHODS + METHODS) usando `parser`/`buffer`, con tests
-- [ ] Respuesta de método elegido (0x00 / 0x02 / 0xFF si no hay método aceptable)
-- [ ] Parser `request` (VER, CMD, RSV, ATYP, DST.ADDR, DST.PORT) con ATYP IPv4, IPv6 y FQDN, con tests
-- [ ] Soportar `CMD = CONNECT`; responder `0x07 Command not supported` para BIND/UDP ASSOCIATE
+- [x] Parser `hello` (VER + NMETHODS + METHODS) usando `parser`/`buffer`, con tests
+- [x] Respuesta de método elegido (0x00 / 0x02 / 0xFF si no hay método aceptable)
+- [x] Parser `request` (VER, CMD, RSV, ATYP, DST.ADDR, DST.PORT) con ATYP IPv4, IPv6 y FQDN, con tests
+- [x] Soportar `CMD = CONNECT`; responder `0x07 Command not supported` para BIND/UDP ASSOCIATE (`socks_test.sh`)
 - [ ] Adaptar `catedra/ejemplo/socks5nio.c` a `src/` (máquina de estados con `stm` + `selector`)
 - [x] `main.c` del servidor usando `args` (`-l -p -L -P -u -N -h -v`) y linkear `bin/socks5d` en el `Makefile`
 - [x] Socket pasivo escuchando en IPv4 e IPv6 (dual-stack o dos sockets)
-- [ ] Resolución DNS sin bloquear el selector (`getaddrinfo` en un thread + `selector_notify_block`)
-- [ ] `connect` no bloqueante (`EINPROGRESS` → OP_WRITE → `getsockopt(SO_ERROR)`)
-- [ ] Si un FQDN resuelve a varias IPs, probar la siguiente cuando una falla (§1.4)
-- [ ] Reply con todos los códigos posibles mapeando `errno`/`getaddrinfo` (0x01–0x08) y BND.ADDR/BND.PORT (§1.5)
+- [x] Resolución DNS sin bloquear el selector (`getaddrinfo` en un thread + `selector_notify_block`)
+- [x] `connect` no bloqueante (`EINPROGRESS` → OP_WRITE → `getsockopt(SO_ERROR)`)
+- [x] Si un FQDN resuelve a varias IPs, probar la siguiente cuando una falla (§1.4)
+- [x] Reply con todos los códigos posibles mapeando `errno`/`getaddrinfo` (0x01–0x08) y BND.ADDR/BND.PORT (§1.5)
 - [x] Estado COPY: reenvío bidireccional con buffers, respetando escrituras parciales y backpressure
 - [x] Cierre ordenado: half-close (`shutdown`) cuando un extremo termina de enviar
 - [ ] Probar con `curl --socks5 ...` y `curl --socks5-hostname ...` (IPv4, IPv6, FQDN)
 
 ## 2. Autenticación usuario/contraseña — RFC 1929 (§1.2)
-- [ ] Parser de sub-negociación (VER=0x01, ULEN, UNAME, PLEN, PASSWD), con tests
-- [ ] Estados AUTH_READ / AUTH_WRITE en la máquina de estados
+- [x] Parser de sub-negociación (VER=0x01, ULEN, UNAME, PLEN, PASSWD), con tests
+- [x] Estados AUTH_READ / AUTH_WRITE en la máquina de estados
 - [x] Base de usuarios en memoria cargada desde `-u user:pass`
 - [x] Alta/baja/modificación de usuarios en runtime (ver §5)
 
@@ -45,7 +45,7 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] Pool de estructuras de conexión (ya presente en el ejemplo)
 - [x] Manejo de señales (SIGTERM/SIGINT → cierre limpio; ignorar SIGPIPE). Prueba: `test/integration/signals_test.sh`
 - [x] No cargar mensajes grandes en memoria; buffers de tamaño acotado (configurable)
-- [ ] Pasar `valgrind` sin leaks ni accesos inválidos
+- [x] Pasar `valgrind` sin leaks ni accesos inválidos (`socks5d` con 500 clientes: `socks_test.sh` con `SOCKS_TEST_WRAPPER`)
 
 ## 4. Métricas (§1.6)
 - [x] Conexiones históricas
@@ -91,9 +91,9 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 - [ ] Respetar `-N` (deshabilitar disectores) y el toggle en runtime
 
 ## 9. Pruebas (§2.3, §3)
-- [ ] Unit tests con `check` para cada parser nuevo
+- [x] Unit tests con `check` para cada parser nuevo
 - [ ] Pruebas funcionales con `curl`, `nc`, `proxychains`; casos de error (destino caído, DNS inexistente, auth inválida)
-- [ ] Pruebas de lecturas/escrituras parciales (clientes que mandan de a 1 byte)
+- [x] Pruebas de lecturas/escrituras parciales (clientes que mandan de a 1 byte)
 - [ ] Stress tests: máxima cantidad de conexiones simultáneas y degradación del throughput (resultados para el informe)
 - [ ] Preparar casos de prueba propios para la demo (§3)
 

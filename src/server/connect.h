@@ -30,6 +30,12 @@ struct connect_ctx {
     struct sockaddr_storage literal_addr;
     /** vencimiento de todos los intentos (clock_now_ms), 0 si no empezó */
     int64_t                 total_deadline;
+    /**
+     * vencimiento del intento en curso (clock_now_ms), 0 si no hay. connect_ready lo
+     * verifica: el barrido de plazos de conn.c corre después de atender los eventos, así
+     * que el aviso de escritura puede llegar con el intento ya vencido
+     */
+    int64_t                 attempt_deadline;
     /** qué responder si no quedan candidatas: el error del último intento */
     enum socks_reply        last_error;
 };

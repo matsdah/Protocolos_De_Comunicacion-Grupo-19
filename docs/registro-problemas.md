@@ -87,3 +87,558 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | `PARSE_ERROR`, porque sigue el formato del RFC y es el criterio propuesto en la revisión inicial. Consecuencia: el cliente no recibe `05 FF`. Falta confirmarlo con el grupo y, si se acepta, registrarlo en `decisiones.md` §2. |
 | Prueba que lo verifica | `test_zero_methods`, `test_zero_methods_split` |
 | Estado | Pendiente del grupo |
+
+## R-04 · La prueba contra la base del §4(c) fallaba en la misma copia de trabajo
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | Se vio en la auditoría del paso 1 y se registra en el 2, `tony/paso2/request-parser` |
+| Responsable | B (Tony) |
+| Base y entorno | `6f21e9a` con el patch del paso 1 en stage. WSL2, Ubuntu 26.04.1 LTS, gcc 15.2.0 (auditor). Se reprodujo en Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | En la rama del paso, con el patch aplicado con `--index`: `git checkout --detach 6f21e9a` y después `git apply --include='test/unit/hello_test.c' paso1-hello-parser.patch`. |
+| Resultado esperado | Quedar en la base, sin cambios, con solo el test aplicado. |
+| Resultado obtenido | `error: test/unit/hello_test.c: already exists in working directory`. La rama estaba en el mismo commit, así que `checkout` no tenía nada que cambiar y conservó todo lo que estaba en stage. La "base" no estaba limpia. |
+| Decisión | Las pruebas contra la base se hacen siempre en un worktree aparte (`git worktree add --detach <dir> <base>`), que tiene su propio índice y no toca la copia principal. Se corrigió en la revisión 2 de la auditoría del paso 1. Los scripts de resumen ya lo hacían así. |
+| Prueba que lo verifica | El §4(c) de la revisión 2, corrido tal como está escrito: 17 F, 6 P, 0 E, y el stage de la copia principal no cambia. |
+| Estado | Resuelto |
+
+## R-05 · Pedido con `RSV` distinto de cero
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | 2, `tony/paso2/request-parser` |
+| Responsable | B (Tony) |
+| Base y entorno | `b7c731d`. No depende del entorno. |
+| Caso reproducible | Pedido `05 01 01 01 7F 00 00 01 00 50`: RSV en `0x01`. |
+| Resultado esperado | `request.h` no lo define. El RFC 1928 §4 indica que RSV vale `X'00'`. |
+| Resultado obtenido | Había dos opciones. La primera es tratarlo como mal formado: `PARSE_ERROR` con `0x01`, y `handshake.c` responde y pasa a `LINGER`. La segunda es ignorar el campo y seguir. |
+| Decisión | `PARSE_ERROR` con `0x01`, porque sigue el RFC y es lo que propuso la revisión inicial. Consecuencia: un cliente que no cumpla el RFC en este campo es rechazado en lugar de atendido. Falta confirmarlo con el grupo y, si se acepta, registrarlo en `decisiones.md` §2, en la rama `tony/docs/decisiones-socks` junto con R-03. |
+| Prueba que lo verifica | `test_rsv_not_zero` |
+| Estado | Pendiente del grupo |
+
+## R-06 · Las pruebas leían memoria sin inicializar contra el stub
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | 2, `tony/paso2/request-parser` |
+| Responsable | B (Tony) |
+| Base y entorno | `b7c731d` con solo `test/unit/request_test.c` agregado, en un worktree aparte. Ubuntu 24.04.5 LTS, gcc 13.3.0, check 0.15.2, valgrind 3.22.0. |
+| Caso reproducible | Primera versión de las pruebas, con `struct socks_request out;` sin inicializar. Ejecutar `CK_FORK=no valgrind --track-origins=yes ./bin/request_test` contra el stub. |
+| Resultado esperado | Fallas deterministas en la aserción del objetivo y ningún error de memoria. |
+| Resultado obtenido | Las fallas caían en la aserción correcta, pero con valores que salían de la pila: `out.atyp == 32767`, `strlen(fqdn) == 6`, puerto 55781. Valgrind informó 29 errores en 13 contextos ("Conditional jump or move depends on uninitialised value"). Las pruebas daban por hecho que `request_parser_init` limpia `out`, y eso es justamente un comportamiento nuevo: el stub no lo hace. Con otra disposición de la pila, `strlen` sobre un `fqdn` sin terminador podía leer fuera del buffer y terminar en una E en lugar de una F. |
+| Decisión | `out` empieza en cero en todas las pruebas (`= { 0 }`). La única excepción es `test_init_clears_request`, que lo llena con `0xAB` justamente para verificar la limpieza. Regla para las pruebas siguientes: **una prueba no puede depender del comportamiento que está probando para tener un estado inicial definido.** |
+| Prueba que lo verifica | El mismo caso con la versión corregida: 0 errores de valgrind contra el stub y contra la implementación. Las fallas en la base muestran valores fijos (`out.atyp == 0`). |
+| Estado | Resuelto |
+
+## R-07 · El script de resumen seguía con argumentos inválidos
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | Se vio al verificar el paso 2a y se registra en el 2b, `tony/paso2/reply` |
+| Responsable | B (Tony) |
+| Base y entorno | `b7c731d` con el patch del paso 2a. WSL2, Ubuntu 26.04.1 LTS, gcc 15.2.0. Se reprodujo en Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | `bash resumen-paso.sh "DIRW/paso2a-request-parser.patch" b7c731d request`: a la ruta le falta el `$` de la variable. |
+| Resultado esperado | Que el script se detenga enseguida con un mensaje claro. |
+| Resultado obtenido | El script siguió. Falló `realpath`, el SHA-256 quedó vacío y la prueba contra la base no se ejecutó (`can't open patch ''`), pero el resumen terminó igual con `F= P= E=` vacíos, como si fuera un resultado parcial. Además, el auditor observó que el procedimiento manual usaba una ruta fija (`/tmp/base-paso2a`) seguida de `git worktree remove --force` sin verificar que el worktree se hubiera creado: si la creación fallaba, se podía borrar una copia anterior. |
+| Decisión | Antes de empezar, el script verifica que exista el patch, que la base sea un commit del repositorio y que exista `test/unit/<suite>_test.c`; si algo falla, termina con código 2. La prueba contra la base usa `mktemp -d`, solo borra el worktree si lo creó y, si no obtiene resultados, termina con código 1. El procedimiento manual de la auditoría del paso 2a (revisión 2) sigue la misma regla. |
+| Prueba que lo verifica | Ruta inválida: "error: no existe el patch …" con código 2. Base inválida: "error: '…' no es un commit …" con código 2. Argumentos correctos: F = 16, P = 5, E = 0. |
+| Estado | Resuelto. El §4(c) de la auditoría del paso 1 todavía usa una ruta fija; queda a decisión de Tony actualizarlo. |
+
+## R-08 · La decisión 14 no cubre todos los errores posibles
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | 2, `tony/paso2/reply` |
+| Responsable | B (Tony) |
+| Base y entorno | `17f46b8`. Ubuntu 24.04.5 LTS, gcc 13.3.0, glibc 2.39. |
+| Caso reproducible | `reply_from_errno` con `EACCES`, `EPERM`, `ENETDOWN`, `EHOSTDOWN` o `EADDRNOTAVAIL`, y `reply_from_gai` con `EAI_FAIL`, `EAI_NODATA` (−5) o `EAI_ADDRFAMILY` (−9). |
+| Resultado esperado | Que la decisión 14 indique qué responder ante cada error. |
+| Resultado obtenido | La decisión nombra `ECONNREFUSED`, `ENETUNREACH`, `EHOSTUNREACH`, el vencimiento del plazo, el nombre inexistente y `ECONNRESET`; asigna `0x01` a la falla temporal del DNS, a la falta de memoria o descriptores y al pedido mal formado, y `0x08` a la familia no soportada. El resto no está cubierto. Además, con `-D_POSIX_C_SOURCE=200809L`, glibc no define `EAI_NODATA` ni `EAI_ADDRFAMILY` (solo los expone con `_GNU_SOURCE`), así que el código no puede nombrarlos. En una prueba con `/etc/hosts`, glibc 2.39 devolvió `EAI_NONAME` (−2) para un nombre que solo tiene IPv4 pedido como IPv6, para un nombre inexistente y para el nombre vacío. No se probó con un DNS real. |
+| Decisión | Todo lo que la decisión no nombra se responde `0x01` y nunca `0x00`: las pruebas recorren rangos completos de valores para garantizarlo. `EAI_FAMILY` se responde `0x08`, como lectura de "familia no soportada". Propuestas para el grupo, a tratar en `tony/docs/decisiones-socks`: `EACCES` y `EPERM` (lo rechazó un firewall local) → `0x02`; `ENETDOWN` → `0x03`; `EHOSTDOWN` → `0x04`; `EAI_FAIL` y `EAI_NODATA` → `0x04`, si en el paso del resolver se comprueba que glibc los devuelve. |
+| Prueba que lo verifica | `test_errno_unlisted`, `test_gai_general_failure`, `test_errno_never_success`, `test_gai_never_success` |
+| Estado | Pendiente del grupo. `EAI_NODATA` se verifica con DNS real en el paso del resolver. |
+
+## R-09 · El comando de la verificación extra omitía los flags del proyecto y ocultaba el error
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | 2, `tony/paso2/reply` |
+| Responsable | B (Tony) |
+| Base y entorno | `17f46b8` con el patch del paso 2b, en una copia limpia. Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | Compilar la prueba de propiedades de `reply_marshall` con `gcc -std=c11 …` sin `-D_POSIX_C_SOURCE=200809L`, y con `2>/dev/null` delante de `&&`. |
+| Resultado esperado | Que se compile y corra, o que el error se vea. |
+| Resultado obtenido | No compiló: sin ese flag, `<netdb.h>` no declara `EAI_NONAME`, `EAI_AGAIN` y los demás que usa `reply.c`. Como la salida de errores estaba descartada, la verificación no imprimió nada, ni resultado ni error, y la falta pasaba inadvertida. El Makefile siempre agrega el flag, así que el código del patch no tiene el problema: el problema estaba solo en el comando de verificación. |
+| Decisión | Los comandos de verificación extra usan los flags obligatorios del Makefile (`-std=c11 -pedantic -D_POSIX_C_SOURCE=200809L`) y no descartan la salida de errores. Regla general, junto con R-07: **una herramienta de verificación nunca oculta una falla propia.** |
+| Prueba que lo verifica | El comando del §7 de la auditoría del paso 2b, corrido tal como está escrito en una copia limpia. |
+| Estado | Resuelto |
+
+## R-10 · Huecos en la verificación extra del paso 2b
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | Se vio en la auditoría del paso 2b y se registra en el 2c, `tony/paso2/policy` |
+| Responsable | B (Tony) |
+| Base y entorno | `17f46b8` con el patch del paso 2b. WSL2, Ubuntu 26.04.1 LTS, gcc 15.2.0 (auditor). Se reprodujo en Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | (a) Un `reply_marshall` que, sin lugar, escribe un byte dentro de la reserva, no avanza el cursor y retorna `false` (mutante 6 del paso 2b). (b) Comandos del §7 con la forma `./prueba \| grep … \| head -1`. |
+| Resultado esperado | (a) Que la prueba de propiedades lo detecte. (b) Ver el código de salida de cada prueba. |
+| Resultado obtenido | (a) La primera versión del harness comparaba el valor de retorno, la cantidad de bytes y el prefijo, pero no el contenido físico del buffer fuera de lo escrito: dio 0 diferencias contra ese mutante. (b) En una tubería, el código de salida que se ve es el del último filtro. No se distinguía una falla esperada de un mutante de una falla del procedimiento. |
+| Decisión | (a) Todo lo que no debía escribirse se llena con un byte centinela aleatorio en cada caso y se verifica después, haya habido lugar o no. (b) La verificación extra se hace con un script que guarda la salida completa de cada ejecutable, informa su código de salida antes de filtrar y avisa si un mutante no compila o no se puede aplicar o revertir. |
+| Prueba que lo verifica | Con el harness nuevo, el mutante 6 del paso 2b da 376 996 diferencias (antes 0). `verificacion-extra-paso2b.sh` informa `exit=` para cada ejecutable. |
+| Estado | Resuelto |
+
+## R-11 · `policy.h` no define qué es un destino "local"
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | 2, `tony/paso2/policy` |
+| Responsable | B (Tony), con A (Santi) para `main` |
+| Base y entorno | `0b31b4e`. Ubuntu 24.04.5 LTS, gcc 13.3.0, glibc 2.39. |
+| Caso reproducible | Servidor en `192.168.1.50` arrancado con `-L 0.0.0.0`; un usuario del proxy pide `CONNECT 192.168.1.50:8080`. |
+| Resultado esperado | La regla 3 de `policy.h` rechaza un destino "local" cuando la administración escucha en un comodín, pero no define "local". |
+| Resultado obtenido | Opciones evaluadas: solo loopback; las IPs de las interfaces con `getifaddrs` (no es POSIX y la lista envejece); comparar después de conectar (cambia contratos y ocupa sesiones de la administración); la tabla de rutas por `NETLINK_ROUTE` (demasiado complejo para este hito); y prohibir que la administración escuche en un comodín. Además, `listener_open` interpreta `-L` con `getaddrinfo` y `AI_NUMERICHOST`, que acepta siete formas del comodín además de `0.0.0.0` y `::` (`0`, `0.0`, `000.000.000.000`, `0::0`, `::0`, `0:0:0:0:0:0:0:0`, `::ffff:0.0.0.0`): una validación sobre el texto no alcanza. |
+| Decisión | Se propone al grupo la opción D: si la dirección de la administración, ya interpretada y normalizada, es un comodín, el servidor termina con un error de configuración (en `main.c`, después del `listener_open` de la administración). Mientras tanto, `policy` aplica la regla 3 **solo para loopback**, que es un subconjunto válido para cualquier opción: con un comodín IPv4 rechaza `127.0.0.0/8`; con uno IPv6 (que acepta también IPv4, porque `listener.c` deja `IPV6_V6ONLY` en 0) rechaza además `::1`. El detalle está en `propuesta-policy-comodin.md`. |
+| Prueba que lo verifica | `test_ipv4_wildcard_loopback_denied`, `test_ipv6_wildcard_loopback_denied`. La IP de LAN con un comodín no está cubierta a propósito: depende de la decisión. |
+| Estado | Pendiente del grupo (opción D). |
+
+## R-12 · Sin administración registrada, la política permitía un destino que no es IP
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | 2, `tony/paso2/policy`; se vio en la auditoría de la primera versión del patch |
+| Responsable | B (Tony) |
+| Base y entorno | `0b31b4e` con la primera versión del patch del paso 2c. WSL2, Ubuntu 26.04.1 LTS, gcc 15.2.0 (auditor). Se reprodujo en Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | `policy_set_management(NULL)` y después `policy_allows(NULL)`, o un destino con familia `AF_UNIX`. |
+| Resultado esperado | Rechazo: la decisión D3 de la auditoría dice que un destino que no es IP se rechaza. |
+| Resultado obtenido | Se permitía. `policy_allows()` retornaba `true` apenas veía que no había administración registrada, antes de validar el destino. Las pruebas no lo detectaban porque solo probaban el destino inválido **con** administración registrada. |
+| Decisión | Validar el destino primero y recién después mirar si hay administración. Se agrega `test_invalid_destination_denied_without_management`. |
+| Prueba que lo verifica | Con el `policy.c` anterior, la prueba nueva falla ("NULL debía rechazarse"); con el corregido, pasa. |
+| Estado | Resuelto |
+
+## R-13 · El script de resumen no verificaba que el stage fuera el patch indicado
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-02 |
+| Paso y rama | Se vio al integrar el paso 2c y se registra en el 3a, `tony/paso3/handshake` |
+| Responsable | B (Tony) |
+| Base y entorno | `0b31b4e` con la versión 2 del patch del 2c en stage. WSL2, Ubuntu 26.04.1 LTS, gcc 15.2.0. Se reprodujo en Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | Con la versión 2 en stage, ejecutar `resumen-paso.sh` pasándole el archivo de la versión 1, que había quedado con el mismo nombre en la carpeta de descargas. |
+| Resultado esperado | Que el script avise que el stage no corresponde al patch indicado. |
+| Resultado obtenido | El script siguió y mezcló versiones: mostró el SHA-256 de la versión 1, compiló y probó el stage de la versión 2 (14 checks) e hizo la prueba contra la base con el test de la versión 1 (F = 8 en lugar de 9). Nada en la salida indicaba la mezcla. |
+| Decisión | Antes de empezar, el script aplica el patch sobre la base en un índice temporal y compara el árbol resultante con el del stage (`git write-tree`). Si no coinciden, termina con código 2. Se compara el árbol y no el texto del diff, para no depender de la versión de git. Además, al bajar una versión nueva de un archivo se usa un nombre distinto. |
+| Prueba que lo verifica | Mismo caso: "error: el stage no coincide con el patch … aplicado sobre 0b31b4e", con código 2. Con el patch correcto: `stage == base + patch: SÍ`. |
+| Estado | Resuelto |
+
+## R-14 · `conn_test.c` reemplaza las funciones de `handshake.h` y `connect.h`
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/handshake` |
+| Responsable | B (Tony) |
+| Base y entorno | `7d63a34` (merge de `main` en la rama del paso 3). Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | Agregar a `handshake.c` (o a `connect.c`) una función pública que no esté en su header y compilar `bin/conn_test`. |
+| Resultado esperado | Que `conn_test` siga enlazando. |
+| Resultado obtenido | `conn_test.c` define sus propias versiones de todas las funciones de `handshake.h` y `connect.h` (contratos.md §11), y el enlazador no trae `handshake.o` ni `connect.o` de `libserver.a`. Si alguno de esos objetos exportara un símbolo más que alguien usara, el enlazador lo traería y habría definiciones duplicadas. No es un error del código: es una restricción de diseño que no está escrita. |
+| Decisión | `handshake.c` y `connect.c` exportan **exactamente** las funciones de su header; todo lo demás es `static`. Se verifica con `nm -g --defined-only` sobre el objeto. Conviene agregarlo a `contratos.md` §12 en la rama de documentación. |
+| Prueba que lo verifica | `nm -g --defined-only obj/server/handshake.o` lista solo las 13 funciones de `handshake.h`; `bin/conn_test` enlaza y pasa (13 checks). |
+| Estado | Resuelto en `handshake.c`; se aplica también a `connect.c` en el paso 3b. |
+
+## R-15 · `handshake_succeed` anunciaba éxito sin un origen conectado
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/handshake` (v2 del patch) |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 3a |
+| Base y entorno | `7d63a34`. Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | Llamar a `handshake_succeed` con `origin_fd == -1`, o con un fd del que `getsockname` no devuelve una dirección IP (una tubería, un socket `AF_UNIX`). |
+| Resultado esperado | Ningún `0x00`: sin un origen conectado no hay túnel que anunciar. |
+| Resultado obtenido | En la v1 se respondía `05 00 00 01 0.0.0.0:0`, se marcaba `connected`, se contaba un éxito y se registraba `CONNECT`; después `reply_write_done` pasaba a `COPY`. La prueba `test_succeed_without_bound_address` exigía ese comportamiento. La prueba de éxito usaba un socket con `bind` pero sin conectar, así que tampoco verificaba la precondición. |
+| Decisión | `handshake_succeed` exige `origin_fd >= 0` y que `getsockname` devuelva `AF_INET` o `AF_INET6`. Si no, delega en `handshake_fail(0x01)`: no marca `connected`, cuenta `replies_01` y registra `REJECT`. Que el socket esté conectado lo confirma `connect.c` antes de llamarla (paso 3b: `SO_ERROR` y `getpeername`); queda escrito como precondición. |
+| Prueba que lo verifica | `test_succeed_without_origin_rejects`, `test_succeed_without_local_address_rejects` y `test_succeed_reports_bound_address`, que ahora usa un socket TCP conectado por loopback (`handshake_test.c`). El mutante 10 restituye el comportamiento de la v1 y el 11 quita la verificación de familia: los dos quedan detectados. |
+| Estado | Resuelto. |
+
+## R-16 · Los scripts de verificación podían terminar bien con fallas
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del paso 3a (revisiones 1 y 2); se registra al empezar `tony/paso3/connect` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | `resumen-paso.sh` y `verificacion-extra.sh` hasta la versión del 3a v1 (fuera del repo). Ubuntu 24.04.5 LTS y WSL. |
+| Caso reproducible | `pruebas-de-los-scripts.sh` arma cada caso en un worktree aparte: un desbordamiento de `int` en `handshake_fail`, una fuga de 7 bytes solo en `main.c`, un mutante cuyo `Espera-test` no falla, un mutante que hace caer otra prueba, una copia de trabajo distinta del stage. |
+| Resultado esperado | Que el script termine con un código distinto de 0 y diga qué falló. |
+| Resultado obtenido | El resumen terminaba con `make clean`: código 0 aunque algo hubiera fallado, y sin `bin/` para las integraciones. Verificaba el índice, pero `make` compila la copia de trabajo. UBSan informa y sigue: con el desbordamiento, "19 suites al 100 %" y 12 `runtime error` en el log. Los informes de los sanitizers de los servidores de `mng_test.sh` y `signals_test.sh` iban a un `stderr` que esas pruebas borran: con la fuga, "diagnósticos: 0 \| PASA". `verificacion-extra.sh` no exigía qué pruebas tenía que hacer fallar cada mutante ni que el original pasara, una `E` era solo un aviso, y no dejaba `entorno.txt`. El valgrind contra la base usaba otras opciones y no mostraba las fugas. |
+| Decisión | Versión `2026-12-03 r3` de los scripts: exigen copia de trabajo == stage; cada comando deja su log y su código en `codigos.tsv`, y el script sale con 1 ante cualquier falla; UBSan con `halt_on_error=1`; los informes de ASan, LSan y UBSan van a archivos propios (`log_path`) por comando y se copian a `san-diag/`; cada mutante declara `Espera-test` y `Espera-extra`, y una `E` es falla; valgrind contra la base con las mismas opciones que con el patch, y las fugas se informan; todo queda en un `.tar.gz` con `entorno.txt`. |
+| Prueba que lo verifica | `pruebas-de-los-scripts.sh`: 15 escenarios con el código exigido. Sobre los mismos patches, la primera versión del resumen terminaba con 0 ante el desbordamiento, y la del 3a v2 informaba "diagnósticos: 0" para `mng_test.sh` con la fuga. |
+| Estado | Resuelto en los scripts (fuera del repo). |
+
+## R-17 · La prueba de humo aceptaba resultados incorrectos
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del paso 3a (revisión 1); se registra al empezar `tony/paso3/connect` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | `paso3a-humo.sh` de la v1 del 3a (fuera del repo). Python 3. |
+| Caso reproducible | Un servidor simulado que responde `05 02` y cierra; otro que corta con RST; otro que manda un byte de más. Una salida de `METRICS` con `replies_07 30`. |
+| Resultado esperado | Que la prueba informe `FALLA` en los tres servidores y no acepte `30` como `3`. |
+| Resultado obtenido | Tras recibir los bytes esperados no leía más: el cierre pasaba como "sigue abierta". Comparaba las métricas por subcadena. Un RST hacía caer el cliente de Python, sin una línea `FALLA <caso>`. |
+| Decisión | Tras los bytes esperados, una lectura acotada de 0,5 s distingue cierre, RST, bytes de más y espera. Cada métrica se compara por nombre y valor exactos, y tiene que aparecer una vez. `access.log` se compara por los códigos de cada `REJECT`. |
+| Prueba que lo verifica | `pruebas-de-los-scripts.sh`: los cuatro servidores simulados y la métrica `replies_07 30`. |
+| Estado | Resuelto en la prueba de humo del 3a v2; la del 3b la hereda. |
+
+## R-18 · Pruebas de `connect.c` que fallaban en la base por la condición previa
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/connect` |
+| Responsable | B (Tony) |
+| Base y entorno | `e3cf1e4` (paso 3a). Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | Primera versión de `connect_test.c`, corrida contra el stub de `connect.c`. |
+| Resultado esperado | Que cada prueba falle por la aserción de su objetivo (como exige el criterio de discriminación). |
+| Resultado obtenido | Las 15 pruebas fallaban, pero las de `connect_ready` y `connect_timeout` llamaban antes a `connect_start` y fallaban ahí, sin llegar a la función que probaban. Otras verificaban primero el estado que retorna `connect_start` y después el código de error. Es el mismo error de R-01. |
+| Decisión | Las pruebas de `connect_ready` y `connect_timeout` arman el origen a mano, como lo deja `connect_start` (`pending_origin`). Las demás guardan el estado y verifican primero el objetivo (el código de error, el plazo, el socket entregado) y al final el estado. |
+| Prueba que lo verifica | Contra el stub, las 20 pruebas de `connect_test.c` fallan con F en la aserción de su objetivo (tabla del §5 de la auditoría del 3b). |
+| Estado | Resuelto antes de entregar. |
+
+## R-19 · Una prueba de `connect.c` recorría caminos distintos según el sistema
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/connect` (v2 del patch; la v1 no se commiteó) |
+| Responsable | B (Tony); lo detectó `verificacion-extra.sh` en el WSL de Tony, antes de la auditoría |
+| Base y entorno | `e3cf1e4`. Ubuntu 24.04.5 LTS sin IPv6 y WSL con IPv6, gcc 13.3.0 y 15.2.0. |
+| Caso reproducible | Mutante 9 de la v1 (corta el recorrido de candidatas cuando una no se puede iniciar) contra `test_next_candidate_after_failure`, que usaba la lista de `getaddrinfo(NULL, puerto)`: `::1` primero y `127.0.0.1` después. |
+| Resultado esperado | Que la prueba detecte al mutante en cualquier sistema. |
+| Resultado obtenido | Sin IPv6, `socket(AF_INET6)` falla en el acto: la falla pasa por el recorrido de `connect_start` y el mutante se detecta. Con IPv6, `connect()` a `::1` queda en curso y el rechazo llega por `SO_ERROR`, por otro camino (`connect_ready` → `connect_start`): el recorrido que corta el mutante no se ejecuta y el mutante sobrevive. La auditoría de la v1 había anotado la diferencia de IPv6, pero no que cambiaba el camino probado. |
+| Decisión | Cada camino tiene su prueba determinista, con candidatas armadas a mano: `test_next_candidate_after_immediate_failure` (la primera la rechaza la política, sin abrir un socket) y `test_next_candidate_after_timeout` (la primera, en curso, vence su plazo). La prueba con `getaddrinfo` queda para verificar que una lista real se recorre y se libera, sin ser la evidencia de ningún mutante cuyo camino dependa del sistema. Se agrega el mutante 13, para el camino de la falla que llega después. Un primer intento de esa prueba hacía que `connect.c` conectara al destino que no responde: con el mutante 2 (socket bloqueante) se colgaba y daba `E`. Ahora la primera candidata se arma a mano, ya en curso. |
+| Prueba que lo verifica | Los mutantes 9 y 13 se detectan por aserción con las pruebas nuevas, que no dependen de IPv6; los 13 mutantes, sin `E`. |
+| Estado | Resuelto en la v2 del patch. |
+
+## R-20 · Un intento vencido podía darse por conectado
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/connect` (v3 del patch) |
+| Responsable | B (Tony); lo detectó la auditoría externa del 3b v2 |
+| Base y entorno | `e3cf1e4`. Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | (1) El socket del origen queda listo después del plazo del intento, pero antes del barrido de plazos: `main.c` atiende los eventos del selector y recién después llama a `conn_tick()`, que barre cada 250 ms. (2) Varias candidatas que fallan en el acto mientras el reloj avanza. |
+| Resultado esperado | Ningún intento se confirma después de su plazo, y no se inicia una candidata después del plazo total (decisión 13). |
+| Resultado obtenido | (1) `connect_ready()` confirmaba el socket y llamaba a `handshake_succeed()`, hasta unos 250 ms tarde. (2) `connect_start()` tomaba una sola muestra del reloj para todo el recorrido: podía iniciar otra candidata con el total ya vencido, y el plazo relativo que recibe `conn_set_deadline()` se sumaba a una muestra posterior, corriendo el vencimiento. |
+| Decisión | `struct connect_ctx` guarda el vencimiento absoluto del intento (`attempt_deadline`, el menor entre el del intento y el total). `connect_ready()` lo verifica antes que nada: si venció, el intento cuenta como vencido (`0x06`) aunque haya conectado. `connect_start()` lee el reloj antes de cada candidata, y a `conn_set_deadline()` le pasa lo que falta según una muestra nueva. El campo es de `connect.h` (de Tony): no cambia ninguna firma (`contratos.md` §13). |
+| Prueba que lo verifica | `test_late_ready_is_timeout` y `test_total_rechecked_per_candidate`, con un reloj de juguete; `test_start_attaches_nonblocking_socket` y `test_attempt_deadline_capped_by_total` verifican el vencimiento absoluto. Las cuatro fallan con el `connect.c` de la v2. Mutantes 14 y 15. |
+| Estado | Resuelto. |
+
+## R-21 · La prueba de humo del 3b no verificaba el BND de cada conexión
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del 3b (revisiones 1 y 2); se registra al empezar `tony/paso3/integracion` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | `paso3b-humo.sh` hasta la versión v3 (fuera del repo). Python 3. |
+| Caso reproducible | Un proxy simulado que responde un `BND.PORT` distinto de cero que no es el de la conexión; dos túneles seguidos en los que el segundo responde el puerto del primero. |
+| Resultado esperado | Que el humo falle en los dos casos. |
+| Resultado obtenido | La primera versión aceptaba cualquier puerto distinto de cero. La segunda buscaba el BND en todo el historial de conexiones del eco: aceptaba el puerto de un túnel anterior. |
+| Decisión | Antes de cada CONNECT se anota cuántas conexiones vio el eco; después tiene que haber exactamente una más, igual al BND (IP y puerto). En el repo, `socks_test.c` compara el BND con la dirección que el eco ve al aceptar esa conexión. |
+| Prueba que lo verifica | Proxy simulado (auditoría del 3b, revisión 3). `test_tunnel_with_real_bnd` y el mutante 4 del 3c. |
+| Estado | Resuelto. |
+
+## R-22 · Afirmaciones de la auditoría sin evidencia adjunta
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del 3b (revisiones 1 y 2); se registra al empezar `tony/paso3/integracion` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | Auditorías del 3b y `resumen-paso.sh` r3 (fuera del repo). |
+| Caso reproducible | (1) La auditoría afirmaba "sin descriptores abiertos" (`valgrind --track-fds=yes`), pero la corrida adjunta no usaba ese flag. (2) Afirmaba que un destino que no responde no retiene la conexión más de 20 s. (3) Con el campo nuevo de `connect.h`, la prueba no compilaba contra la base. |
+| Resultado esperado | Que cada afirmación tenga su evidencia en el paquete, y que la discriminación funcione cuando el patch cambia un header. |
+| Resultado obtenido | (1) La corrida con `--track-fds` era manual y no estaba adjunta. (2) 20 s es el presupuesto de los intentos; el cierre efectivo depende del barrido de `conn_tick()` (cada 250 ms) y de la respuesta. (3) El resumen r3 llevaba a la base solo el `.c` de la prueba; lo marcó como falla ("NO SE PUDO EJECUTAR"). |
+| Decisión | `resumen-paso.sh` r4 corre valgrind con `--track-fds=yes` y falla si queda abierto un descriptor que creó el programa (los heredados no cuentan). Lleva a la base la prueba y los headers del patch, nunca sus `.c`. La afirmación de los 20 s se corrigió en la auditoría. |
+| Prueba que lo verifica | `pruebas-de-los-scripts.sh` r4: una prueba que deja un socket abierto hace fallar el resumen r4 por "valgrind (descriptores)"; el r3 terminaba con 0. |
+| Estado | Resuelto en los scripts (fuera del repo). |
+
+## R-23 · Una rama que solo agrega pruebas no se puede discriminar contra su base
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/integracion` |
+| Responsable | B (Tony) |
+| Base y entorno | `3177d79` (paso 3b). Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | `socks_test.c` (pruebas de punta a punta) contra su base, con el criterio de discriminación (al menos una prueba falla en la base por su aserción). |
+| Resultado esperado | Que la discriminación muestre que las pruebas detectan la falta de lo que prueban. |
+| Resultado obtenido | Contra `3177d79` las 8 pruebas pasan: lo que prueban ya está en la base. El resumen exige F ≥ 1 y fallaría sin que haya un defecto. |
+| Decisión | `resumen-paso.sh` r5 acepta `DISC_BASE`: el stage se sigue verificando contra la base, y la discriminación corre contra el commit anterior a lo que se prueba (`e3cf1e4`, sin `connect.c`). Además, los mutantes de `connect.c` y `handshake.c` muestran qué defectos detecta la suite a través del servidor real. |
+| Prueba que lo verifica | Contra `e3cf1e4`: las 8 pruebas fallan con F. Los 7 mutantes del 3c se detectan según lo previsto. |
+| Estado | Resuelto. |
+
+## R-24 · El arnés de `socks_test.c` dejaba hilos vivos cuando un caso fallaba
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/integracion` (v2 del patch; la v1 no se commiteó) |
+| Responsable | B (Tony); lo detectó la auditoría externa del 3c |
+| Base y entorno | `3177d79`. Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | `paso3c-v2-falla-forzada.sh` (fuera del repo): compila la suite con la espera de cada cliente en 300 ms, para que los casos del destino lento la venzan con el cliente vivo, y la corre en un solo proceso (`CK_FORK=no`, como valgrind). |
+| Resultado esperado | Una falla (F) en ese caso, y los demás casos corren sin que los afecte. |
+| Resultado obtenido | En la v1, `client_wait` verificaba antes de `pthread_join`: la aserción cortaba el caso y el hilo del cliente seguía escribiendo en su `struct client`, que vivía en la pila del caso terminado. En 3 de 3 corridas el proceso abortó con "stack smashing detected" (código 134) en el sexto caso. Valgrind no lo ve: son escrituras en memoria de pila válida. Además, los hilos del eco eran detached y `teardown` no los esperaba, y si el caso fallaba antes de su final quedaban abiertos los dos sockets del destino lento. |
+| Decisión | `client_wait` destraba el socket del cliente si no terminó (`shutdown`, bajo un mutex) y siempre hace `pthread_join` antes de verificar. `run_until` no verifica nada: registra si falló el selector y se verifica después de esperar. Los hilos del eco quedan registrados y `teardown` deja de aceptar, destraba sus sockets y los espera a todos. Los sockets del destino lento son del fixture y los cierra `teardown`. |
+| Prueba que lo verifica | Con la misma falla forzada, la v2 termina con código 1 (una F) en 3 de 3 corridas, corre los 8 casos con un solo hilo vivo al empezar cada uno, y bajo valgrind no deja errores ni descriptores propios abiertos. |
+| Estado | Resuelto. |
+
+## R-25 · Una falla en la preparación de `socks_test.c` dejaba hilos y sockets
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/integracion` (v3 del patch; la v2 no se commiteó) |
+| Responsable | B (Tony); lo detectó la auditoría externa del 3c (revisión 2) |
+| Base y entorno | `3177d79`. Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | `paso3c-v3-fallas-forzadas.sh`, escenario 2: el tercer `setup()` falla después de tomar sus recursos; todo en un solo proceso (`CK_FORK=no`). |
+| Resultado esperado | Que el caso falle y los siguientes empiecen limpios. |
+| Resultado obtenido | Si `setup()` falla, check no llama a `teardown()`. En la v2, `setup()` arrancaba el hilo del eco antes de abrir los sockets del proxy y de la administración: tras la falla, el hilo seguía vivo y cada caso siguiente empezaba con 2 hilos. |
+| Decisión | `setup()` anota cada recurso al tomarlo y ante cualquier falla llama a `release()`, que libera exactamente lo tomado, antes de la aserción. El hilo del eco arranca al final. `teardown()` usa la misma `release()`. |
+| Prueba que lo verifica | Escenario 2: en la v3, un solo hilo al empezar cada caso, y valgrind sin errores ni descriptores propios al salir. |
+| Estado | Resuelto. |
+
+## R-26 · `socks_test.c` daba por cerrada una conexión que el proxy todavía no había aceptado
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 3, `tony/paso3/integracion` (v3 del patch) |
+| Responsable | B (Tony); apareció al repetir la suite bajo valgrind |
+| Base y entorno | `3177d79`. Ubuntu 24.04.5 LTS, gcc 13.3.0, valgrind 3.22.0. |
+| Caso reproducible | `test_client_leaves_before_reply` bajo valgrind con `CK_FORK=no`: falló 1 vez en 12 corridas (`replies[0x06] == 0`). `paso3c-v3-fallas-forzadas.sh`, escenario 3, lo fuerza con una pausa de 200 ms entre arrancar el cliente y esperarlo. |
+| Resultado esperado | Que la prueba espere a que el proxy procese la conexión del cliente. |
+| Resultado obtenido | El cliente que se va termina enseguida; `run_until(no_conns)` miraba `conn_count() == 0` antes de atender un solo evento. Si el selector todavía no había aceptado la conexión, la cuenta daba 0 y la prueba seguía sin que el pedido se hubiera procesado. No era un defecto del servidor: con `OP_NOOP` el selector saca el fd de epoll y, en `CONNECTING`, no se ve el corte del cliente, como dice `contratos.md` §4. |
+| Decisión | La espera exige que el proxy haya aceptado la conexión (`conns_total` aumentó) y que ya no quede ninguna abierta. |
+| Prueba que lo verifica | Escenario 3: la v2 falla en `test_client_leaves_before_reply` en 3 de 3 corridas; la v3 pasa los 8 casos en las 3. |
+| Estado | Resuelto. |
+
+## R-27 · Los veredictos de las fallas forzadas no exigían que la falla hubiera ocurrido
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del 3c (revisiones 2 y 3); se registra al empezar `tony/paso4/auth-parser` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | `paso3c-v2-falla-forzada.sh` y `paso3c-v3-fallas-forzadas.sh` (fuera del repo). Ubuntu 24.04.5 LTS (gcc 13) y WSL (gcc 15). |
+| Caso reproducible | (1) La v1 de la prueba, con la falla forzada, en WSL. (2) Una copia del script que inyecta la falla del `setup()` en un caso que no existe (control negativo). |
+| Resultado esperado | Que cada veredicto distinga "el defecto se manifestó" de "no pasó nada". |
+| Resultado obtenido | (1) El primer script exigía el código 134 (`SIGABRT`); en WSL la v1 murió con 139 (`SIGSEGV`), y en otra corrida no murió: un caso empezó con 2 hilos. Los tres son el mismo defecto. (2) El veredicto de la v3 en el escenario 2 solo exigía un hilo por caso: también pasaba si la falla no ocurría. |
+| Decisión | Cada veredicto describe el defecto y no un síntoma (la v1: muere por una señal o un caso empieza con más de un hilo), y exige que la falla forzada haya ocurrido (código, una sola F, ninguna E y el mensaje de la falla). Cada criterio nuevo se prueba con un control negativo. |
+| Prueba que lo verifica | Control negativo: sin la falla, el veredicto de la v3 da `no` en las 3 corridas. Corrida normal: `RESULTADO: OK`. |
+| Estado | Resuelto en los scripts (fuera del repo). |
+
+## R-28 · Dos pruebas del parser de autenticación no detectaban defectos posibles
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-parser` (v1 del patch; la corrigió la v2, `d82cf59`). Se registra al empezar `tony/paso4/auth-dns`: debió quedar en su rama. |
+| Responsable | B (Tony); lo detectó la auditoría externa del 4a |
+| Base y entorno | `5784bc7`. Ubuntu 24.04.5 LTS, gcc 13.3.0, check 0.15.2. |
+| Caso reproducible | Con `test/unit/auth_test.c` de la v1: (1) un `auth_marshall` que escribe `VER` antes de verificar que hay 2 bytes libres; (2) un `auth.c` que guarda cada byte del nombre sin el bit alto. Son los mutantes 9 y 10 de la v2. |
+| Resultado esperado | Que alguna prueba falle con cada uno. |
+| Resultado obtenido | Pasaban las 14 pruebas. (1) `test_marshall_needs_room` solo miraba los bytes ya publicados: no veía una escritura en el único byte libre si el índice no avanzaba. (2) Las credenciales binarias tenían bytes cero, pero ninguno con el bit alto. |
+| Decisión | `test_marshall_needs_room` llena el byte libre con un centinela (`0xCC`) y verifica que sigue ahí después del `false`. `test_zero_bytes_are_kept` agrega `0x80` y `0xFF` al nombre y a la contraseña. Cada prueba nueva se acompaña con un mutante que la v1 no detecta. |
+| Prueba que lo verifica | Mutantes 9 y 10 de la v2: los detecta la v2 (F en la aserción del objetivo) y con la v1 pasaban las 14. |
+| Estado | Resuelto. |
+
+## R-29 · Un nombre con un byte cero aparece cortado en `access.log`
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (autenticación en el handshake, v2 del patch) |
+| Responsable | B (Tony); la auditoría externa del 4b lo marcó como incumplimiento de `contratos.md` §8 |
+| Base y entorno | `d82cf59`. Ubuntu 24.04.5 LTS, gcc 13.3.0, check 0.15.2. |
+| Caso reproducible | `01 05 'j' 'u' 00 'a' 'n' 06 "s3cr3t"` (`test_auth_name_with_zero_byte` en `handshake_test.c`). |
+| Resultado esperado | Que la línea `AUTH_FAIL` muestre el nombre que se intentó, con el cero escapado (`ju\x00an`), como pide `contratos.md` §8. |
+| Resultado obtenido | Se registra `ju`. El parser guarda el nombre con su largo, pero `c->username` (`conn.h`) y `access_info.user` (`access_log.h`) son cadenas terminadas en cero: el escapado del registro nunca ve lo que sigue. La autenticación no se ve afectada: `users_check` compara con el largo y un nombre así nunca es un usuario (decisión 18). Consecuencia: `juan\0x` deja una línea `AUTH_FAIL` con `juan`, indistinguible de una contraseña equivocada de `juan`. |
+| Decisión | Queda pendiente para no frenar el Hito 2. Camino elegido, a acordar con C (Mats): `struct access_info` suma `user_len` (0 = `user` es una cadena, como hoy), `log_buffer` suma un escape con largo y `access_log.c` lo usa para `user`. En `AUTH_FAIL`, `handshake.c` pasa el nombre y el largo que dejó el parser. `struct conn` no cambia (sin cambios para A): es el único flujo con un nombre arbitrario de la red; en `CONNECT` y `CLOSE` el nombre ya pasó `users_check` y es ASCII imprimible (decisión 18). Descartados: guardar el largo también en `struct conn` (no hace falta) y escapar al copiar (`c->username` necesitaría hasta 4 × 255 bytes y el registro volvería a escapar la barra). |
+| Prueba que lo verifica | `test_auth_name_with_zero_byte`: la respuesta es `01 01`, se cuenta la falla y hay una línea `AUTH_FAIL`; el nombre no se verifica, para no fijar el resultado cortado. Al resolverlo, la prueba tiene que exigir `ju\x00an`. Criterio de cierre (auditoría del 4b, revisión 2): verificar el campo completo, incluido un nombre que empieza con un byte cero; hoy ese caso es peor, porque `conn_access_info` lo toma por vacío y registra `-`, como un anónimo. |
+| Estado | Pendiente del grupo. |
+
+## R-30 · Una falla en la preparación de `handshake_test.c` dejaba el registro abierto
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (v1 del 4b; lo corrige la v2) |
+| Responsable | B (Tony); lo detectó la auditoría externa del 4b |
+| Base y entorno | `d82cf59`. Ubuntu 24.04.5 LTS, gcc 13.3.0, check 0.15.2, valgrind 3.22.0. |
+| Caso reproducible | `paso4b-v2-falla-forzada.sh` (fuera del repo): falla la tercera llamada a `users_add`, que ocurre en el `setup()` del tercer caso del fixture `saludo` (check lo informa como `saludo:checked_setup`), todo en un proceso (`CK_FORK=no`) y bajo valgrind con `--track-fds`. Corregido en el 4c: la v1 de esta entrada decía "el tercer caso de `autenticación`" (auditoría del 4b, revisión 2). |
+| Resultado esperado | Que el caso falle y no quede nada abierto: ni el archivo temporal, ni su descriptor, ni la tabla de usuarios. |
+| Resultado obtenido | Si `setup()` falla, check no llama a `teardown()`. La v1 verificaba con `ck_assert` después de abrir el registro y crear la tabla: quedaban el archivo en `/tmp`, su descriptor y la memoria de `users`. Es el mismo defecto que R-25 en `socks_test.c`. Para `access_log_init` ya estaba desde el 3a (`e3cf1e4`: quedaba el temporal); el 4b lo amplió al registro abierto y a la tabla de usuarios. |
+| Decisión | El patrón de R-25: `setup()` anota cada recurso al tomarlo y, ante una falla, `release()` libera exactamente eso antes de la aserción (`SETUP_CHECK`). `teardown()` usa la misma `release()`. |
+| Prueba que lo verifica | `paso4b-v2-falla-forzada.sh`: con la v1, valgrind informa el descriptor del registro y bytes en uso, y queda el temporal; con la v2, ninguno de los tres. |
+| Estado | Resuelto. |
+
+## R-31 · `verificacion-extra.sh` aceptaba variantes con casos de `EXTRA` caídos o sin terminar
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del 4b (revisiones 1 y 2); se registra al empezar el 4c en `tony/paso4/auth-dns` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | `verificacion-extra.sh` r3 y r4 (fuera del repo). Ubuntu 24.04.5 LTS, gcc 13.3.0. |
+| Caso reproducible | (1) Un mutante con la aserción esperada y un `EXTRA` que además informa `CAIDA <caso>`. (2) Un mutante con todas las aserciones unitarias esperadas y un `EXTRA` que termina con error antes de informar nada (sin resumen de check y sin `CAIDA`). |
+| Resultado esperado | Que la variante no cuente como detectada: una caída o una corrida incompleta no son una aserción. |
+| Resultado obtenido | (1) La r3 solo miraba las líneas `FALLA`: aceptaba la variante. (2) La r4 ya rechazaba `CAIDA`, pero un `EXTRA` que no llegaba a informar nada pasaba si el mutante solo esperaba fallas unitarias. Las corridas entregadas no tenían ninguno de los dos casos. |
+| Decisión | r4: una `CAIDA`, con el original o con un mutante, es un problema. r5: `EXTRA` tiene que terminar con la línea `EXTRA-COMPLETO`; sin ella la corrida es incompleta y la variante, también con el original, es un problema. `socks-extra.sh` la escribe solo si el binario terminó con el resumen de check. |
+| Prueba que lo verifica | Controles negativos de la entrega del 4c: con (1), la r3 acepta y la r4 rechaza; con (2), la r4 acepta y la r5 rechaza. |
+| Estado | Resuelto en los scripts (fuera del repo). |
+
+## R-32 · Con el pool andando, el stub de `resolve_done` no retiraba el job
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (paso 4c) |
+| Responsable | B (Tony) |
+| Base y entorno | `b6f56d6`. No depende del entorno. |
+| Caso reproducible | Un pedido con FQDN cuando `resolver_submit` ya funciona: el aviso llega a `conn_block`, que en `RESOLVING` llama a `resolve_done`. |
+| Resultado esperado | Que el job se retire (`resolver.h`, regla 4), la lista se libere y el cliente reciba una respuesta. |
+| Resultado obtenido | El stub del 3a retornaba `CONN_ERROR` sin llamar a `resolver_take`: quedaban el job y su lista sin liberar, y la conexión se cerraba sin respuesta. No se veía porque el stub del resolver rechazaba todo pedido. |
+| Decisión | Hasta el paso 4d, `resolve_done` retira el job (deja `dns_job` en `NULL`), libera la lista y responde `0x01`, como un pool sin iniciar (decisión 14). |
+| Prueba que lo verifica | `test_resolve_done_takes_job` (`handshake_test.c`, con un selector y un pool reales) y `test_fqdn_goes_through_resolver` (`socks_test.c`); valgrind y ASan sin fugas. |
+| Estado | Resuelto (transitorio hasta el 4d). |
+
+## R-33 · Después de `pthread_join`, el hilo puede seguir listado en `/proc/self/task`
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (paso 4c, al escribir `resolver_test.c`) |
+| Responsable | B (Tony) |
+| Base y entorno | `b6f56d6`. Ubuntu 24.04.5 LTS, glibc 2.39, kernel 6.18. |
+| Caso reproducible | `resolver_init(2, 4)`, `resolver_destroy()` y enseguida contar las entradas de `/proc/self/task`. |
+| Resultado esperado | Que, si `resolver_destroy` esperó a los hilos, la cuenta vuelva a la base al retornar. |
+| Resultado obtenido | A veces había un hilo de más. `pthread_join` retorna cuando el kernel avisa que el hilo terminó (borra su tid), y la entrada de `/proc` puede desaparecer un instante después. Contar hilos no distingue un `join` de un `detach`. |
+| Decisión | La prueba cuenta las llamadas a `pthread_join` y `pthread_detach` (funciones de juguete) para saber qué hizo `resolver_destroy`, y usa `/proc/self/task` solo esperando, con plazo, a que la cuenta llegue al valor final. |
+| Prueba que lo verifica | `test_workers_and_destroy_joins_idle`, `test_destroy_frees_pending`, `test_destroy_crossing` y `test_reinit`: 20 corridas seguidas sin fallas. |
+| Estado | Resuelto. |
+
+## R-34 · Una espera de `resolver_test.c` pasaba por el vencimiento de su plazo
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (v1 del 4c; lo corrige la v2) |
+| Responsable | B (Tony); lo detectó la auditoría externa del 4c |
+| Base y entorno | `b6f56d6`. Ubuntu 24.04.5 LTS, gcc 13.3.0, check 0.15.2. |
+| Caso reproducible | `paso4c-v2-espera-sin-aviso.sh` (fuera del repo): corre `resolver_test` con la prueba de la v1, con la v2 sin el aviso que faltaba y con la v2, y mide cuánto tarda. |
+| Resultado esperado | Que `test_destroy_during_notify_retry` vea `notify_calls >= 3` apenas ocurre, y que el plazo de 5 s solo sirva para detectar un cuelgue. |
+| Resultado obtenido | El `selector_notify_block` de juguete contaba el intento sin avisar con `fk_cond` cuando respondía `SELECTOR_ENOMEM`. La prueba, que ya esperaba, recién volvía a mirar el contador al vencer el plazo: pasaba igual, 5 s después (la suite tardaba 5,7 s en vez de 0,7 s). Un plazo que alcanza no prueba la sincronización. |
+| Decisión | Toda función de juguete avisa con `fk_cond` en cada cambio de su estado. `ASSERT_FK` falla si vence el plazo, aunque la condición se cumpla al final ("se cumplió sin aviso"): un aviso que falte ya no se disimula. |
+| Prueba que lo verifica | El script: la v1 pasa en ~5,7 s; la v2 sin el aviso falla con "se cumplió sin aviso"; la v2 pasa en ~0,7 s. |
+| Estado | Resuelto. |
+
+## R-35 · Qué devuelve el `getaddrinfo` de glibc ante cada respuesta del DNS (remite a R-08)
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (paso 4d) |
+| Responsable | B (Tony) |
+| Base y entorno | `12796f3`. Ubuntu 24.04.5 LTS, glibc 2.39. |
+| Caso reproducible | `paso4d-dns-controlado.sh` (fuera del repo): en `unshare -rn --mount`, un `resolv.conf` propio apunta a un DNS mínimo en 127.0.0.1. `getaddrinfo` con las opciones del resolver (`AF_UNSPEC`, `SOCK_STREAM`, `IPPROTO_TCP`, `AI_NUMERICSERV`), y después los mismos nombres por SOCKS a `socks5d`. |
+| Resultado esperado | Saber qué `EAI_*` llega a `reply_from_gai` en cada caso, para cerrar la propuesta de R-08. |
+| Resultado obtenido | `NXDOMAIN` → `EAI_NONAME` (−2) → `0x04`. `NOERROR` sin registros A ni AAAA → **`EAI_NODATA` (−5)** → `0x01` (cae en `default`, porque sin `_GNU_SOURCE` la constante no está definida). Sin servidor DNS → `EAI_AGAIN` (−3) → `0x01`, en menos de 1 ms: en loopback el puerto cerrado responde enseguida, así que terminó la resolución y no venció el plazo del proxy (`dns_timeout_ms`, 10 s). Las cuatro respuestas de `socks5d` coinciden con la tabla. |
+| Decisión | Se mantiene `EAI_NODATA` → `0x01` hasta que el grupo decida (R-08 propone `0x04`: el nombre existe pero no tiene direcciones). `socks_test.c` inyecta `EAI_NODATA` con su valor de glibc y exige `0x01`. |
+| Prueba que lo verifica | `paso4d-dns-controlado.sh` r2 (`RESULTADO: OK`); `test_dns_errors` en `socks_test.c`. La r1 del script admitía falsos positivos (auditoría del 4d): tomaba el código de una respuesta incompleta (`05 04` y EOF) y aceptaba "sin servidor" aunque respondiera al vencer el plazo. La r2 exige una respuesta SOCKS completa y bien formada, y falla si "sin servidor" responde a partir de `dns_timeout_ms`; sus controles negativos lo muestran. |
+| Estado | Pendiente del grupo (el mapeo de `EAI_NODATA`). |
+
+## R-36 · `socks-extra.sh` aceptaba una corrida que moría después del resumen, y la receta dependía de la rama
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del 4c (revisión 1); se registra al empezar el 4d en `tony/paso4/auth-dns` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | `socks-extra.sh` r3 y la receta del §4 de la auditoría del 4c v1 (fuera del repo). |
+| Caso reproducible | (1) Un mutante que además hace `abort()` en `socks_test.c` después de imprimir el resumen. (2) Repetir la auditoría con `git switch` y `git pull` cuando la rama ya avanzó. |
+| Resultado esperado | (1) Que la corrida no cuente como completa. (2) Que la receta reproduzca exactamente lo entregado. |
+| Resultado obtenido | (1) La r3 escribía `EXTRA-COMPLETO` con solo ver el resumen: `verificacion-extra.sh` aceptaba la variante (código 134). (2) `git pull` podía dejar la copia varios commits después de la base. |
+| Decisión | (1) `socks-extra.sh` r4: el marcador sale solo si el resumen, las líneas `FALLA`/`CAIDA` y el código de salida son coherentes (amplía R-31). (2) Las recetas de las auditorías parten de un `git worktree` fijado a la base; la integración en la rama va aparte. |
+| Prueba que lo verifica | `control-negativo-socks-extra/` de la entrega del 4c v2: la r3 acepta, la r4 rechaza. |
+| Estado | Resuelto en los scripts y en las auditorías (fuera del repo). |
+
+## R-37 · Las ramas IPv6 de las pruebas dependen del kernel del entorno (remite a R-19)
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (paso 4d) |
+| Responsable | B (Tony) |
+| Base y entorno | `12796f3`. Contenedor de verificación: kernel 6.18 sin IPv6 (`socket(AF_INET6)` da `EAFNOSUPPORT`, también en un espacio de red nuevo). WSL de Tony: con IPv6. |
+| Caso reproducible | `test_fqdn_mixed_list` y `test_ipv6_literal` en `socks_test.c`. |
+| Resultado esperado | Que las pruebas de IPv6 corran en los dos entornos sin dar falsos resultados. |
+| Resultado obtenido | En el contenedor, la candidata IPv6 de la lista mixta falla en `socket()` y nunca llega a `connect()`, y no hay `::1` para un eco IPv6. Una prueba que exigiera el `connect()` IPv6, o un túnel por `::1`, fallaría por el entorno y no por el proxy. |
+| Decisión | La lista mixta acepta las dos ramas (el fallo en `socket()` o en el `connect()` marcado) y exige en las dos que IPv6 se considere primero y que IPv4 complete el túnel; informa por `stderr` qué rama recorrió. Otra prueba simula la falta de sockets IPv6 para recorrer siempre esa rama. El IPv6 literal exitoso se omite explícitamente ("OMITIDA") solo si falta IPv6: `socket(AF_INET6)` da `EAFNOSUPPORT` o `bind` a `::1` da `EADDRNOTAVAIL`; cualquier otro error es una falla (v2, auditoría del 4d: la v1 omitía ante cualquier error). La rama del `connect()` marcado y el IPv6 literal se verifican en WSL. |
+| Prueba que lo verifica | `test_fqdn_mixed_list`, `test_fqdn_mixed_list_without_ipv6_sockets`, `test_ipv6_literal`; `paso4d-v2-omision-ipv6.sh` (con `EMFILE` falla; con `EAFNOSUPPORT` se omite). En WSL (v1, según Tony): "lista mixta: falló el connect() IPv6 marcado", la simulada "falló socket(AF_INET6)", ninguna omisión y 17/17. |
+| Estado | Resuelto en las pruebas; las ramas IPv6 reales se verifican en WSL. |
+
+## R-38 · Un aviso del DNS con el plazo vencido podía iniciar una conexión
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 4, `tony/paso4/auth-dns` (v1 del 4d; lo corrige la v2) |
+| Responsable | B (Tony); lo detectó la auditoría externa del 4d |
+| Base y entorno | `12796f3`. No depende del entorno. |
+| Caso reproducible | `test_dns_result_after_deadline_before_tick` en `socks_test.c`: con `dns_timeout_ms` en 1000, el DNS de juguete se suelta 1200 ms después de que el pool entró en `getaddrinfo`, y el proxy corre solo `selector_select` (sin `conn_tick`) hasta que el cliente termina. |
+| Resultado esperado | Que un resultado que llega vencido no se use: 0x01, la lista liberada y ningún intento hacia el origen. |
+| Resultado obtenido | En cada vuelta, `main.c` corre `selector_select` antes que `conn_tick`. Si el aviso llega con el plazo vencido pero antes del barrido, la conexión sigue en `CONN_RESOLVING`, `conn_block` llama a `resolve_done` y la v1 conectaba: el cliente recibía 0x00 y un túnel después del plazo. |
+| Decisión | `resolve_done` retira el job y, si `c->deadline` ya pasó, libera la lista y responde como `resolve_timeout` (0x01) sin considerar ninguna candidata. Es el mismo criterio de `connect_ready` con el plazo de un intento (R-20). |
+| Prueba que lo verifica | La de punta a punta y `test_resolve_done_after_deadline` (`handshake_test.c`): con la comprobación quitada, las dos fallan (0x00 en vez de 0x01; la lista queda en `connect_ctx`). |
+| Estado | Resuelto. |
+
+## R-39 · La evidencia de una versión se citaba desde otra, y los clientes de los scripts leían de una vez
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | Detectado en la auditoría del 4d (revisión 2); se registra al empezar `tony/paso5/integracion` |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | Auditoría del 4d v2 y `paso4d-dns-controlado.sh` r2 (fuera del repo). |
+| Caso reproducible | (1) La auditoría del 4d v2 citaba la corrida de IPv6 de la v1. (2) El cliente del script leía el saludo, la autenticación y el eco con un solo `recv`. |
+| Resultado esperado | (1) Que la evidencia corresponda a la versión que se audita. (2) Que una respuesta partida en varios segmentos se lea igual. |
+| Resultado obtenido | (1) La corrida de la v1 no prueba la v2, aunque el cambio no tocara IPv6. (2) Un saludo o un eco partidos daban un falso fallo. |
+| Decisión | (1) Cada auditoría adjunta la evidencia de su propia versión, con el hash del patch y el árbol verificado en el paquete; lo que viene de otra versión se marca como tal. (2) Todo cliente de prueba lee largos exactos (`recv_exact`), también en `socks_check.py`. |
+| Prueba que lo verifica | (1) Revisión 3 de la auditoría del 4d con el paquete de WSL de la v2. (2) Control con un proxy falso que responde de a un byte: `00 si`. |
+| Estado | Resuelto (proceso y scripts). |
+
+## R-40 · `curl` iba directo al origen por el `NO_PROXY` del entorno
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 5, `tony/paso5/integracion` |
+| Responsable | B (Tony) |
+| Base y entorno | `e05e771`. Contenedor de verificación con `NO_PROXY=localhost,127.0.0.1,...`; curl 8.5. |
+| Caso reproducible | `curl --socks5-hostname juan:clave@127.0.0.1:1080 http://127.0.0.1:8000/` con `NO_PROXY` o `no_proxy` que incluya `127.0.0.1`. |
+| Resultado esperado | Que el pedido pase por el proxy y deje `CONNECT` y `CLOSE` en `access.log`. |
+| Resultado obtenido | curl respondió 200, pero `access.log` quedó vacío: con un destino incluido en `NO_PROXY`, curl no usa el proxy, tampoco uno SOCKS pasado con `--socks5-hostname`. Un ejemplo funcional así "pasa" sin haber pasado por el proxy. |
+| Decisión | La prueba corre curl con `--noproxy ""` y sin `NO_PROXY`, `no_proxy` ni `ALL_PROXY` en el entorno, y exige el par `CONNECT`/`CLOSE` en el registro. Va al informe (ejemplos con curl): sin eso, una demo puede no estar usando el proxy. |
+| Prueba que lo verifica | El caso `[curl]` de `socks_check.py`: fuera del espacio aislado (con el `NO_PROXY` del contenedor) pasa y el registro tiene el par. |
+| Estado | Resuelto. |
