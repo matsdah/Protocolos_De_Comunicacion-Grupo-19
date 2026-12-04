@@ -105,6 +105,8 @@ Los módulos pendientes tienen la macro `STUB(dueño)` y compilan con comportami
 - Tras desregistrar `client_fd` no se toca más el `struct conn`. Mientras hay una consulta DNS en
   vuelo el fd del cliente se retiene (shutdown, no close) porque el aviso viaja por número de fd.
 - `users`, `metrics`, `access_log` y `config` no tienen locks: solo desde el hilo principal.
+- Estilo de código (formato, funciones, encabezados de archivo, includes, comentarios y tests) en
+  `contratos.md` §12, "Estilo": seguirlo también en el código de la cátedra.
 - Todo símbolo fuera de un header es `static`; los públicos llevan el prefijo del módulo. Ningún header
   puede llamarse como uno del sistema.
 - Plazos con `clock_now_ms()`; fechas de registros con `CLOCK_REALTIME`.

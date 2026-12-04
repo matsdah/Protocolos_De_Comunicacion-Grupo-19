@@ -310,6 +310,55 @@ Revisarlos: hay que poder defenderlos.
 - Plazos con `clock_now_ms()`; fechas del registro con `CLOCK_REALTIME`.
 - Lo que llega de la red se trata por largo, no como texto terminado en cero.
 
+### Estilo
+
+Vale para todo el código, incluido el de la cátedra. Ejemplo de referencia: `src/server/users.c`.
+
+**Formato**
+- 4 espacios de sangría, sin tabs. Hasta 100 columnas. Sin espacios al final de las líneas.
+- Llave al final de la línea, también en funciones, `struct` y `enum`: `if(x) {`, `} else {`. Los
+  `if`, `for` y `while` llevan llaves aunque tengan una sola sentencia.
+- Sin espacio entre la palabra clave y el paréntesis: `if(`, `for(`, `while(`, `switch(`, `sizeof(`.
+- Los `case` van sangrados dentro del `switch`. Un `case` por línea solo en tablas de una sentencia
+  (`case X: return "...";`).
+- Punteros pegados al nombre: `char *p`, `const char *s`.
+- Las condiciones que no entran en una línea se cortan antes del operador (`&&`, `||`), alineadas
+  con la primera.
+
+**Funciones**
+- Definición: el tipo de retorno, con `static` o `inline`, en su propia línea; el nombre y los
+  parámetros en la siguiente, con la llave al final.
+
+  ```c
+  static bool
+  valid_str(const char *s) {
+  ```
+- Prototipo en el header: en una sola línea. Si no entra, los parámetros siguen alineados con el
+  primero.
+
+**Archivos**
+- Todo archivo tiene un encabezado con su nombre, qué es y de quién es:
+  `/** users.c - usuarios del proxy. Dueño: Mats. */`. En el código de la cátedra va
+  `Origen: cátedra (Juan F. Codagnone).` en lugar del dueño. En los `.c` va al principio; en los
+  `.h`, después de la guarda y los `#include`. El detalle del módulo se documenta en el `.h`.
+- Guarda: el nombre del archivo en mayúsculas (`USERS_H`).
+- `#include` en tres grupos separados por una línea en blanco: el header propio (en los `.c`), los
+  del sistema y los del proyecto, cada grupo en orden alfabético y sin comentarios al costado.
+
+**Nombres y constantes**
+- `snake_case` para funciones, variables y tipos; los símbolos públicos con el prefijo del módulo.
+- Constantes con `#define` en mayúsculas (públicas con el prefijo del módulo, como
+  `CONFIG_TICK_MS`) o como valores de un `enum`, también en mayúsculas.
+
+**Comentarios**
+- `/** ... */` documenta: archivos, funciones, tipos, campos y constantes, también en los `.c`.
+- `//` dentro de las funciones y al costado de una línea de código.
+- `/* ---- Sección ---- */` separa secciones de un archivo.
+
+**Tests**
+- `START_TEST(nombre) {` … `END_TEST`, una suite `static Suite *suite(void)` y el mismo `main`,
+  con `CK_ENV` (como `CK_NORMAL`, salvo que `CK_VERBOSITY` indique otra cosa).
+
 ## 13. Cambiar un contrato
 
 | Cambio | Qué requiere |
