@@ -1,9 +1,9 @@
-#ifndef STM_H_wL7YxN65ZHqKGvCPrNbPtMJgL8B
-#define STM_H_wL7YxN65ZHqKGvCPrNbPtMJgL8B
+#ifndef STM_H
+#define STM_H
 
 /**
- * stm.c - pequeño motor de maquina de estados donde los eventos son los
- *         del selector.c
+ * stm.h - pequeño motor de máquina de estados donde los eventos son los del
+ * selector. Origen: cátedra (Juan F. Codagnone).
  *
  * La interfaz es muy simple, y no es un ADT.
  *
@@ -62,34 +62,27 @@ struct state_definition {
 
 
 /** inicializa el la máquina */
-void
-stm_init(struct state_machine *stm);
+void stm_init(struct state_machine *stm);
 
 /** obtiene el identificador del estado actual */
-unsigned
-stm_state        (struct state_machine *stm);
+unsigned stm_state        (struct state_machine *stm);
 
 /** indica que ocurrió el evento read. retorna nuevo id de nuevo estado. */
-unsigned
-stm_handler_read(struct state_machine *stm, struct selector_key *key);
+unsigned stm_handler_read(struct state_machine *stm, struct selector_key *key);
 
 /** indica que ocurrió el evento write. retorna nuevo id de nuevo estado. */
-unsigned
-stm_handler_write(struct state_machine *stm, struct selector_key *key);
+unsigned stm_handler_write(struct state_machine *stm, struct selector_key *key);
 
 /** indica que ocurrió el evento block. retorna nuevo id de nuevo estado. */
-unsigned
-stm_handler_block(struct state_machine *stm, struct selector_key *key);
+unsigned stm_handler_block(struct state_machine *stm, struct selector_key *key);
 
 /**
  * indica que venció el plazo del estado. retorna nuevo id de nuevo estado.
  * (agregado por el grupo)
  */
-unsigned
-stm_handler_timeout(struct state_machine *stm, struct selector_key *key);
+unsigned stm_handler_timeout(struct state_machine *stm, struct selector_key *key);
 
 /** indica que ocurrió el evento close. retorna nuevo id de nuevo estado. */
-void
-stm_handler_close(struct state_machine *stm, struct selector_key *key);
+void stm_handler_close(struct state_machine *stm, struct selector_key *key);
 
 #endif

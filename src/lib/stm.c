@@ -1,9 +1,10 @@
 /**
- * stm.c - pequeño motor de maquina de estados donde los eventos son los
- *         del selector.c
+ * stm.c - pequeño motor de máquina de estados donde los eventos son los del
+ * selector. Origen: cátedra (Juan F. Codagnone).
  */
-#include <stdlib.h>
 #include "stm.h"
+
+#include <stdlib.h>
 
 #define N(x) (sizeof(x)/sizeof((x)[0]))
 
@@ -33,8 +34,8 @@ handle_first(struct state_machine *stm, struct selector_key *key) {
     }
 }
 
-inline static
-void jump(struct state_machine *stm, unsigned next, struct selector_key *key) {
+static inline void
+jump(struct state_machine *stm, unsigned next, struct selector_key *key) {
     if(next > stm->max_state) {
         abort();
     }

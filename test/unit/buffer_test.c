@@ -1,5 +1,8 @@
-#include <stdlib.h>
+/**
+ * buffer_test.c - pruebas de buffer.c. Origen: cátedra (Juan F. Codagnone).
+ */
 #include <check.h>
+#include <stdlib.h>
 
 // asi se puede probar las funciones internas
 #include "buffer.c"
@@ -7,7 +10,7 @@
 #define N(x) (sizeof(x)/sizeof((x)[0]))
 
 
-START_TEST (test_buffer_misc) {
+START_TEST(test_buffer_misc) {
     struct buffer buf;
     buffer *b = &buf;
     uint8_t direct_buff[6];
@@ -93,7 +96,7 @@ START_TEST (test_buffer_misc) {
 }
 END_TEST
 
-Suite *
+static Suite *
 suite(void) {
     Suite *s   = suite_create("buffer");
     TCase *tc  = tcase_create("buffer");
@@ -106,11 +109,10 @@ suite(void) {
 
 int
 main(void) {
-    SRunner *sr  = srunner_create(suite());
-    int number_failed;
-
-    srunner_run_all(sr, CK_NORMAL);
-    number_failed = srunner_ntests_failed(sr);
+    SRunner *sr = srunner_create(suite());
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
+    srunner_run_all(sr, CK_ENV);
+    const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
-    return (number_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

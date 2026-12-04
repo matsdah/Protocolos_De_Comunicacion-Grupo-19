@@ -1,13 +1,13 @@
-#ifndef BUFFER_H_VelRDAxzvnuFmwEaR0ftrkIinkT
-#define BUFFER_H_VelRDAxzvnuFmwEaR0ftrkIinkT
+#ifndef BUFFER_H
+#define BUFFER_H
 
 #include <stdbool.h>
-#include <stdint.h>  // uint8_t
-#include <unistd.h>  // size_t, ssize_t
+#include <stdint.h>
+#include <unistd.h>
 
 /**
- * buffer.c - buffer con acceso directo (útil para I/O) que mantiene
- *            mantiene puntero de lectura y de escritura.
+ * buffer.h - buffer con acceso directo (útil para I/O) que mantiene punteros de
+ * lectura y de escritura. Origen: cátedra (Juan F. Codagnone).
  *
  *
  * Para esto se mantienen dos punteros, uno de lectura
@@ -99,52 +99,41 @@ struct buffer {
 /**
  * inicializa el buffer sin utilizar el heap
  */
-void
-buffer_init(buffer *b, const size_t n, uint8_t *data);
+void buffer_init(buffer *b, const size_t n, uint8_t *data);
 
 /**
  * Retorna un puntero donde se pueden escribir hasta `*nbytes`.
  * Se debe notificar mediante la función `buffer_write_adv'
  */
-uint8_t *
-buffer_write_ptr(buffer *b, size_t *nbyte);
-void
-buffer_write_adv(buffer *b, const ssize_t bytes);
+uint8_t *buffer_write_ptr(buffer *b, size_t *nbyte);
+void buffer_write_adv(buffer *b, const ssize_t bytes);
 
-uint8_t *
-buffer_read_ptr(buffer *b, size_t *nbyte);
-void
-buffer_read_adv(buffer *b, const ssize_t bytes);
+uint8_t *buffer_read_ptr(buffer *b, size_t *nbyte);
+void buffer_read_adv(buffer *b, const ssize_t bytes);
 
 /**
  * obtiene un byte
  */
-uint8_t
-buffer_read(buffer *b);
+uint8_t buffer_read(buffer *b);
 
 /** escribe un byte */
-void
-buffer_write(buffer *b, uint8_t c);
+void buffer_write(buffer *b, uint8_t c);
 
 /**
  * compacta el buffer
  */
-void
-buffer_compact(buffer *b);
+void buffer_compact(buffer *b);
 
 /**
  * Reinicia todos los punteros
  */
-void
-buffer_reset(buffer *b);
+void buffer_reset(buffer *b);
 
 /** retorna true si hay bytes para leer del buffer */
-bool
-buffer_can_read(buffer *b);
+bool buffer_can_read(buffer *b);
 
 /** retorna true si se pueden escribir bytes en el buffer */
-bool
-buffer_can_write(buffer *b);
+bool buffer_can_write(buffer *b);
 
 
 #endif

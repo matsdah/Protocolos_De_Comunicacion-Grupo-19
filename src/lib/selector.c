@@ -1,24 +1,24 @@
 /**
- * selector.c - un muliplexor de entrada salida
+ * selector.c - un multiplexor de entrada/salida. Origen: cátedra (Juan F. Codagnone).
  *
- * Basado en el selector de la cátedra. El grupo reemplazó select(2) por epoll(7)
- * sin cambiar selector.h (decisión 4, contratos.md §10).
+ * El grupo reemplazó select(2) por epoll(7) sin cambiar selector.h (decisión 4,
+ * contratos.md §10).
  */
-#include <stdio.h>  // perror
-#include <stdlib.h> // malloc
-#include <string.h> // memset
-#include <assert.h> // :)
-#include <errno.h>  // :)
-#include <pthread.h>
-
-#include <stdint.h> // SIZE_MAX
-#include <unistd.h>
-#include <fcntl.h>
-#include <sys/types.h>
-#include <sys/epoll.h>
-#include <sys/socket.h>
-#include <sys/signal.h>
 #include "selector.h"
+
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/epoll.h>
+#include <sys/signal.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 #define N(x) (sizeof(x)/sizeof((x)[0]))
 
@@ -87,7 +87,7 @@ selector_init(const struct selector_init  *c) {
     //    del selector.
     //    Esta interrupción es útil en entornos multi-hilos.
 
-    if (sigaction(conf.signal, &act, 0)) {
+    if(sigaction(conf.signal, &act, 0)) {
         ret = SELECTOR_IO;
         goto finally;
     }
@@ -116,7 +116,7 @@ struct item {
    uint32_t            generation;
 };
 
-/* tarea bloqueante */
+/** tarea bloqueante */
 struct blocking_job {
     /** selector dueño de la resolucion */
     fd_selector  s;
@@ -173,8 +173,8 @@ struct fdselector {
  * determina el tamaño a crecer, generando algo de slack para no tener
  * que realocar constantemente.
  */
-static
-size_t next_capacity(const size_t n) {
+static size_t
+next_capacity(const size_t n) {
     unsigned bits = 0;
     size_t tmp = n;
     while(tmp != 0) {
@@ -275,7 +275,7 @@ ensure_capacity(fd_selector s, const size_t n) {
     } else {
         // hay que agrandar...
         const size_t new_size = next_capacity(n);
-        if (new_size > SIZE_MAX/element_size) { // ver MEM07-C
+        if(new_size > SIZE_MAX/element_size) { // ver MEM07-C
             ret = SELECTOR_ENOMEM;
         } else {
             struct item *tmp = realloc(s->fds, new_size * element_size);
@@ -342,9 +342,9 @@ selector_destroy(fd_selector s) {
             s->fd_size = 0;
         }
         pthread_mutex_destroy(&s->resolution_mutex);
-        struct blocking_job* j = s->resolution_jobs;
-        while (j != NULL) {
-            struct blocking_job* aux = j;
+        struct blocking_job *j = s->resolution_jobs;
+        while(j != NULL) {
+            struct blocking_job *aux = j;
             j = j->next;
             free(aux);
         }
@@ -358,11 +358,8 @@ selector_destroy(fd_selector s) {
 #define INVALID_FD(fd)  ((fd) < 0 || (fd) >= ITEMS_MAX_SIZE)
 
 selector_status
-selector_register(fd_selector        s,
-                     const int          fd,
-                     const fd_handler  *handler,
-                     const fd_interest  interest,
-                     void *data) {
+selector_register(fd_selector s, const int fd, const fd_handler *handler,
+                  const fd_interest interest, void *data) {
     selector_status ret = SELECTOR_SUCCESS;
     // 0. validación de argumentos
     if(s == NULL || INVALID_FD(fd) || handler == NULL) {
@@ -403,8 +400,7 @@ finally:
 }
 
 selector_status
-selector_unregister_fd(fd_selector       s,
-                       const int         fd) {
+selector_unregister_fd(fd_selector s, const int fd) {
     selector_status ret = SELECTOR_SUCCESS;
 
     if(NULL == s || INVALID_FD(fd) || (size_t)fd >= s->fd_size) {
@@ -542,22 +538,22 @@ handle_block_notifications(fd_selector s) {
     // el mutex tomado, un handler que espere un lock del hilo que notifica
     // produciría un deadlock.
     pthread_mutex_lock(&s->resolution_mutex);
-    struct blocking_job* j = s->resolution_jobs;
+    struct blocking_job *j = s->resolution_jobs;
     s->resolution_jobs = 0;
     pthread_mutex_unlock(&s->resolution_mutex);
 
-    while (j != NULL) {
+    while(j != NULL) {
 
         if((size_t)j->fd < s->fd_size) {
-            struct item* item = s->fds + j->fd;
-            if (ITEM_USED(item)) {
+            struct item *item = s->fds + j->fd;
+            if(ITEM_USED(item)) {
                 key.fd = item->fd;
                 key.data = item->data;
                 item->handler->handle_block(&key);
             }
         }
 
-        struct blocking_job* aux = j;
+        struct blocking_job *aux = j;
         j = j->next;
         free(aux);
     }
@@ -565,8 +561,7 @@ handle_block_notifications(fd_selector s) {
 
 
 selector_status
-selector_notify_block(fd_selector  s,
-                 const int    fd) {
+selector_notify_block(fd_selector s, const int fd) {
     selector_status ret = SELECTOR_SUCCESS;
 
     // TODO(juan): usar un pool

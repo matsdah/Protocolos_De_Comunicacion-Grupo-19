@@ -1,12 +1,14 @@
-#include <stdbool.h>
-#include <errno.h>
-#include <string.h>
-#include <stdio.h>
-
-#include <unistd.h>
-#include <arpa/inet.h>
-
+/**
+ * netutils.c - pequeñas utilidades de red. Origen: cátedra (Juan F. Codagnone).
+ */
 #include "netutils.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
 
 #define N(x) (sizeof(x)/sizeof((x)[0]))
 
@@ -34,7 +36,7 @@ sockaddr_to_human(char *buff, const size_t buffsize,
             break;
     }
     if(handled) {
-        if (inet_ntop(addr->sa_family, p,  buff, buffsize) == 0) {
+        if(inet_ntop(addr->sa_family, p,  buff, buffsize) == 0) {
             strncpy(buff, "unknown ip", buffsize);
             buff[buffsize - 1] = 0;
         }
@@ -58,19 +60,19 @@ int
 sock_blocking_write(const int fd, buffer *b) {
         int  ret = 0;
     ssize_t  nwritten;
-	 size_t  n;
-	uint8_t *ptr;
+     size_t  n;
+    uint8_t *ptr;
 
     do {
         ptr = buffer_read_ptr(b, &n);
         nwritten = send(fd, ptr, n, MSG_NOSIGNAL);
-        if (nwritten > 0) {
+        if(nwritten > 0) {
             buffer_read_adv(b, nwritten);
         } else /* if (errno != EINTR) */ {
             ret = errno;
             break;
         }
-    } while (buffer_can_read(b));
+    } while(buffer_can_read(b));
 
     return ret;
 }
@@ -80,22 +82,21 @@ sock_blocking_copy(const int source, const int dest) {
     int ret = 0;
     char buf[4096];
     ssize_t nread;
-    while ((nread = recv(source, buf, N(buf), 0)) > 0) {
-        char* out_ptr = buf;
+    while((nread = recv(source, buf, N(buf), 0)) > 0) {
+        char *out_ptr = buf;
         ssize_t nwritten;
         do {
             nwritten = send(dest, out_ptr, nread, MSG_NOSIGNAL);
-            if (nwritten > 0) {
+            if(nwritten > 0) {
                 nread -= nwritten;
                 out_ptr += nwritten;
             } else /* if (errno != EINTR) */ {
                 ret = errno;
                 goto error;
             }
-        } while (nread > 0);
+        } while(nread > 0);
     }
     error:
 
     return ret;
 }
-

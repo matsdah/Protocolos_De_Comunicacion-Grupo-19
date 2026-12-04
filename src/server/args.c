@@ -1,22 +1,23 @@
-#include <stdio.h>     /* for printf */
-#include <stdlib.h>    /* for exit */
-#include <limits.h>    /* LONG_MIN et al */
-#include <string.h>    /* memset */
-#include <errno.h>
-#include <getopt.h>
-
+/**
+ * args.c - línea de comandos del servidor. Origen: cátedra. Dueño: Santi.
+ */
 #include "args.h"
 
+#include <errno.h>
+#include <getopt.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
 static unsigned short
-port(const char* s)
-{
-    char* end = 0;
+port(const char *s) {
+    char *end = 0;
     const long sl = strtol(s, &end, 10);
 
-    if (end == s || '\0' != *end
-        || ((LONG_MIN == sl || LONG_MAX == sl) && ERANGE == errno)
-        || sl < 0 || sl > USHRT_MAX)
-    {
+    if(end == s || '\0' != *end
+       || ((LONG_MIN == sl || LONG_MAX == sl) && ERANGE == errno)
+       || sl < 0 || sl > USHRT_MAX) {
         fprintf(stderr, "port should in in the range of 1-65536: %s\n", s);
         exit(1);
         return 1;
@@ -25,16 +26,12 @@ port(const char* s)
 }
 
 static void
-user(char* s, struct users* user)
-{
-    char* p = strchr(s, ':');
-    if (p == NULL)
-    {
+user(char *s, struct users *user) {
+    char *p = strchr(s, ':');
+    if(p == NULL) {
         fprintf(stderr, "password not found\n");
         exit(1);
-    }
-    else
-    {
+    } else {
         *p = 0;
         p++;
         user->name = s;
@@ -43,16 +40,14 @@ user(char* s, struct users* user)
 }
 
 static void
-version(void)
-{
+version(void) {
     fprintf(stderr, "EstoiSocks version 0.0\n"
             "ITBA Protocolos de Comunicación 2026/2 -- Grupo 19\n"
             "Licencia: MIT (ver LICENSE)\n");
 }
 
 static void
-usage(const char* progname)
-{
+usage(const char *progname) {
     fprintf(stderr,
             "EstoiSocks: proxy SOCKSv5\n"
             "\n"
@@ -64,18 +59,18 @@ usage(const char* progname)
             "   -N               Deshabilita los disectores de credenciales.\n"
             "   -p <SOCKS port>  Puerto entrante conexiones SOCKS.\n"
             "   -P <conf port>   Puerto entrante conexiones configuracion\n"
-            "   -u <name>:<pass> Usuario y contraseña de usuario que puede usar el proxy. Hasta 10.\n"
+            "   -u <name>:<pass> Usuario y contraseña de usuario que puede usar el proxy."
+            " Hasta 10.\n"
             "   -v               Imprime información sobre la versión versión y termina.\n"
-
             "\n",
             progname);
     exit(1);
 }
 
 void
-parse_args(const int argc, char** argv, struct socks5args* args)
-{
-    memset(args, 0, sizeof(*args)); // sobre todo para setear en null los punteros de users
+parse_args(const int argc, char **argv, struct socks5args *args) {
+    // Sobre todo para dejar en NULL los punteros de users.
+    memset(args, 0, sizeof(*args));
 
     // "::" acepta IPv4 e IPv6 (docs/decisiones.md, 9). Originalmente "0.0.0.0".
     args->socks_addr = "::";
@@ -89,62 +84,57 @@ parse_args(const int argc, char** argv, struct socks5args* args)
     int c;
     int nusers = 0;
 
-    while (true)
-    {
+    while(true) {
         int option_index = 0;
         static struct option long_options[] = {
-            {0, 0, 0, 0}
+            { 0, 0, 0, 0 },
         };
 
         c = getopt_long(argc, argv, "hl:L:Np:P:u:v", long_options, &option_index);
-        if (c == -1)
+        if(c == -1) {
             break;
+        }
 
-        switch (c)
-        {
-        case 'h':
-            usage(argv[0]);
-            break;
-        case 'l':
-            args->socks_addr = optarg;
-            break;
-        case 'L':
-            args->mng_addr = optarg;
-            break;
-        case 'N':
-            args->disectors_enabled = false;
-            break;
-        case 'p':
-            args->socks_port = port(optarg);
-            break;
-        case 'P':
-            args->mng_port = port(optarg);
-            break;
-        case 'u':
-            if (nusers >= MAX_USERS)
-            {
-                fprintf(stderr, "maximun number of command line users reached: %d.\n", MAX_USERS);
+        switch(c) {
+            case 'h':
+                usage(argv[0]);
+                break;
+            case 'l':
+                args->socks_addr = optarg;
+                break;
+            case 'L':
+                args->mng_addr = optarg;
+                break;
+            case 'N':
+                args->disectors_enabled = false;
+                break;
+            case 'p':
+                args->socks_port = port(optarg);
+                break;
+            case 'P':
+                args->mng_port = port(optarg);
+                break;
+            case 'u':
+                if(nusers >= MAX_USERS) {
+                    fprintf(stderr, "maximun number of command line users reached: %d.\n",
+                            MAX_USERS);
+                    exit(1);
+                } else {
+                    user(optarg, args->users + nusers);
+                    nusers++;
+                }
+                break;
+            case 'v':
+                version();
+                exit(0);
+            default:
+                fprintf(stderr, "unknown argument %d.\n", c);
                 exit(1);
-            }
-            else
-            {
-                user(optarg, args->users + nusers);
-                nusers++;
-            }
-            break;
-        case 'v':
-            version();
-            exit(0);
-        default:
-            fprintf(stderr, "unknown argument %d.\n", c);
-            exit(1);
         }
     }
-    if (optind < argc)
-    {
+    if(optind < argc) {
         fprintf(stderr, "argument not accepted: ");
-        while (optind < argc)
-        {
+        while(optind < argc) {
             fprintf(stderr, "%s ", argv[optind++]);
         }
         fprintf(stderr, "\n");

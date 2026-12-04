@@ -1,11 +1,15 @@
-#ifndef NETUTILS_H_CTCyWGhkVt1pazNytqIRptmAi5U
-#define NETUTILS_H_CTCyWGhkVt1pazNytqIRptmAi5U
+#ifndef NETUTILS_H
+#define NETUTILS_H
 
 #include <netinet/in.h>
 
 #include "buffer.h"
 
 #define SOCKADDR_TO_HUMAN_MIN (INET6_ADDRSTRLEN + 5 + 1)
+/**
+ * netutils.h - pequeñas utilidades de red. Origen: cátedra (Juan F. Codagnone).
+ */
+
 /**
  * Describe de forma humana un sockaddr:
  *
@@ -17,9 +21,8 @@
  * @param nport puerto en network byte order
  *
  */
-const char *
-sockaddr_to_human(char *buff, const size_t buffsize,
-                  const struct sockaddr *addr);
+const char *sockaddr_to_human(char *buff, const size_t buffsize,
+                              const struct sockaddr *addr);
 
 
 
@@ -28,8 +31,7 @@ sockaddr_to_human(char *buff, const size_t buffsize,
  *
  * Retorna 0 si se realizó sin problema y errno si hubo problemas
  */
-int
-sock_blocking_write(const int fd, buffer *b);
+int sock_blocking_write(const int fd, buffer *b);
 
 
 /**
@@ -37,7 +39,6 @@ sock_blocking_write(const int fd, buffer *b);
  *
  * Retorna 0 si se realizó sin problema y errno si hubo problemas
  */
-int
-sock_blocking_copy(const int source, const int dest);
+int sock_blocking_copy(const int source, const int dest);
 
 #endif

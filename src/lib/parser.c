@@ -1,23 +1,26 @@
+/**
+ * parser.c - pequeño motor para parsers/lexers. Origen: cátedra (Juan F. Codagnone).
+ */
+#include "parser.h"
+
+#include <assert.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
-#include "parser.h"
-
-/* CDT del parser */
+/** CDT del parser */
 struct parser {
     /** tipificación para cada caracter */
     const unsigned     *classes;
     /** definición de estados */
     const struct parser_definition *def;
 
-    /* estado actual */
+    /** estado actual */
     unsigned            state;
 
-    /* evento que se retorna */
+    /** primer evento que se retorna */
     struct parser_event e1;
-    /* evento que se retorna */
+    /** segundo evento que se retorna */
     struct parser_event e2;
 };
 
@@ -58,7 +61,7 @@ parser_feed(struct parser *p, const uint8_t c) {
 
     for(unsigned i = 0; i < n ; i++) {
         const int when = state[i].when;
-        if (state[i].when <= 0xFF) {
+        if(state[i].when <= 0xFF) {
             matched = (c == when);
         } else if(state[i].when == (int) ANY) {
             matched = true;
@@ -88,4 +91,3 @@ const unsigned *
 parser_no_classes(void) {
     return classes;
 }
-

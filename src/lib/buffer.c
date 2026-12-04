@@ -1,12 +1,12 @@
 /**
- * buffer.c - buffer con acceso directo (útil para I/O) que mantiene
- *            mantiene puntero de lectura y de escritura.
+ * buffer.c - buffer con acceso directo (útil para I/O) que mantiene punteros de
+ * lectura y de escritura. Origen: cátedra (Juan F. Codagnone).
  */
-#include <string.h>
-#include <stdint.h>
-#include <assert.h>
-
 #include "buffer.h"
+
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
 
 inline void
 buffer_reset(buffer *b) {

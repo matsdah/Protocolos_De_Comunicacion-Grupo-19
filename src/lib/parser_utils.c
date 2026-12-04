@@ -1,8 +1,11 @@
+/**
+ * parser_utils.c - factory de ciertos parsers típicos. Origen: cátedra (Juan F. Codagnone).
+ */
+#include "parser_utils.h"
+
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
-
-#include "parser_utils.h"
 
 const char *
 parser_utils_strcmpi_event(const enum string_cmp_event_types type) {
@@ -43,7 +46,7 @@ neq(struct parser_event *ret, const uint8_t c) {
     ret->data[0] = c;
 }
 
-/*
+/**
  * para comparar "foo" (length 3) necesitamos 3 + 2 estados.
  * Los útimos dos, son el sumidero de comparación fallida, y
  * el estado donde se llegó a la comparación completa.
