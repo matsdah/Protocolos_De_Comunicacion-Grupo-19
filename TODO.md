@@ -109,6 +109,10 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 - [ ] Preparar casos de prueba propios para la demo (§3)
 
 ## 10. Entrega (§3)
+> La preentrega ya se entregó. Lo pendiente de esta sección es para la entrega final, después de la
+> devolución de la cátedra.
+
+- [x] Preentrega entregada
 - [ ] Informe en PDF con las secciones **en este orden**:
   1. Índice
   2. Descripción detallada de los protocolos y aplicaciones desarrolladas
@@ -127,5 +131,5 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 - [x] Completar el legajo de Antonio Serrano en el README
 - [x] `make` compila sin warnings desde un árbol limpio (se corrigió el `-Wsign-compare` de `src/lib/parser.c`). Repetirlo con un `git clone` al generar el tarball
 - [ ] Cualquier librería/fragmento de terceros aprobado en el foro de la cátedra (§2.8) y atribuido
-- [ ] Tarball generado a partir de un `git clone` (incluye historia) y subido a Campus
+- [ ] Tarball de la entrega final generado a partir de un `git clone` (incluye historia) y subido a Campus
 - [ ] Antes de entregar, cada uno explica a los demás el módulo de otro (defensa, `docs/division-trabajo.md` §7)
