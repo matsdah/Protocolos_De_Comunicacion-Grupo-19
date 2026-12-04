@@ -9,20 +9,14 @@
 
 const char *
 parser_utils_strcmpi_event(const enum string_cmp_event_types type) {
-    const char *ret;
-
     switch(type) {
-        case STRING_CMP_MAYEQ:
-            ret = "wait(c)";
-            break;
-        case STRING_CMP_EQ:
-            ret = "eq(c)";
-            break;
-        case STRING_CMP_NEQ:
-            ret = "neq(c)";
-            break;
+        case STRING_CMP_MAYEQ: return "wait(c)";
+        case STRING_CMP_EQ:    return "eq(c)";
+        case STRING_CMP_NEQ:   return "neq(c)";
     }
-    return ret;
+    // Sin default: así -Wswitch avisa si se agrega un evento. Un valor fuera del enum
+    // retornaba un puntero sin inicializar.
+    return "unknown(c)";
 }
 
 static void

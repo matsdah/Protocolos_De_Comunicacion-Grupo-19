@@ -64,7 +64,8 @@ src/server ─► src/shared ─► src/lib
 
 - `src/lib/`: librerías de la cátedra (Codagnone): `selector` (multiplexor + notificación de trabajos
   bloqueantes por señal), `stm` (máquina de estados), `buffer`, `parser`, `netutils`. El grupo las
-  modificó (`selector.c`, `stm` con `on_timeout`, un cast en `parser.c`, includes); ver `contratos.md`
+  modificó (`selector.c`, `stm` con `on_timeout`, un cast en `parser.c`, un valor por defecto en
+  `parser_utils.c`, includes); ver `contratos.md`
   §10. `selector.h` no cambia aunque el interior use `epoll`.
 - `src/shared/mng_proto.h`: único header común a servidor y cliente (constantes del protocolo de
   administración: texto por líneas `\r\n`, `+OK` / `-ERR`, listas terminadas en `.`).
