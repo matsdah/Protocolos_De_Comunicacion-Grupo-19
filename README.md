@@ -94,9 +94,7 @@ Archivos que escribe en el directorio actual:
 ```sh
 export SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto
 ./bin/client                         # interactivo
-printf 'METRICS
-USERS
-' | ./bin/client   # automatizado
+printf 'METRICS\nUSERS\n' | ./bin/client   # automatizado
 ```
 
 Opciones: `-L <dir>` y `-P <puerto>` (por defecto `127.0.0.1:8080`), `-h` y `-v`. Código de salida:
