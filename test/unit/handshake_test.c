@@ -1,3 +1,6 @@
+/**
+ * handshake_test.c - pruebas de handshake.c. Dueño: Tony.
+ */
 #include <arpa/inet.h>
 #include <check.h>
 #include <signal.h>
@@ -19,7 +22,7 @@
 #include "tests.h"
 #include "users.h"
 
-/*
+/**
  * Pruebas de handshake.c con un struct conn armado a mano: sin sockets de cliente ni
  * selector (contratos.md §11). Cuando una prueba necesita un origen, es un socket TCP
  * conectado por loopback (R-15). Se verifican los tres efectos de cada respuesta: los
@@ -36,7 +39,7 @@ static char log_path[] = "/tmp/handshake_test_XXXXXX";
 
 /* ---- entorno ------------------------------------------------------------------ */
 
-/* Lo que setup() ya tomó. release() libera exactamente eso, en orden inverso (R-25). */
+/** Lo que setup() ya tomó. release() libera exactamente eso, en orden inverso (R-25). */
 static bool file_ready, log_ready, users_ready;
 
 static void
@@ -232,7 +235,7 @@ START_TEST(test_hello_userpass) {
 }
 END_TEST
 
-/* sin 0x00 permitido (valor por defecto) y sin 0x02 ofrecido: 0xFF y LINGER */
+/** sin 0x00 permitido (valor por defecto) y sin 0x02 ofrecido: 0xFF y LINGER */
 START_TEST(test_hello_no_acceptable) {
     struct conn *c = new_conn();
     const uint8_t hello[] = { 0x05, 0x01, 0x00 };
@@ -248,7 +251,7 @@ START_TEST(test_hello_no_acceptable) {
 }
 END_TEST
 
-/* allow_no_auth se lee al elegir: un SET vale para la conexión siguiente */
+/** allow_no_auth se lee al elegir: un SET vale para la conexión siguiente */
 START_TEST(test_hello_reads_config_now) {
     const uint8_t hello[] = { 0x05, 0x01, 0x00 };
     struct conn *a = new_conn();
@@ -281,7 +284,7 @@ START_TEST(test_hello_incomplete) {
 }
 END_TEST
 
-/* no es SOCKSv5: se cierra sin responder */
+/** no es SOCKSv5: se cierra sin responder */
 START_TEST(test_hello_invalid) {
     struct conn *c = new_conn();
     const uint8_t hello[] = { 0x04, 0x01, 0x00 };
@@ -294,7 +297,7 @@ START_TEST(test_hello_invalid) {
 }
 END_TEST
 
-/* lo que llega pegado al saludo queda para REQUEST_READ (after_event lo procesa) */
+/** lo que llega pegado al saludo queda para REQUEST_READ (after_event lo procesa) */
 START_TEST(test_hello_leaves_request_bytes) {
     ck_assert_int_eq(config_set("allow_no_auth", "true"), CONFIG_OK);
     struct conn *c = new_conn();
@@ -311,7 +314,7 @@ END_TEST
 
 /* ---- pedido ------------------------------------------------------------------- */
 
-/* BIND: 0x07 después de leer el pedido completo; se registra y se cuenta */
+/** BIND: 0x07 después de leer el pedido completo; se registra y se cuenta */
 START_TEST(test_request_cmd_not_supported) {
     struct conn *c = new_conn();
     const uint8_t req[] = { 0x05, 0x02, 0x00, 0x01, 1, 2, 3, 4, 0x00, 0x50 };
@@ -332,7 +335,7 @@ START_TEST(test_request_cmd_not_supported) {
 }
 END_TEST
 
-/* ATYP desconocido: 0x08, sin pedido válido */
+/** ATYP desconocido: 0x08, sin pedido válido */
 START_TEST(test_request_atyp_not_supported) {
     struct conn *c = new_conn();
     const uint8_t req[] = { 0x05, 0x01, 0x00, 0x05, 1, 2, 3, 4, 0x00, 0x50 };
@@ -382,7 +385,7 @@ START_TEST(test_request_incomplete) {
 }
 END_TEST
 
-/* sin pool de DNS (o con la cola llena) se responde 0x01; el registro lleva el FQDN */
+/** sin pool de DNS (o con la cola llena) se responde 0x01; el registro lleva el FQDN */
 START_TEST(test_request_fqdn_resolver_unavailable) {
     struct conn *c = new_conn();
     const uint8_t req[] = { 0x05, 0x01, 0x00, 0x03, 11, 'e', 'x', 'a', 'm', 'p', 'l', 'e',
@@ -397,12 +400,13 @@ START_TEST(test_request_fqdn_resolver_unavailable) {
     ck_assert_ptr_null(c->dns_job);
     char log[4096];
     ck_assert_int_eq(read_log(log, sizeof(log)), 1);
-    ck_assert_ptr_nonnull(strstr(log, "\tREJECT\t7\t-\t192.0.2.50:53882\texample.org:443\t-\t01\t"));
+    ck_assert_ptr_nonnull(strstr(log, "\tREJECT\t7\t-\t192.0.2.50:53882"
+                                      "\texample.org:443\t-\t01\t"));
     free_conn(c);
 }
 END_TEST
 
-/* el CMD se revisa antes de resolver: un BIND con FQDN no llega al DNS */
+/** el CMD se revisa antes de resolver: un BIND con FQDN no llega al DNS */
 START_TEST(test_request_cmd_checked_before_resolving) {
     struct conn *c = new_conn();
     const uint8_t req[] = { 0x05, 0x03, 0x00, 0x03, 3, 'a', '.', 'b', 0x00, 0x35 };
@@ -420,8 +424,10 @@ END_TEST
 
 /* ---- autenticación (RFC 1929) ------------------------------------------------ */
 
-/* 01 | 04 "juan" | 06 "s3cr3t" */
-static const uint8_t AUTH_JUAN[] = { 0x01, 0x04, 'j', 'u', 'a', 'n', 0x06, 's', '3', 'c', 'r', '3', 't' };
+/** 01 | 04 "juan" | 06 "s3cr3t" */
+static const uint8_t AUTH_JUAN[] = {
+    0x01, 0x04, 'j', 'u', 'a', 'n', 0x06, 's', '3', 'c', 'r', '3', 't',
+};
 
 static uint64_t
 auth_failed(void) {
@@ -430,7 +436,7 @@ auth_failed(void) {
     return m.auth_failed;
 }
 
-/* credenciales válidas: 01 00, autenticado, el nombre copiado, sin métrica ni registro */
+/** credenciales válidas: 01 00, autenticado, el nombre copiado, sin métrica ni registro */
 START_TEST(test_auth_ok) {
     struct conn *c = new_conn();
     auth_read_init(c);
@@ -450,7 +456,7 @@ START_TEST(test_auth_ok) {
 }
 END_TEST
 
-/*
+/**
  * La contraseña no queda en el parser después de validarla. Se exige antes que se haya
  * validado: un parser sin usar ya está en cero.
  */
@@ -468,7 +474,7 @@ START_TEST(test_auth_wipes_password) {
 }
 END_TEST
 
-/*
+/**
  * Contraseña equivocada: 01 01, sin autenticar, una métrica y una línea AUTH_FAIL con el
  * nombre que se intentó; después se cierra (RFC 1929 §2).
  */
@@ -492,7 +498,7 @@ START_TEST(test_auth_bad_password) {
 }
 END_TEST
 
-/* usuario que no existe: lo mismo, con el nombre que se intentó */
+/** usuario que no existe: lo mismo, con el nombre que se intentó */
 START_TEST(test_auth_unknown_user) {
     static const uint8_t msg[] = { 0x01, 0x03, 'a', 'n', 'a', 0x06, 's', '3', 'c', 'r', '3', 't' };
     struct conn *c = new_conn();
@@ -512,7 +518,7 @@ START_TEST(test_auth_unknown_user) {
 }
 END_TEST
 
-/*
+/**
  * La contraseña se compara con su largo: "s3cr3t" seguido de un byte cero y más bytes no es
  * "s3cr3t" (users.h).
  */
@@ -531,7 +537,7 @@ START_TEST(test_auth_compares_with_length) {
 }
 END_TEST
 
-/*
+/**
  * Un nombre con un byte cero nunca es un usuario (decisión 18: ASCII imprimible), así que
  * falla: se responde, se cuenta y se registra AUTH_FAIL. Qué nombre aparece no se verifica:
  * hoy sale cortado en el cero (R-29, pendiente). Con R-29 resuelto, esta prueba tiene que
@@ -556,7 +562,7 @@ START_TEST(test_auth_name_with_zero_byte) {
 }
 END_TEST
 
-/* mensaje incompleto: espera, sin escribir, contar ni registrar */
+/** mensaje incompleto: espera, sin escribir, contar ni registrar */
 START_TEST(test_auth_incomplete) {
     struct conn *c = new_conn();
     auth_read_init(c);
@@ -572,7 +578,7 @@ START_TEST(test_auth_incomplete) {
 }
 END_TEST
 
-/* mal formado (VER 0x05): se cierra sin responder; no son credenciales, no se cuenta */
+/** mal formado (VER 0x05): se cierra sin responder; no son credenciales, no se cuenta */
 START_TEST(test_auth_malformed) {
     static const uint8_t msg[] = { 0x05, 0x04, 'j', 'u', 'a', 'n' };
     struct conn *c = new_conn();
@@ -588,7 +594,7 @@ START_TEST(test_auth_malformed) {
 }
 END_TEST
 
-/* lo que llega pegado a la autenticación (el pedido) queda para REQUEST_READ */
+/** lo que llega pegado a la autenticación (el pedido) queda para REQUEST_READ */
 START_TEST(test_auth_leaves_request_bytes) {
     static const uint8_t req[] = { 0x05, 0x01, 0x00, 0x01, 127, 0, 0, 1, 0, 80 };
     struct conn *c = new_conn();
@@ -602,7 +608,7 @@ START_TEST(test_auth_leaves_request_bytes) {
 }
 END_TEST
 
-/* sin lugar para la respuesta (error de programación): CONN_ERROR, sin contar ni registrar */
+/** sin lugar para la respuesta (error de programación): CONN_ERROR, sin contar ni registrar */
 START_TEST(test_auth_without_room_is_error) {
     static const uint8_t msg[] = { 0x01, 0x04, 'j', 'u', 'a', 'n', 0x04, 'm', 'a', 'l', 'a' };
     struct conn *c = new_conn();
@@ -640,7 +646,7 @@ START_TEST(test_fail_replies_counts_and_logs) {
 }
 END_TEST
 
-/* handshake_fail nunca responde éxito ni un código fuera del RFC: responde 0x01 */
+/** handshake_fail nunca responde éxito ni un código fuera del RFC: responde 0x01 */
 START_TEST(test_fail_never_success) {
     const unsigned codes[] = { SOCKS_REPLY_SUCCEEDED, SOCKS_REPLY_COUNT, 0xFF };
     for(size_t i = 0; i < N(codes); i++) {
@@ -656,7 +662,7 @@ START_TEST(test_fail_never_success) {
 }
 END_TEST
 
-/* BND.ADDR y BND.PORT: la dirección local del socket conectado al origen (getsockname) */
+/** BND.ADDR y BND.PORT: la dirección local del socket conectado al origen (getsockname) */
 START_TEST(test_succeed_reports_bound_address) {
     struct conn *c = new_conn();
     const int peer = connect_origin(c);
@@ -683,7 +689,7 @@ START_TEST(test_succeed_reports_bound_address) {
 }
 END_TEST
 
-/* sin origen no hay éxito que anunciar: 0x01, sin connected, cuenta como rechazo (R-15) */
+/** sin origen no hay éxito que anunciar: 0x01, sin connected, cuenta como rechazo (R-15) */
 START_TEST(test_succeed_without_origin_rejects) {
     struct conn *c = new_conn();
 
@@ -703,7 +709,7 @@ START_TEST(test_succeed_without_origin_rejects) {
 }
 END_TEST
 
-/*
+/**
  * Un fd del que no sale una dirección IP local: getsockname falla (una tubería) o
  * devuelve otra familia (AF_UNIX). En ningún caso se informa 0.0.0.0:0 como éxito.
  */
@@ -719,7 +725,7 @@ START_TEST(test_succeed_without_local_address_rejects) {
         const uint8_t expected[] = { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
         ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
         ck_assert(!c->connected);
-        free_conn(c);                           /* cierra fds[i][0] */
+        free_conn(c);                           // cierra fds[i][0]
         close(fds[i][1]);
     }
     ck_assert_uint_eq(replies(SOCKS_REPLY_SUCCEEDED), 0);
@@ -727,7 +733,7 @@ START_TEST(test_succeed_without_local_address_rejects) {
 }
 END_TEST
 
-/* sin lugar para la respuesta (error de programación): CONN_ERROR, sin contar ni registrar */
+/** sin lugar para la respuesta (error de programación): CONN_ERROR, sin contar ni registrar */
 START_TEST(test_reply_without_room_is_error) {
     struct conn *c = new_conn();
     const int peer = connect_origin(c);
@@ -754,7 +760,7 @@ START_TEST(test_reply_write_done) {
 
     ck_assert_uint_eq(reply_write_done(ok), CONN_COPY);
     ck_assert_uint_eq(reply_write_done(bad), CONN_LINGER);
-    /* recién creada: reply vale 0 por el calloc, pero no hubo éxito */
+    // recién creada: reply vale 0 por el calloc, pero no hubo éxito
     ck_assert_uint_eq(reply_write_done(fresh), CONN_LINGER);
     close(peer);
     free_conn(ok);
@@ -776,7 +782,7 @@ END_TEST
 
 /* ---- resolve_done con un job real ---------------------------------------------- */
 
-/*
+/**
  * Un selector y un pool de un hilo de verdad: el aviso llega como en conn.c. dns_fds[0] es
  * el "cliente": el aviso viaja por su número.
  */
@@ -854,7 +860,7 @@ dns_teardown(void) {
     dns_release();
 }
 
-/*
+/**
  * Pedido con FQDN "127.0.0.1" (getaddrinfo lo resuelve sin DNS): queda en RESOLVING con un
  * job; al llegar el aviso, resolve_done lo retira (dns_job en NULL), entrega la lista a
  * connect_ctx y llama a connect_start. Para no depender de conn.c, la candidata es la
@@ -875,7 +881,7 @@ resolving_conn(void) {
 
     ck_assert_uint_eq(request_read_process(c), CONN_RESOLVING);
     ck_assert_ptr_nonnull(c->dns_job);
-    for(int i = 0; i < 100 && !dns_arrived; i++) {      /* hasta 5 s: solo detecta un cuelgue */
+    for(int i = 0; i < 100 && !dns_arrived; i++) {      // hasta 5 s: solo detecta un cuelgue
         ck_assert_int_eq(selector_select(dns_selector), SELECTOR_SUCCESS);
     }
     ck_assert_msg(dns_arrived, "el aviso del resolver no llegó");
@@ -887,23 +893,24 @@ START_TEST(test_resolve_done_connects_to_result) {
     inet_pton(AF_INET, "127.0.0.1", &mng.sin_addr);
     policy_set_management((const struct sockaddr *)&mng);
     struct conn *c = resolving_conn();
-    c->deadline = clock_now_ms() + 60 * 1000;           /* como lo fija conn.c al llegar */
+    c->deadline = clock_now_ms() + 60 * 1000;           // como lo fija conn.c al llegar
 
     const unsigned next = resolve_done(c);
     ck_assert_ptr_null(c->dns_job);
-    ck_assert_ptr_nonnull(c->connect.resolved);         /* la lista es de connect_ctx */
-    ck_assert_int_eq(c->origin_fd, -1);                 /* no se creó ningún socket */
+    ck_assert_ptr_nonnull(c->connect.resolved);         // la lista es de connect_ctx
+    ck_assert_int_eq(c->origin_fd, -1);                 // no se creó ningún socket
     const uint8_t expected[] = { 0x05, 0x02, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
     ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
     ck_assert_uint_eq(next, CONN_REPLY_WRITE);
     char log[4096];
     ck_assert_int_eq(read_log(log, sizeof(log)), 1);
-    ck_assert_ptr_nonnull(strstr(log, "\tREJECT\t7\t-\t192.0.2.50:53882\t127.0.0.1:80\t127.0.0.1:80\t02\t"));
+    ck_assert_ptr_nonnull(strstr(log, "\tREJECT\t7\t-\t192.0.2.50:53882"
+                                      "\t127.0.0.1:80\t127.0.0.1:80\t02\t"));
     free_conn(c);
 }
 END_TEST
 
-/*
+/**
  * El aviso llega con el plazo del DNS ya vencido, antes de que conn_tick lo vea (main.c
  * atiende el selector primero): se responde 0x01, como resolve_timeout, se retira el job,
  * se libera la lista (no pasa a connect_ctx) y no se considera ninguna candidata (R-38).
@@ -914,7 +921,7 @@ START_TEST(test_resolve_done_after_deadline) {
 
     const unsigned next = resolve_done(c);
     ck_assert_ptr_null(c->dns_job);
-    ck_assert_ptr_null(c->connect.resolved);            /* la lista ya se liberó */
+    ck_assert_ptr_null(c->connect.resolved);            // la lista ya se liberó
     ck_assert_int_eq(c->origin_fd, -1);
     const uint8_t expected[] = { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
     ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
@@ -928,7 +935,7 @@ END_TEST
 
 /* ---- suite -------------------------------------------------------------------- */
 
-Suite *
+static Suite *
 suite(void) {
     Suite *s = suite_create("handshake");
 
@@ -992,11 +999,9 @@ suite(void) {
 int
 main(void) {
     SRunner *sr = srunner_create(suite());
-    int number_failed;
-
-    /* CK_ENV: igual que CK_NORMAL salvo que CK_VERBOSITY indique otra cosa */
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);
-    number_failed = srunner_ntests_failed(sr);
+    const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
-    return (number_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

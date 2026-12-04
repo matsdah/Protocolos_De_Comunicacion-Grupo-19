@@ -1,3 +1,6 @@
+/**
+ * mng_cmd_test.c - pruebas de mng_cmd.c. Dueño: Mats.
+ */
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
@@ -243,7 +246,8 @@ suite(void) {
 int
 main(void) {
     SRunner *sr = srunner_create(suite());
-    srunner_run_all(sr, CK_NORMAL);
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
+    srunner_run_all(sr, CK_ENV);
     const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
     return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

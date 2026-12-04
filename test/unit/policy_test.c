@@ -1,3 +1,6 @@
+/**
+ * policy_test.c - pruebas de policy.c. Dueño: Tony.
+ */
 #include <arpa/inet.h>
 #include <check.h>
 #include <stdlib.h>
@@ -6,7 +9,7 @@
 #include "policy.h"
 #include "tests.h"
 
-/*
+/**
  * Pruebas de los destinos prohibidos (decisión 15, policy.h).
  *
  * policy guarda estado: cada prueba fija la administración antes de consultar, así
@@ -50,8 +53,10 @@ allows(const char *ip, const uint16_t port) {
     return policy_allows((const struct sockaddr *)&d);
 }
 
-#define ASSERT_DENIED(ip, port)  ck_assert_msg(!allows((ip), (port)), "%s:%u debía rechazarse", (ip), (port))
-#define ASSERT_ALLOWED(ip, port) ck_assert_msg(allows((ip), (port)), "%s:%u debía permitirse", (ip), (port))
+#define ASSERT_DENIED(ip, port) \
+    ck_assert_msg(!allows((ip), (port)), "%s:%u debía rechazarse", (ip), (port))
+#define ASSERT_ALLOWED(ip, port) \
+    ck_assert_msg(allows((ip), (port)), "%s:%u debía permitirse", (ip), (port))
 
 /* ---- regla 1: misma IP y puerto ----------------------------------------------- */
 
@@ -61,7 +66,7 @@ START_TEST(test_same_ip_and_port_denied) {
 }
 END_TEST
 
-/* la forma mapeada es la misma dirección, en cualquiera de los dos lados */
+/** la forma mapeada es la misma dirección, en cualquiera de los dos lados */
 START_TEST(test_mapped_form_denied) {
     set_mng("127.0.0.1");
     ASSERT_DENIED("::ffff:127.0.0.1", MNG_PORT);
@@ -73,12 +78,12 @@ END_TEST
 START_TEST(test_ipv6_management_denied) {
     set_mng("::1");
     ASSERT_DENIED("::1", MNG_PORT);
-    /* una administración solo en ::1 no recibe conexiones a 127.0.0.1 */
+    // una administración solo en ::1 no recibe conexiones a 127.0.0.1
     ASSERT_ALLOWED("127.0.0.1", MNG_PORT);
 }
 END_TEST
 
-/* otro puerto: se permite. 36895 = 0x901F es 8080 con los bytes invertidos */
+/** otro puerto: se permite. 36895 = 0x901F es 8080 con los bytes invertidos */
 START_TEST(test_other_port_allowed) {
     set_mng("127.0.0.1");
     ASSERT_ALLOWED("127.0.0.1", MNG_PORT + 1);
@@ -87,7 +92,7 @@ START_TEST(test_other_port_allowed) {
 }
 END_TEST
 
-/* con una administración en una IP concreta, otra IP del mismo puerto no la alcanza */
+/** con una administración en una IP concreta, otra IP del mismo puerto no la alcanza */
 START_TEST(test_other_ip_allowed) {
     set_mng("127.0.0.1");
     ASSERT_ALLOWED("127.0.0.2", MNG_PORT);
@@ -115,7 +120,7 @@ END_TEST
 
 /* ---- regla 3, limitada a loopback (R-11) ---------------------------------------- */
 
-/* comodín IPv4: acepta todo 127.0.0.0/8, pero no IPv6 */
+/** comodín IPv4: acepta todo 127.0.0.0/8, pero no IPv6 */
 START_TEST(test_ipv4_wildcard_loopback_denied) {
     set_mng("0.0.0.0");
     ASSERT_DENIED("127.0.0.1", MNG_PORT);
@@ -126,7 +131,7 @@ START_TEST(test_ipv4_wildcard_loopback_denied) {
 }
 END_TEST
 
-/* comodín IPv6 con IPV6_V6ONLY en 0 (listener.c): acepta también IPv4 */
+/** comodín IPv6 con IPV6_V6ONLY en 0 (listener.c): acepta también IPv4 */
 START_TEST(test_ipv6_wildcard_loopback_denied) {
     set_mng("::");
     ASSERT_DENIED("::1", MNG_PORT);
@@ -145,7 +150,7 @@ END_TEST
 
 /* ---- casos límite --------------------------------------------------------------- */
 
-/* sin administración registrada no hay nada que proteger */
+/** sin administración registrada no hay nada que proteger */
 START_TEST(test_no_management_allows) {
     policy_set_management(NULL);
     ASSERT_ALLOWED("127.0.0.1", MNG_PORT);
@@ -153,7 +158,7 @@ START_TEST(test_no_management_allows) {
 }
 END_TEST
 
-/* un destino que no es IP se rechaza: connect.c solo consulta direcciones IP */
+/** un destino que no es IP se rechaza: connect.c solo consulta direcciones IP */
 START_TEST(test_invalid_destination_denied) {
     set_mng("127.0.0.1");
     ck_assert_msg(!policy_allows(NULL), "NULL debía rechazarse");
@@ -164,7 +169,7 @@ START_TEST(test_invalid_destination_denied) {
 }
 END_TEST
 
-/* también sin administración registrada (R-12) */
+/** también sin administración registrada (R-12) */
 START_TEST(test_invalid_destination_denied_without_management) {
     policy_set_management(NULL);
     ck_assert_msg(!policy_allows(NULL), "NULL debía rechazarse");
@@ -175,7 +180,7 @@ START_TEST(test_invalid_destination_denied_without_management) {
 }
 END_TEST
 
-/* policy guarda una copia: cambiar después lo que se le pasó no la afecta */
+/** policy guarda una copia: cambiar después lo que se le pasó no la afecta */
 START_TEST(test_management_address_is_copied) {
     struct sockaddr_storage m = sa("127.0.0.1", MNG_PORT);
     policy_set_management((const struct sockaddr *)&m);
@@ -186,7 +191,7 @@ END_TEST
 
 /* ---- suite -------------------------------------------------------------------- */
 
-Suite *
+static Suite *
 suite(void) {
     Suite *s = suite_create("policy");
 
@@ -222,11 +227,9 @@ suite(void) {
 int
 main(void) {
     SRunner *sr = srunner_create(suite());
-    int number_failed;
-
-    /* CK_ENV: igual que CK_NORMAL salvo que CK_VERBOSITY indique otra cosa */
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);
-    number_failed = srunner_ntests_failed(sr);
+    const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
-    return (number_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

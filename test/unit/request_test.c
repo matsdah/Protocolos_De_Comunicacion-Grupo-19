@@ -1,3 +1,6 @@
+/**
+ * request_test.c - pruebas de request.c. Dueño: Tony.
+ */
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
@@ -5,7 +8,7 @@
 #include "request.h"
 #include "tests.h"
 
-/*
+/**
  * Pruebas del pedido SOCKSv5 (RFC 1928 §4).
  *
  * En cada prueba la primera aserción es la de su objetivo (el contenido del pedido,
@@ -70,7 +73,7 @@ build(uint8_t *dst, const uint8_t cmd, const uint8_t atyp,
 static const uint8_t IP4[4]   = { 127, 0, 0, 1 };
 static const uint8_t IP6[16]  = { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01 };
 static const char    NAME[]   = "example.org";
-/* datos que el cliente puede mandar pegados al pedido: son del túnel */
+/** datos que el cliente puede mandar pegados al pedido: son del túnel */
 static const uint8_t EXTRA[]  = { 'G', 'E', 'T', ' ', '/', '\r', '\n' };
 
 /** parsea `msg` de una vez sobre un pedido nuevo */
@@ -147,13 +150,13 @@ START_TEST(test_fqdn) {
 }
 END_TEST
 
-/* FQDN de 255 bytes, el máximo de un byte de largo: pedido de 262 bytes exactos */
+/** FQDN de 255 bytes, el máximo de un byte de largo: pedido de 262 bytes exactos */
 START_TEST(test_fqdn_max_len) {
     uint8_t name[255], msg[300], raw[CAP];
     memset(name, 'a', sizeof(name));
     size_t n = build(msg, SOCKS_CMD_CONNECT, SOCKS_ATYP_FQDN, name, sizeof(name), 80);
     ck_assert_uint_eq(n, 262);
-    msg[n++] = 0xAA;  /* primer byte del túnel */
+    msg[n++] = 0xAA;  // primer byte del túnel
     buffer b;
     struct socks_request out = { 0 };
     struct request_parser p;
@@ -166,7 +169,7 @@ START_TEST(test_fqdn_max_len) {
 }
 END_TEST
 
-/* el contrato solo rechaza el nombre vacío o con un cero: el resto lo decide el DNS */
+/** el contrato solo rechaza el nombre vacío o con un cero: el resto lo decide el DNS */
 START_TEST(test_fqdn_any_nonzero_byte) {
     const uint8_t name[] = { 'a', ' ', 0x01, '\n', 0x7F, 0x80, 0xFF, '.' };
     uint8_t msg[64], raw[CAP];
@@ -182,7 +185,7 @@ START_TEST(test_fqdn_any_nonzero_byte) {
 }
 END_TEST
 
-/* DST.PORT llega en orden de red: un puerto asimétrico distingue el orden */
+/** DST.PORT llega en orden de red: un puerto asimétrico distingue el orden */
 START_TEST(test_port_byte_order) {
     const uint16_t ports[] = { 1, 80, 8080, 0x1234, 0xFF00, 0xFFFF, 0 };
     for(size_t i = 0; i < N(ports); i++) {
@@ -199,7 +202,7 @@ START_TEST(test_port_byte_order) {
 }
 END_TEST
 
-/* CMD distinto de CONNECT no es error de parseo: lo rechaza handshake.c con 0x07 */
+/** CMD distinto de CONNECT no es error de parseo: lo rechaza handshake.c con 0x07 */
 START_TEST(test_cmd_not_connect_is_parsed) {
     const uint8_t cmds[] = { SOCKS_CMD_BIND, SOCKS_CMD_UDP_ASSOCIATE, 0x00, 0x09, 0xFF };
     for(size_t i = 0; i < N(cmds); i++) {
@@ -216,7 +219,7 @@ START_TEST(test_cmd_not_connect_is_parsed) {
 }
 END_TEST
 
-/* init no deja datos de un pedido anterior */
+/** init no deja datos de un pedido anterior */
 START_TEST(test_init_clears_request) {
     struct socks_request out = { 0 };
     memset(&out, 0xAB, sizeof(out));
@@ -231,7 +234,7 @@ END_TEST
 
 /* ---- fragmentación y bytes sobrantes ------------------------------------------ */
 
-/* cada tipo de dirección, partido en dos en cada posición posible */
+/** cada tipo de dirección, partido en dos en cada posición posible */
 START_TEST(test_split_at_every_position) {
     uint8_t msgs[3][300];
     size_t lens[3];
@@ -284,7 +287,7 @@ START_TEST(test_one_byte_at_a_time) {
 }
 END_TEST
 
-/* lo que llega pegado al pedido es del túnel: queda intacto y en orden */
+/** lo que llega pegado al pedido es del túnel: queda intacto y en orden */
 START_TEST(test_leftover_bytes_untouched) {
     uint8_t msg[64], raw[CAP];
     size_t n = build(msg, SOCKS_CMD_CONNECT, SOCKS_ATYP_IPV4, IP4, sizeof(IP4), 80);
@@ -364,7 +367,7 @@ START_TEST(test_bad_version) {
 }
 END_TEST
 
-/* RFC 1928 §4: RSV vale X'00' (R-05) */
+/** RFC 1928 §4: RSV vale X'00' (R-05) */
 START_TEST(test_rsv_not_zero) {
     const uint8_t rsvs[] = { 0x01, 0x80, 0xFF };
     for(size_t i = 0; i < N(rsvs); i++) {
@@ -400,7 +403,7 @@ START_TEST(test_unknown_atyp) {
 }
 END_TEST
 
-/* el error se detecta aunque el ATYP inválido llegue en otra lectura */
+/** el error se detecta aunque el ATYP inválido llegue en otra lectura */
 START_TEST(test_unknown_atyp_split) {
     uint8_t raw[CAP];
     buffer b;
@@ -434,7 +437,7 @@ START_TEST(test_fqdn_empty) {
 }
 END_TEST
 
-/* un cero al principio, en el medio o al final del nombre */
+/** un cero al principio, en el medio o al final del nombre */
 START_TEST(test_fqdn_with_zero) {
     const size_t positions[] = { 0, 3, 10 };
     for(size_t i = 0; i < N(positions); i++) {
@@ -471,7 +474,7 @@ END_TEST
 
 /* ---- suite -------------------------------------------------------------------- */
 
-Suite *
+static Suite *
 suite(void) {
     Suite *s = suite_create("request");
 
@@ -511,11 +514,9 @@ suite(void) {
 int
 main(void) {
     SRunner *sr = srunner_create(suite());
-    int number_failed;
-
-    /* CK_ENV: igual que CK_NORMAL salvo que CK_VERBOSITY indique otra cosa */
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);
-    number_failed = srunner_ntests_failed(sr);
+    const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
-    return (number_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -1,3 +1,6 @@
+/**
+ * config_test.c - pruebas de config.c. Dueño: Santi.
+ */
 #include <check.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -222,7 +225,8 @@ suite(void) {
 int
 main(void) {
     SRunner *sr = srunner_create(suite());
-    srunner_run_all(sr, CK_NORMAL);
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
+    srunner_run_all(sr, CK_ENV);
     const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
     return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

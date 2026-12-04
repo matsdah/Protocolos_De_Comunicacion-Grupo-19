@@ -1,5 +1,5 @@
-/*
- * Pruebas del pool del resolver (resolver.h) con un selector real y sin red.
+/**
+ * resolver_test.c - pruebas de resolver.c con un selector real y sin red. Dueño: Tony.
  *
  * Como selector_test.c, incluye resolver.c: antes, cuatro macros cambian las funciones que
  * usa por las de juguete de este archivo. Así se controla, desde la prueba:
@@ -14,9 +14,8 @@
  * cada cambio en `fk` se avisa con fk_cond (R-34). Las esperas son con condiciones; el plazo
  * solo detecta un cuelgue: si vence, la espera falla aunque la condición ya se cumpla.
  */
-#include <check.h>
-
 #include <arpa/inet.h>
+#include <check.h>
 #include <dirent.h>
 #include <errno.h>
 #include <netdb.h>
@@ -67,24 +66,24 @@ static pthread_mutex_t fk_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  fk_cond  = PTHREAD_COND_INITIALIZER;
 
 static struct {
-    /* getaddrinfo */
-    bool     hold;              /* los hilos esperan dentro hasta que se suelte */
-    unsigned entered;           /* llamadas que empezaron */
-    unsigned returned;          /* llamadas que terminaron */
-    char     hosts[8][64];      /* hosts recibidos, en orden */
-    char     service[16];       /* el último */
-    struct addrinfo hints;      /* las últimas */
+    // getaddrinfo
+    bool     hold;              // los hilos esperan dentro hasta que se suelte
+    unsigned entered;           // llamadas que empezaron
+    unsigned returned;          // llamadas que terminaron
+    char     hosts[8][64];      // hosts recibidos, en orden
+    char     service[16];       // el último
+    struct addrinfo hints;      // las últimas
     bool     hints_null;
-    bool     signals_blocked;   /* todas las señales probadas, bloqueadas en el hilo */
-    /* listas */
+    bool     signals_blocked;   // todas las señales probadas, bloqueadas en el hilo
+    // listas
     int      lists_alive;
-    /* selector_notify_block */
-    unsigned enomem_left;       /* cuántas veces más responde SELECTOR_ENOMEM */
+    // selector_notify_block
+    unsigned enomem_left;       // cuántas veces más responde SELECTOR_ENOMEM
     unsigned notify_calls;
     unsigned notify_delivered;
-    /* pthread_create */
+    // pthread_create
     unsigned create_calls;
-    unsigned create_fail_at;    /* 0: nunca */
+    unsigned create_fail_at;    // 0: nunca
     unsigned joins;
     unsigned detaches;
     /*
@@ -96,7 +95,7 @@ static struct {
      * desarma antes de usar otro.
      */
     bool     armed;
-    unsigned stop_mark;         /* joins + detaches al armar */
+    unsigned stop_mark;         // joins + detaches al armar
     unsigned notify_after_stop;
 } fk;
 
@@ -152,7 +151,7 @@ all_signals_blocked(void) {
     return true;
 }
 
-/*
+/**
  * "falla" -> EAI_NONAME. "doble" -> ::1 y después 127.0.0.1. Cualquier otro -> 127.0.0.1.
  */
 int
@@ -210,7 +209,7 @@ fake_freeaddrinfo(struct addrinfo *res) {
     }
     while(res != NULL) {
         struct addrinfo *next = res->ai_next;
-        free(res);      /* el addrinfo es el primer campo del nodo */
+        free(res);      // el addrinfo es el primer campo del nodo
         res = next;
     }
     pthread_mutex_lock(&fk_mutex);
@@ -224,7 +223,7 @@ selector_status
 fake_notify_block(fd_selector s, int fd) {
     pthread_mutex_lock(&fk_mutex);
     fk.notify_calls++;
-    pthread_cond_broadcast(&fk_cond);       /* también cuando responde ENOMEM (R-34) */
+    pthread_cond_broadcast(&fk_cond);       // también cuando responde ENOMEM (R-34)
     if(fk.armed && fk.joins + fk.detaches > fk.stop_mark) {
         fk.notify_after_stop++;
         pthread_cond_broadcast(&fk_cond);
@@ -502,7 +501,7 @@ take_and_free(struct resolver_job **job, int expected_error) {
 
 /* ---- pruebas -------------------------------------------------------------------- */
 
-/* sin pool: RESOLVER_ERROR, *job en NULL y nadie resuelve */
+/** sin pool: RESOLVER_ERROR, *job en NULL y nadie resuelve */
 START_TEST(test_submit_without_pool) {
     struct resolver_job *job = (struct resolver_job *)1;
     ck_assert_int_eq(resolver_submit(sel, FD(0), "x", 80, &job), RESOLVER_ERROR);
@@ -513,7 +512,7 @@ START_TEST(test_submit_without_pool) {
 }
 END_TEST
 
-/*
+/**
  * Un pedido: getaddrinfo con las opciones acordadas (AF_UNSPEC, SOCK_STREAM, IPPROTO_TCP,
  * solo AI_NUMERICSERV, puerto en decimal), un único evento en el fd del pedido y la lista
  * en el orden recibido.
@@ -555,7 +554,7 @@ START_TEST(test_resolves_once) {
 }
 END_TEST
 
-/* el puerto va en decimal también en los extremos */
+/** el puerto va en decimal también en los extremos */
 START_TEST(test_port_limits) {
     ck_assert(resolver_init(1, 4));
     const uint16_t ports[] = { 0, 1, 65535 };
@@ -574,7 +573,7 @@ START_TEST(test_port_limits) {
 }
 END_TEST
 
-/* un error de getaddrinfo llega como código EAI_*, sin lista */
+/** un error de getaddrinfo llega como código EAI_*, sin lista */
 START_TEST(test_error_code) {
     ck_assert(resolver_init(1, 4));
     struct resolver_job *job = NULL;
@@ -586,13 +585,13 @@ START_TEST(test_error_code) {
 }
 END_TEST
 
-/* el host se copia: cambiar el buffer de quien llama no cambia lo que se resuelve */
+/** el host se copia: cambiar el buffer de quien llama no cambia lo que se resuelve */
 START_TEST(test_host_is_copied) {
     ck_assert(resolver_init(1, 4));
     fk_hold();
     struct resolver_job *first = NULL, *job = NULL;
     ck_assert_int_eq(resolver_submit(sel, FD(0), "primero", 80, &first), RESOLVER_OK);
-    ASSERT_FK(fk.entered == 1);        /* el único hilo está ocupado */
+    ASSERT_FK(fk.entered == 1);        // el único hilo está ocupado
     char host[] = "example.org";
     ck_assert_int_eq(resolver_submit(sel, FD(1), host, 80, &job), RESOLVER_OK);
     memset(host, 'X', sizeof(host) - 1);
@@ -610,7 +609,7 @@ START_TEST(test_host_is_copied) {
 }
 END_TEST
 
-/* queue_max cuenta los que esperan: con el hilo ocupado entran 2, el tercero no */
+/** queue_max cuenta los que esperan: con el hilo ocupado entran 2, el tercero no */
 START_TEST(test_queue_full) {
     ck_assert(resolver_init(1, 2));
     fk_hold();
@@ -634,7 +633,7 @@ START_TEST(test_queue_full) {
 }
 END_TEST
 
-/* cancelar uno que espera: true, *job en NULL, nunca se resuelve ni avisa */
+/** cancelar uno que espera: true, *job en NULL, nunca se resuelve ni avisa */
 START_TEST(test_cancel_queued) {
     ck_assert(resolver_init(1, 4));
     fk_hold();
@@ -654,7 +653,7 @@ START_TEST(test_cancel_queued) {
 }
 END_TEST
 
-/* cancelar uno en vuelo: false, *job sigue válido, y el evento llega igual */
+/** cancelar uno en vuelo: false, *job sigue válido, y el evento llega igual */
 START_TEST(test_cancel_running) {
     ck_assert(resolver_init(1, 4));
     fk_hold();
@@ -670,7 +669,7 @@ START_TEST(test_cancel_running) {
 }
 END_TEST
 
-/* cancelar uno que ya terminó: false, y se retira con take */
+/** cancelar uno que ya terminó: false, y se retira con take */
 START_TEST(test_cancel_done) {
     ck_assert(resolver_init(1, 4));
     struct resolver_job *a = NULL;
@@ -682,7 +681,7 @@ START_TEST(test_cancel_done) {
 }
 END_TEST
 
-/* SELECTOR_ENOMEM tres veces: se reintenta y llega un solo aviso */
+/** SELECTOR_ENOMEM tres veces: se reintenta y llega un solo aviso */
 START_TEST(test_notify_enomem_retries) {
     ck_assert(resolver_init(1, 4));
     pthread_mutex_lock(&fk_mutex);
@@ -700,7 +699,7 @@ START_TEST(test_notify_enomem_retries) {
 }
 END_TEST
 
-/*
+/**
  * destroy mientras un hilo reintenta el aviso (SELECTOR_ENOMEM sin fin): al retomar el
  * mutex, el hilo ve el cierre y no vuelve a tocar el selector; destroy lo espera (estaba
  * fuera de getaddrinfo) y libera el job publicado con su lista.
@@ -713,7 +712,7 @@ START_TEST(test_destroy_during_notify_retry) {
     pthread_mutex_unlock(&fk_mutex);
     struct resolver_job *a = NULL;
     ck_assert_int_eq(resolver_submit(sel, FD(0), "a", 80, &a), RESOLVER_OK);
-    ASSERT_FK(fk.notify_calls >= 3);            /* está reintentando */
+    ASSERT_FK(fk.notify_calls >= 3);            // está reintentando
 
     resolver_destroy();
     ck_assert_uint_eq(fk_get(&fk.joins), 1);
@@ -728,7 +727,7 @@ START_TEST(test_destroy_during_notify_retry) {
 }
 END_TEST
 
-/* el pool usa `workers` hilos; destroy espera (join) a los ociosos y no suelta ninguno */
+/** el pool usa `workers` hilos; destroy espera (join) a los ociosos y no suelta ninguno */
 START_TEST(test_workers_and_destroy_joins_idle) {
     ck_assert(resolver_init(3, 4));
     ck_assert(wait_threads(base_threads + 3));
@@ -741,20 +740,20 @@ START_TEST(test_workers_and_destroy_joins_idle) {
 }
 END_TEST
 
-/* dos init seguidos: el segundo falla y no crea hilos; con 0 hilos, tampoco */
+/** dos init seguidos: el segundo falla y no crea hilos; con 0 hilos, tampoco */
 START_TEST(test_init_twice_fails) {
     ck_assert(resolver_init(1, 4));
     ck_assert(wait_threads(base_threads + 1));
     ck_assert(!resolver_init(2, 4));
     ck_assert_int_eq(threads_now(), base_threads + 1);
     resolver_destroy();
-    ck_assert(!resolver_init(0, 4));            /* sin hilos no hay pool */
+    ck_assert(!resolver_init(0, 4));            // sin hilos no hay pool
     ck_assert_uint_eq(fk_get(&fk.create_calls), 1);
     ck_assert(wait_threads(base_threads));
 }
 END_TEST
 
-/*
+/**
  * Los hilos tienen todas las señales bloqueadas (SIGTERM, SIGINT y la del selector son
  * del principal), y la máscara del principal queda como estaba.
  */
@@ -767,13 +766,13 @@ START_TEST(test_signals_blocked_in_workers) {
         ck_assert_msg(sigismember(&before, sig) == sigismember(&after, sig),
                       "la máscara del principal cambió en la señal %d", sig);
     }
-    ck_assert(!all_signals_blocked());      /* el principal no quedó con todo bloqueado */
+    ck_assert(!all_signals_blocked());      // el principal no quedó con todo bloqueado
 
     struct resolver_job *a = NULL, *b = NULL;
     fk_hold();
     ck_assert_int_eq(resolver_submit(sel, FD(0), "a", 80, &a), RESOLVER_OK);
     ck_assert_int_eq(resolver_submit(sel, FD(1), "b", 80, &b), RESOLVER_OK);
-    ASSERT_FK(fk.entered == 2);        /* los dos hilos */
+    ASSERT_FK(fk.entered == 2);        // los dos hilos
     fk_release();
     ck_assert(wait_events(0, 1) && wait_events(1, 1));
     take_and_free(&a, 0);
@@ -785,7 +784,7 @@ START_TEST(test_signals_blocked_in_workers) {
 }
 END_TEST
 
-/*
+/**
  * Falla la tercera creación de 4: init da false, no queda ningún hilo, la máscara del
  * principal se restaura y después se puede iniciar otro pool.
  */
@@ -798,7 +797,7 @@ START_TEST(test_partial_create_failure) {
 
     ck_assert(!resolver_init(4, 4));
     ck_assert_uint_eq(fk_get(&fk.create_calls), 3);
-    ck_assert_uint_eq(fk_get(&fk.joins), 2);         /* los 2 creados, esperados */
+    ck_assert_uint_eq(fk_get(&fk.joins), 2);         // los 2 creados, esperados
     ck_assert_uint_eq(fk_get(&fk.detaches), 0);
     ck_assert(wait_threads(base_threads));
     pthread_sigmask(SIG_SETMASK, NULL, &after);
@@ -820,7 +819,7 @@ START_TEST(test_partial_create_failure) {
 }
 END_TEST
 
-/*
+/**
  * destroy libera lo que no es de ningún hilo: un job terminado que nadie retiró (con su
  * lista) y uno en la cola. El que está en getaddrinfo es de su hilo: destroy lo suelta y,
  * cuando vuelve, el hilo libera la lista sin avisar.
@@ -829,21 +828,21 @@ START_TEST(test_destroy_frees_pending) {
     ck_assert(resolver_init(1, 4));
     struct resolver_job *done = NULL, *a = NULL, *queued = NULL;
     ck_assert_int_eq(resolver_submit(sel, FD(0), "terminado", 80, &done), RESOLVER_OK);
-    ck_assert(wait_events(0, 1));               /* terminado y avisado; no se retira */
+    ck_assert(wait_events(0, 1));               // terminado y avisado; no se retira
     fk_hold();
     ck_assert_int_eq(resolver_submit(sel, FD(1), "a", 80, &a), RESOLVER_OK);
     ASSERT_FK(fk.entered == 2);
     ck_assert_int_eq(resolver_submit(sel, FD(2), "en cola", 80, &queued), RESOLVER_OK);
     ck_assert_int_eq(fk_lists(), 1);
 
-    resolver_destroy();                         /* los tres jobs dejan de ser válidos */
-    ck_assert_int_eq(fk_lists(), 0);            /* la del terminado, liberada */
+    resolver_destroy();                         // los tres jobs dejan de ser válidos
+    ck_assert_int_eq(fk_lists(), 0);            // la del terminado, liberada
     ck_assert_uint_eq(fk_get(&fk.joins), 0);
     ck_assert_uint_eq(fk_get(&fk.detaches), 1);
     fk_release();
     ASSERT_FK(fk.returned == 2 && fk.lists_alive == 0);
     ck_assert(wait_threads(base_threads));
-    ck_assert_uint_eq(fk_get(&fk.entered), 2);  /* el de la cola nunca se resolvió */
+    ck_assert_uint_eq(fk_get(&fk.entered), 2);  // el de la cola nunca se resolvió
     ck_assert_uint_eq(fk_get(&fk.notify_calls), 1);
     spin(3);
     ck_assert_uint_eq(events[1], 0);
@@ -851,7 +850,7 @@ START_TEST(test_destroy_frees_pending) {
 }
 END_TEST
 
-/*
+/**
  * Cruce del cierre: un hilo queda dentro de getaddrinfo; destroy lo suelta; se destruye el
  * selector viejo y se arranca otro pool con otro selector; recién entonces vuelve el hilo.
  * Tiene que liberar su lista con el pool viejo, sin avisar a nadie, y terminar. El pool
@@ -865,21 +864,21 @@ START_TEST(test_destroy_crossing) {
     ck_assert_int_eq(resolver_submit(sel, FD(0), "lento", 80, &a), RESOLVER_OK);
     ASSERT_FK(fk.entered == 1);
 
-    resolver_destroy();                         /* el hilo ocupado queda suelto */
+    resolver_destroy();                         // el hilo ocupado queda suelto
     ck_assert_uint_eq(fk_get(&fk.joins), 0);
     ck_assert_uint_eq(fk_get(&fk.detaches), 1);
-    ck_assert_int_eq(threads_now(), base_threads + 1);   /* sigue dentro de getaddrinfo */
+    ck_assert_int_eq(threads_now(), base_threads + 1);   // sigue dentro de getaddrinfo
     selector_destroy(sel);
     sel = new_selector();
     ck_assert_ptr_nonnull(sel);
     ck_assert(resolver_init(1, 4));
     ck_assert(wait_threads(base_threads + 2));
 
-    fk_release();                               /* vuelve el hilo viejo */
+    fk_release();                               // vuelve el hilo viejo
     ASSERT_FK(fk.returned == 1 && fk.lists_alive == 0);
-    ck_assert(wait_threads(base_threads + 1));  /* terminó; queda el del pool nuevo */
-    fk_arm(false);                              /* el pool nuevo avisa normalmente */
-    ck_assert_uint_eq(fk_get(&fk.notify_calls), 0);   /* ni siquiera intentó avisar */
+    ck_assert(wait_threads(base_threads + 1));  // terminó; queda el del pool nuevo
+    fk_arm(false);                              // el pool nuevo avisa normalmente
+    ck_assert_uint_eq(fk_get(&fk.notify_calls), 0);   // ni siquiera intentó avisar
 
     struct resolver_job *b = NULL;
     ck_assert_int_eq(resolver_submit(sel, FD(1), "b", 80, &b), RESOLVER_OK);
@@ -891,7 +890,7 @@ START_TEST(test_destroy_crossing) {
 }
 END_TEST
 
-/* iniciar y detener varias veces, resolviendo cada vez */
+/** iniciar y detener varias veces, resolviendo cada vez */
 START_TEST(test_reinit) {
     for(unsigned k = 0; k < 3; k++) {
         ck_assert(resolver_init(2, 4));
@@ -910,7 +909,7 @@ END_TEST
 
 /* ---- suite ---------------------------------------------------------------------- */
 
-Suite *
+static Suite *
 suite(void) {
     Suite *s = suite_create("resolver");
     TCase *tc = tcase_create("pool");
@@ -941,6 +940,7 @@ suite(void) {
 int
 main(void) {
     SRunner *sr = srunner_create(suite());
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);
     const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);

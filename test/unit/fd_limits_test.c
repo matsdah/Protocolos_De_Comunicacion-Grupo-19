@@ -1,3 +1,6 @@
+/**
+ * fd_limits_test.c - pruebas de fd_limits.c. Dueño: Santi.
+ */
 #include <check.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,7 +16,7 @@ struct result {
     rlim_t   soft_after;
 };
 
-/* Corre fd_limits_init en un hijo: bajar el límite hard no tiene vuelta atrás. */
+/** Corre fd_limits_init en un hijo: bajar el límite hard no tiene vuelta atrás. */
 static struct result
 run_with(rlim_t soft, rlim_t hard) {
     int p[2];
@@ -115,7 +118,8 @@ suite(void) {
 int
 main(void) {
     SRunner *sr = srunner_create(suite());
-    srunner_run_all(sr, CK_NORMAL);
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
+    srunner_run_all(sr, CK_ENV);
     const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
     return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

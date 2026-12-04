@@ -1,5 +1,5 @@
 /**
- * conn_test.c - conn.c y copy.c con sockets reales.
+ * conn_test.c - pruebas de conn.c y copy.c con sockets reales. Dueño: Santi.
  *
  * Define acá handshake.h y connect.h de juguete (contratos.md §11), así el enlazador
  * no toma los de libserver.a. Protocolo de a un byte:
@@ -9,9 +9,8 @@
  *
  * Este hilo corre el selector; clientes y eco, en otros hilos con sockets bloqueantes.
  */
-#include <check.h>
-
 #include <arpa/inet.h>
+#include <check.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -601,7 +600,7 @@ reject_body(void *arg) {
     return NULL;
 }
 
-/* El EOF llega por el shutdown de CONN_LINGER, no al vencer su plazo. */
+/** El EOF llega por el shutdown de CONN_LINGER, no al vencer su plazo. */
 #define LINGER_EOF_MAX_MS (CONFIG_LINGER_TIMEOUT_MS / 2)
 
 START_TEST(test_reject_then_linger) {
@@ -763,7 +762,7 @@ START_TEST(test_many_concurrent_tunnels) {
 }
 END_TEST
 
-/*
+/**
  * Escala (TODO.md: ≥500 clientes). Por túnel hay cuatro fds en el proceso (cliente,
  * los dos del proxy y el eco): pasan de 1024, el límite de select.
  */
@@ -915,7 +914,8 @@ suite(void) {
 int
 main(void) {
     SRunner *sr = srunner_create(suite());
-    srunner_run_all(sr, CK_NORMAL);
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
+    srunner_run_all(sr, CK_ENV);
     const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
     return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

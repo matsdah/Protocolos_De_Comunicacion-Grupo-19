@@ -1,3 +1,6 @@
+/**
+ * hello_test.c - pruebas de hello.c. Dueño: Tony.
+ */
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
@@ -5,7 +8,7 @@
 #include "hello.h"
 #include "tests.h"
 
-/*
+/**
  * Pruebas del saludo SOCKSv5 (RFC 1928 §3) y de la elección de método (decisión 3).
  *
  * La selección se prueba cargando a mano offers_no_auth y offers_userpass, que son
@@ -46,7 +49,7 @@ pending(buffer *b) {
 
 static const uint8_t HELLO_USERPASS[] = { 0x05, 0x01, 0x02 };
 static const uint8_t HELLO_THREE[]    = { 0x05, 0x03, 0x00, 0x01, 0x02 };
-/* comienzo de un pedido CONNECT: lo que el cliente puede mandar pegado al saludo */
+/** comienzo de un pedido CONNECT: lo que el cliente puede mandar pegado al saludo */
 static const uint8_t NEXT_MSG[]       = { 0x05, 0x01, 0x00, 0x01, 0x7F };
 
 /* ---- parseo: mensajes válidos ------------------------------------------------- */
@@ -77,7 +80,7 @@ START_TEST(test_valid_whole_message) {
 }
 END_TEST
 
-/* el mensaje partido en dos en cada posición posible, incluida la 0 */
+/** el mensaje partido en dos en cada posición posible, incluida la 0 */
 START_TEST(test_split_at_every_position) {
     const size_t len = sizeof(HELLO_THREE);
     for(size_t k = 0; k < len; k++) {
@@ -114,7 +117,7 @@ START_TEST(test_one_byte_at_a_time) {
 }
 END_TEST
 
-/* lo que llega pegado al saludo no se consume y queda en el mismo orden */
+/** lo que llega pegado al saludo no se consume y queda en el mismo orden */
 START_TEST(test_leftover_bytes_untouched) {
     uint8_t raw[CAP];
     buffer b;
@@ -130,7 +133,7 @@ START_TEST(test_leftover_bytes_untouched) {
 }
 END_TEST
 
-/* saludo + mensaje siguiente, partidos en cada posición */
+/** saludo + mensaje siguiente, partidos en cada posición */
 START_TEST(test_leftover_bytes_split_at_every_position) {
     uint8_t stream[sizeof(HELLO_THREE) + sizeof(NEXT_MSG)];
     memcpy(stream, HELLO_THREE, sizeof(HELLO_THREE));
@@ -156,7 +159,7 @@ START_TEST(test_leftover_bytes_split_at_every_position) {
 }
 END_TEST
 
-/* una vez terminado, llamar otra vez no consume el mensaje siguiente */
+/** una vez terminado, llamar otra vez no consume el mensaje siguiente */
 START_TEST(test_done_is_sticky) {
     uint8_t raw[CAP];
     buffer b;
@@ -174,15 +177,15 @@ START_TEST(test_done_is_sticky) {
 }
 END_TEST
 
-/* NMETHODS = 255, el máximo que entra en un byte: consume exactamente 257 bytes */
+/** NMETHODS = 255, el máximo que entra en un byte: consume exactamente 257 bytes */
 START_TEST(test_max_methods) {
     uint8_t msg[2 + 255 + 1];
     msg[0] = 0x05;
     msg[1] = 255;
     for(size_t i = 0; i < 255; i++) {
-        msg[2 + i] = (uint8_t)i;  /* 0x00..0xFE: incluye 0x00 y 0x02 */
+        msg[2 + i] = (uint8_t)i;  // 0x00..0xFE: incluye 0x00 y 0x02
     }
-    msg[2 + 255] = 0xAA;          /* primer byte del mensaje siguiente */
+    msg[2 + 255] = 0xAA;          // primer byte del mensaje siguiente
 
     uint8_t raw[CAP];
     buffer b;
@@ -241,7 +244,7 @@ START_TEST(test_offers_only_no_auth) {
 }
 END_TEST
 
-/* GSSAPI (0x01), IANA (0x03), privado (0xFE) y 0xFF: válidos pero desconocidos */
+/** GSSAPI (0x01), IANA (0x03), privado (0xFE) y 0xFF: válidos pero desconocidos */
 START_TEST(test_offers_only_unknown) {
     const uint8_t msg[] = { 0x05, 0x04, 0x01, 0x03, 0xFE, 0xFF };
     bool no_auth, userpass;
@@ -284,7 +287,7 @@ START_TEST(test_zero_methods) {
 }
 END_TEST
 
-/* el error se detecta aunque el byte inválido llegue en una lectura posterior */
+/** el error se detecta aunque el byte inválido llegue en una lectura posterior */
 START_TEST(test_zero_methods_split) {
     uint8_t raw[CAP];
     buffer b;
@@ -300,7 +303,7 @@ START_TEST(test_zero_methods_split) {
 }
 END_TEST
 
-/* después de un error se sigue informando error y no se consume nada más */
+/** después de un error se sigue informando error y no se consume nada más */
 START_TEST(test_error_is_sticky) {
     uint8_t raw[CAP];
     buffer b;
@@ -374,7 +377,7 @@ START_TEST(test_marshall_writes_reply) {
 }
 END_TEST
 
-/* escribe a continuación de lo que ya hubiera, sin pisarlo */
+/** escribe a continuación de lo que ya hubiera, sin pisarlo */
 START_TEST(test_marshall_appends) {
     uint8_t raw[3];
     buffer b;
@@ -388,7 +391,7 @@ START_TEST(test_marshall_appends) {
 }
 END_TEST
 
-/* sin lugar para los dos bytes: retorna false y no escribe nada */
+/** sin lugar para los dos bytes: retorna false y no escribe nada */
 START_TEST(test_marshall_no_room) {
     for(size_t cap = 0; cap < 2; cap++) {
         uint8_t raw[2] = { 0xEE, 0xEE };
@@ -405,7 +408,7 @@ END_TEST
 
 /* ---- suite -------------------------------------------------------------------- */
 
-Suite *
+static Suite *
 suite(void) {
     Suite *s = suite_create("hello");
 
@@ -453,11 +456,9 @@ suite(void) {
 int
 main(void) {
     SRunner *sr = srunner_create(suite());
-    int number_failed;
-
-    /* CK_ENV: igual que CK_NORMAL salvo que CK_VERBOSITY indique otra cosa */
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);
-    number_failed = srunner_ntests_failed(sr);
+    const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
-    return (number_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -1,3 +1,6 @@
+/**
+ * auth_test.c - pruebas de auth.c. Dueño: Tony.
+ */
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
@@ -5,7 +8,7 @@
 #include "auth.h"
 #include "tests.h"
 
-/*
+/**
  * Pruebas de la subnegociación usuario/contraseña (RFC 1929 §2): parseo y respuesta.
  * auth.c no valida credenciales (lo hace handshake.c con users.h).
  */
@@ -52,9 +55,11 @@ auth_msg(uint8_t *out, const uint8_t *user, uint8_t ulen, const uint8_t *pass, u
     return n;
 }
 
-/* 01 | 04 "juan" | 06 "s3cr3t" */
-static const uint8_t JUAN[] = { 0x01, 0x04, 'j', 'u', 'a', 'n', 0x06, 's', '3', 'c', 'r', '3', 't' };
-/* comienzo de un pedido CONNECT: lo que el cliente puede mandar pegado */
+/** 01 | 04 "juan" | 06 "s3cr3t" */
+static const uint8_t JUAN[] = {
+    0x01, 0x04, 'j', 'u', 'a', 'n', 0x06, 's', '3', 'c', 'r', '3', 't',
+};
+/** comienzo de un pedido CONNECT: lo que el cliente puede mandar pegado */
 static const uint8_t NEXT_MSG[] = { 0x05, 0x01, 0x00, 0x01, 0x7F };
 
 #define ASSERT_JUAN(p) do {                                     \
@@ -77,7 +82,7 @@ START_TEST(test_empty_buffer_needs_more) {
 }
 END_TEST
 
-/* mensaje completo: nombre y contraseña con su largo y terminados en cero */
+/** mensaje completo: nombre y contraseña con su largo y terminados en cero */
 START_TEST(test_valid_whole_message) {
     uint8_t raw[CAP];
     buffer b;
@@ -92,7 +97,7 @@ START_TEST(test_valid_whole_message) {
 }
 END_TEST
 
-/* el mensaje partido en dos en cada posición posible: mismo resultado */
+/** el mensaje partido en dos en cada posición posible: mismo resultado */
 START_TEST(test_split_at_every_position) {
     for(size_t cut = 0; cut <= sizeof(JUAN); cut++) {
         uint8_t raw[CAP];
@@ -112,7 +117,7 @@ START_TEST(test_split_at_every_position) {
 }
 END_TEST
 
-/* de a un byte: PARSE_MORE hasta el último */
+/** de a un byte: PARSE_MORE hasta el último */
 START_TEST(test_byte_by_byte) {
     uint8_t raw[CAP];
     buffer b;
@@ -129,7 +134,7 @@ START_TEST(test_byte_by_byte) {
 }
 END_TEST
 
-/* lo que llega pegado (el pedido) queda en el buffer para el estado siguiente */
+/** lo que llega pegado (el pedido) queda en el buffer para el estado siguiente */
 START_TEST(test_leaves_next_message) {
     uint8_t raw[CAP];
     buffer b;
@@ -145,7 +150,7 @@ START_TEST(test_leaves_next_message) {
 }
 END_TEST
 
-/* largos extremos: 1 y 255 bytes */
+/** largos extremos: 1 y 255 bytes */
 START_TEST(test_length_limits) {
     uint8_t user[255], pass[255];
     memset(user, 'u', sizeof(user));
@@ -172,7 +177,7 @@ START_TEST(test_length_limits) {
 }
 END_TEST
 
-/*
+/**
  * RFC 1929 permite cualquier byte, incluido el cero: se copia con su largo. Comparar como
  * texto haría pasar "ad\0min" por "ad" (users.h). Los octetos 0x80 y 0xFF prueban que la
  * conversión a char no pierde el bit alto.
@@ -197,7 +202,7 @@ END_TEST
 
 /* ---- parseo: mensajes inválidos ----------------------------------------------- */
 
-/* VER distinto de 0x01 (por ejemplo, 0x05, la versión de SOCKS): error en el primer byte */
+/** VER distinto de 0x01 (por ejemplo, 0x05, la versión de SOCKS): error en el primer byte */
 START_TEST(test_bad_version) {
     static const uint8_t msg[] = { 0x05, 0x04, 'j', 'u', 'a', 'n' };
     uint8_t raw[CAP];
@@ -212,7 +217,7 @@ START_TEST(test_bad_version) {
 }
 END_TEST
 
-/* ULEN en cero: error (auth.h; RFC 1929: de 1 a 255 bytes) */
+/** ULEN en cero: error (auth.h; RFC 1929: de 1 a 255 bytes) */
 START_TEST(test_empty_username) {
     static const uint8_t msg[] = { 0x01, 0x00, 0x01, 'x' };
     uint8_t raw[CAP];
@@ -227,7 +232,7 @@ START_TEST(test_empty_username) {
 }
 END_TEST
 
-/* PLEN en cero: error */
+/** PLEN en cero: error */
 START_TEST(test_empty_password) {
     static const uint8_t msg[] = { 0x01, 0x01, 'u', 0x00, 'x' };
     uint8_t raw[CAP];
@@ -244,7 +249,7 @@ END_TEST
 
 /* ---- estados finales ---------------------------------------------------------- */
 
-/* terminado, no consume más aunque lleguen bytes */
+/** terminado, no consume más aunque lleguen bytes */
 START_TEST(test_done_is_final) {
     uint8_t raw[CAP];
     buffer b;
@@ -261,7 +266,7 @@ START_TEST(test_done_is_final) {
 }
 END_TEST
 
-/* con error, tampoco */
+/** con error, tampoco */
 START_TEST(test_error_is_final) {
     static const uint8_t bad[] = { 0x02 };
     uint8_t raw[CAP];
@@ -280,7 +285,7 @@ END_TEST
 
 /* ---- respuesta ---------------------------------------------------------------- */
 
-/* VER 0x01 y STATUS: 0x00 éxito, 0x01 falla (RFC 1929: distinto de cero) */
+/** VER 0x01 y STATUS: 0x00 éxito, 0x01 falla (RFC 1929: distinto de cero) */
 START_TEST(test_marshall) {
     uint8_t raw[CAP];
     buffer b;
@@ -293,7 +298,7 @@ START_TEST(test_marshall) {
 }
 END_TEST
 
-/*
+/**
  * Sin lugar para los 2 bytes: false y no escribe nada, ni siquiera en el único byte libre
  * (un centinela lo verifica: avanzar el índice no es la única forma de escribir). Con 2
  * exactos, entra.
@@ -320,7 +325,7 @@ END_TEST
 
 /* ---- suite -------------------------------------------------------------------- */
 
-Suite *
+static Suite *
 suite(void) {
     Suite *s = suite_create("auth");
 
@@ -356,11 +361,9 @@ suite(void) {
 int
 main(void) {
     SRunner *sr = srunner_create(suite());
-    int number_failed;
-
-    /* CK_ENV: igual que CK_NORMAL salvo que CK_VERBOSITY indique otra cosa */
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);
-    number_failed = srunner_ntests_failed(sr);
+    const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
-    return (number_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
