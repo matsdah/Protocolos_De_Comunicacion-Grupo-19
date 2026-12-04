@@ -1,3 +1,6 @@
+/**
+ * handshake.c - decisiones del handshake SOCKS. Dueño: Tony.
+ */
 #include "handshake.h"
 
 #include <arpa/inet.h>
@@ -15,7 +18,7 @@
 #include "resolver.h"
 #include "users.h"
 
-/*
+/**
  * Decisiones del handshake (contratos.md §3-§4). conn.c hace toda la E/S: acá solo se
  * interpretan los buffers y se elige el estado siguiente.
  *

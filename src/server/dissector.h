@@ -8,7 +8,7 @@
 #include "direction.h"
 
 /**
- * dissector.h - captura de credenciales POP3 (decisión 19, segunda entrega).
+ * dissector.h - captura de credenciales POP3 (decisión 19, segunda entrega). Dueño: Tony.
  *
  * Parser: Tony. Enganche en la copia: Santi. Registro (credentials_log.h): Mats.
  *

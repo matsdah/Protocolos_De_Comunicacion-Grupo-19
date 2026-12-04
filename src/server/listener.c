@@ -1,3 +1,6 @@
+/**
+ * listener.c - sockets pasivos. Dueño: Santi.
+ */
 #include "listener.h"
 
 #include <errno.h>

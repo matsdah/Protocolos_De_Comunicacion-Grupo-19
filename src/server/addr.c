@@ -1,3 +1,6 @@
+/**
+ * addr.c - utilidades sobre direcciones. Dueño: Santi.
+ */
 #include "addr.h"
 
 #include <arpa/inet.h>

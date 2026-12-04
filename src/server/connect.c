@@ -1,3 +1,6 @@
+/**
+ * connect.c - conexión al origen con reintentos. Dueño: Tony.
+ */
 #include "connect.h"
 
 #include <errno.h>
@@ -13,7 +16,7 @@
 #include "reply.h"
 #include "selector.h"
 
-/*
+/**
  * Conexión al origen (decisión 13): las candidatas se prueban en orden, de a una, con un
  * plazo por intento y uno para todos. Si ninguna conecta se responde el error del último
  * intento (decisión 14).

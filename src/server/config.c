@@ -1,3 +1,6 @@
+/**
+ * config.c - configuración del servidor. Dueño: Santi.
+ */
 #include "config.h"
 
 #include <errno.h>
@@ -8,7 +11,7 @@
 #include <string.h>
 #include <strings.h>
 
-/*
+/**
  * Valores aceptados en SET: números decimales sin signo ni sufijos, y true/false (sin
  * distinguir mayúsculas). Un número que no entra en el tipo es OUT_OF_RANGE.
  */
@@ -30,7 +33,7 @@ struct option {
     const unsigned    *max_ref;
 };
 
-/* Mínimo un tick: se revisan una vez por tick. Máximos acotados ante errores de tipeo. */
+/** Mínimo un tick: se revisan una vez por tick. Máximos acotados ante errores de tipeo. */
 #define TIMEOUT_MIN_MS          CONFIG_TICK_MS
 #define HANDSHAKE_TIMEOUT_MAX   (5 * 60 * 1000)
 #define DNS_TIMEOUT_MAX         (60 * 1000)
@@ -46,7 +49,7 @@ static unsigned ceiling;
 
 #define FIELD(f) offsetof(struct config, f)
 
-/* Orden en que las muestra CONFIG. */
+/** Orden en que las muestra CONFIG. */
 static const struct option options[] = {
     { "handshake_timeout_ms",       OPTION_UINT, FIELD(handshake_timeout_ms),
       TIMEOUT_MIN_MS, HANDSHAKE_TIMEOUT_MAX, NULL },

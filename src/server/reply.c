@@ -1,3 +1,6 @@
+/**
+ * reply.c - respuesta al pedido y mapeo de errores. Dueño: Tony.
+ */
 #include "reply.h"
 
 #include <errno.h>

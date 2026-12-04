@@ -1,8 +1,11 @@
+/**
+ * log_buffer.c - registro en archivo con buffer en memoria. Dueño: Mats.
+ */
 #include "log_buffer.h"
 
 #include <errno.h>
-#include <stdarg.h>
 #include <fcntl.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

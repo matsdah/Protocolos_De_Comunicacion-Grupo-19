@@ -1,3 +1,6 @@
+/**
+ * mng.c - servidor de administración: sesiones y E/S. Dueño: Mats.
+ */
 #include "mng.h"
 
 #include <errno.h>
@@ -12,7 +15,7 @@
 #include "mng_cmd.h"
 #include "mng_proto.h"
 
-/*
+/**
  * Toda la E/S de las sesiones de administración. La interpretación de cada línea
  * es de mng_cmd.c. Protocolo: docs/protocolo-mng.txt.
  *

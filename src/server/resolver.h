@@ -8,9 +8,9 @@
 #include "selector.h"
 
 /**
- * resolver.h - resolución de nombres sin bloquear el selector (decisión 5).
+ * resolver.h - resolución de nombres sin bloquear el selector (decisión 5). Dueño: Tony.
  *
- * Dueño: Tony. Lo usan handshake.c (Tony) y conn.c (Santi).
+ * Lo usan handshake.c (Tony) y conn.c (Santi).
  *
  * Un pool de hilos ejecuta getaddrinfo(). Cuando termina, notifica al selector
  * con selector_notify_block() y el hilo principal recibe el evento `block` en el
@@ -74,9 +74,8 @@ void resolver_destroy(void);
  * Con RESOLVER_OK deja el job en `*job` y habrá exactamente un evento `block` en
  * `fd`, salvo que se cancele. Con otro resultado `*job` queda en NULL y no hay evento.
  */
-enum resolver_status
-resolver_submit(fd_selector s, int fd, const char *host, uint16_t port,
-                struct resolver_job **job);
+enum resolver_status resolver_submit(fd_selector s, int fd, const char *host, uint16_t port,
+                                     struct resolver_job **job);
 
 /**
  * Retira el resultado. Llamar solo al recibir el evento `block`. Deja `*job` en NULL.

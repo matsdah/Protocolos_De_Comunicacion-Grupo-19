@@ -7,9 +7,9 @@
 #include "socks5.h"
 
 /**
- * metrics.h - contadores (decisión 16).
+ * metrics.h - contadores (decisión 16). Dueño: Mats.
  *
- * Dueño: Mats. Los actualizan conn.c y copy.c (Santi) y handshake.c (Tony).
+ * Los actualizan conn.c y copy.c (Santi) y handshake.c (Tony).
  *
  * Solo se usan desde el hilo principal: los hilos del resolver no pueden llamarlos.
  *

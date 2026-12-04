@@ -1,3 +1,6 @@
+/**
+ * auth.c - subnegociación usuario/contraseña (RFC 1929). Dueño: Tony.
+ */
 #include "auth.h"
 
 /**

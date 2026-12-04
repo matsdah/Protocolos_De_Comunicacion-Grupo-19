@@ -8,9 +8,9 @@
 #include "socks5.h"
 
 /**
- * access_log.h - registro de acceso (decisión 17).
+ * access_log.h - registro de acceso (decisión 17). Dueño: Mats.
  *
- * Dueño: Mats. Lo usan handshake.c (Tony), conn.c y main.c (Santi).
+ * Lo usan handshake.c (Tony), conn.c y main.c (Santi).
  *
  * Solo se usa desde el hilo principal. Escribir un registro nunca falla para quien
  * llama: si el disco falla se cuenta con metrics_log_lost().

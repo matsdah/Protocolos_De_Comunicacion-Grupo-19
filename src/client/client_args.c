@@ -1,3 +1,6 @@
+/**
+ * client_args.c - línea de comandos del cliente de administración. Dueño: Mats.
+ */
 #include "client_args.h"
 
 #include <errno.h>

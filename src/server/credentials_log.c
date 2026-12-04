@@ -1,3 +1,6 @@
+/**
+ * credentials_log.c - credenciales capturadas (segunda entrega). Dueño: Mats.
+ */
 #include "credentials_log.h"
 
 #include <inttypes.h>
@@ -5,7 +8,7 @@
 #include "addr.h"
 #include "log_buffer.h"
 
-/*
+/**
  * Formato: docs/contratos.md, "Formato de credentials.log". Una línea por
  * credencial capturada, 10 columnas separadas por TAB. El archivo queda en 0600
  * aunque ya existiera: contiene contraseñas.

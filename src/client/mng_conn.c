@@ -1,3 +1,6 @@
+/**
+ * mng_conn.c - conexión y lectura por líneas del cliente. Dueño: Mats.
+ */
 #include "mng_conn.h"
 
 #include <errno.h>

@@ -2,9 +2,9 @@
 #define MNG_PROTO_H
 
 /**
- * mng_proto.h - constantes del protocolo de administración.
+ * mng_proto.h - constantes del protocolo de administración. Dueño: Mats.
  *
- * Dueño: Mats. Único header que comparten servidor y cliente: todo lo que ambos
+ * Único header que comparten servidor y cliente: todo lo que ambos
  * deben saber va acá, para que no puedan quedar desincronizados.
  *
  * El protocolo se especifica en docs/protocolo-mng.txt.

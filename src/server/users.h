@@ -5,9 +5,9 @@
 #include <stddef.h>
 
 /**
- * users.h - usuarios del proxy (decisiones 7 y 18).
+ * users.h - usuarios del proxy (decisiones 7 y 18). Dueño: Mats.
  *
- * Dueño: Mats. Lo usan handshake.c (Tony), main.c (Santi) y mng (Mats).
+ * Lo usan handshake.c (Tony), main.c (Santi) y mng (Mats).
  *
  * Están solo en memoria y se usan solo desde el hilo principal: no hay locks.
  *

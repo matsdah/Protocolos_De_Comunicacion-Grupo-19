@@ -1,3 +1,6 @@
+/**
+ * resolver.c - resolución de nombres sin bloquear el selector. Dueño: Tony.
+ */
 #include "resolver.h"
 
 #include <pthread.h>
@@ -8,7 +11,7 @@
 #include <sys/socket.h>
 #include <time.h>
 
-/*
+/**
  * Pool de hilos para getaddrinfo (decisión 5). Las reglas están en resolver.h; acá, cómo
  * se cumplen.
  *

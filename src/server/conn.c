@@ -1,3 +1,6 @@
+/**
+ * conn.c - una conexión del proxy. Dueño: Santi.
+ */
 #include "conn.h"
 
 #include <errno.h>
@@ -12,7 +15,7 @@
 #include "handshake.h"
 #include "metrics.h"
 
-/*
+/**
  * Reglas y motivos: docs/contratos.md §3 a §6. Los handlers de estado nunca cierran:
  * after_event() es el único camino al cierre.
  */
@@ -232,7 +235,7 @@ handshake_write(struct conn *c, unsigned (*done)(struct conn *)) {
 
 /* ---- Estados ----------------------------------------------------------------- */
 
-/*
+/**
  * Cada estado fija sus intereses al llegar (contratos.md §4). Ningún handler queda en
  * NULL: stm aborta ante un evento sin handler, y puede llegar uno viejo.
  */
@@ -254,7 +257,7 @@ to_done(struct selector_key *key) {
     return CONN_DONE;
 }
 
-/* CONN_HELLO_READ */
+/** CONN_HELLO_READ */
 static void
 hello_read_arrival(const unsigned state, struct selector_key *key) {
     (void)state;
@@ -268,7 +271,7 @@ hello_read(struct selector_key *key) {
     return handshake_read(conn_of(key), hello_read_process);
 }
 
-/* CONN_HELLO_WRITE, CONN_AUTH_WRITE */
+/** CONN_HELLO_WRITE, CONN_AUTH_WRITE */
 static void
 client_write_arrival(const unsigned state, struct selector_key *key) {
     (void)state;
@@ -280,7 +283,7 @@ hello_write(struct selector_key *key) {
     return handshake_write(conn_of(key), hello_write_done);
 }
 
-/* CONN_AUTH_READ */
+/** CONN_AUTH_READ */
 static void
 auth_read_arrival(const unsigned state, struct selector_key *key) {
     (void)state;
@@ -299,7 +302,7 @@ auth_write(struct selector_key *key) {
     return handshake_write(conn_of(key), auth_write_done);
 }
 
-/* CONN_REQUEST_READ */
+/** CONN_REQUEST_READ */
 static void
 request_read_arrival(const unsigned state, struct selector_key *key) {
     (void)state;
@@ -313,7 +316,7 @@ request_read(struct selector_key *key) {
     return handshake_read(conn_of(key), request_read_process);
 }
 
-/* CONN_RESOLVING: no se lee al cliente; si se va, se nota al responder */
+/** CONN_RESOLVING: no se lee al cliente; si se va, se nota al responder */
 static void
 resolving_arrival(const unsigned state, struct selector_key *key) {
     (void)state;
@@ -332,7 +335,7 @@ resolving_timeout(struct selector_key *key) {
     return resolve_timeout(conn_of(key));
 }
 
-/* CONN_CONNECTING: el interés del origen y el plazo los fijan attach y connect.c */
+/** CONN_CONNECTING: el interés del origen y el plazo los fijan attach y connect.c */
 static void
 connecting_arrival(const unsigned state, struct selector_key *key) {
     (void)state;
@@ -353,7 +356,7 @@ connecting_timeout(struct selector_key *key) {
     return connect_timeout(conn_of(key));
 }
 
-/* CONN_REPLY_WRITE */
+/** CONN_REPLY_WRITE */
 static void
 reply_write_arrival(const unsigned state, struct selector_key *key) {
     (void)state;
@@ -371,7 +374,7 @@ reply_write(struct selector_key *key) {
     return handshake_write(c, reply_write_done);
 }
 
-/* CONN_COPY: los intereses los maneja copy.c */
+/** CONN_COPY: los intereses los maneja copy.c */
 static void
 copy_arrival(const unsigned state, struct selector_key *key) {
     (void)state;
@@ -390,7 +393,7 @@ copy_on_write(struct selector_key *key) {
     return copy_write(conn_of(key), key->fd);
 }
 
-/* CONN_LINGER (decisión 22): cerrar con bytes sin leer mandaría un RST */
+/** CONN_LINGER (decisión 22): cerrar con bytes sin leer mandaría un RST */
 static void
 linger_arrival(const unsigned state, struct selector_key *key) {
     (void)state;

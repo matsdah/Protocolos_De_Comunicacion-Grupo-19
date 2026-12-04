@@ -1,3 +1,6 @@
+/**
+ * users.c - usuarios del proxy. Dueño: Mats.
+ */
 #include "users.h"
 
 #include <stdlib.h>

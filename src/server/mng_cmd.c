@@ -1,3 +1,6 @@
+/**
+ * mng_cmd.c - intérprete del protocolo de administración. Dueño: Mats.
+ */
 #include "mng_cmd.h"
 
 #include <inttypes.h>
@@ -202,11 +205,21 @@ static void
 users_reply(struct mng_cmd_out *out, enum users_status st, const char *ok_text) {
     switch(st) {
         // Textos propios y no users_strerror(): el protocolo es ASCII, sin tildes.
-        case USERS_OK:        reply_ok(out, ok_text); return;
-        case USERS_EXISTS:    mng_cmd_error(out, MNG_E_USER_EXISTS, "el usuario ya existe"); return;
-        case USERS_NOT_FOUND: mng_cmd_error(out, MNG_E_USER_NOT_FOUND, "el usuario no existe"); return;
-        case USERS_INVALID:   mng_cmd_error(out, MNG_E_USER_INVALID, "nombre o clave invalidos"); return;
-        case USERS_NO_MEMORY: mng_cmd_error(out, MNG_E_NO_MEMORY, "sin memoria"); return;
+        case USERS_OK:
+            reply_ok(out, ok_text);
+            return;
+        case USERS_EXISTS:
+            mng_cmd_error(out, MNG_E_USER_EXISTS, "el usuario ya existe");
+            return;
+        case USERS_NOT_FOUND:
+            mng_cmd_error(out, MNG_E_USER_NOT_FOUND, "el usuario no existe");
+            return;
+        case USERS_INVALID:
+            mng_cmd_error(out, MNG_E_USER_INVALID, "nombre o clave invalidos");
+            return;
+        case USERS_NO_MEMORY:
+            mng_cmd_error(out, MNG_E_NO_MEMORY, "sin memoria");
+            return;
     }
     mng_cmd_error(out, MNG_E_NO_MEMORY, "error desconocido");
 }

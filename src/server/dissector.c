@@ -1,6 +1,9 @@
+/**
+ * dissector.c - captura de credenciales POP3 (segunda entrega). Dueño: Tony.
+ */
 #include "dissector.h"
 
-/* STUB(Tony): segunda entrega. */
+/** STUB(Tony): segunda entrega. */
 
 struct dissector *
 dissector_new(const struct access_info *info) {

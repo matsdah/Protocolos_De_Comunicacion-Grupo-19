@@ -45,7 +45,7 @@
 #define CONFIG_CREDENTIALS_LOG_PATH "credentials.log"
 
 _Static_assert(CONFIG_BUFFER_MIN >= SOCKS_MSG_MAX, "el buffer no alcanza para un mensaje");
-/* dos ticks de margen: cada plazo se detecta con hasta un tick de demora */
+/** dos ticks de margen: cada plazo se detecta con hasta un tick de demora */
 _Static_assert(CONFIG_REPLY_TIMEOUT_MS + CONFIG_LINGER_TIMEOUT_MS + 2 * CONFIG_TICK_MS <= 10000,
                "RFC 1928: cerrar como máximo a los 10 s");
 

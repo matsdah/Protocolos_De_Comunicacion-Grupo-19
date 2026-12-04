@@ -1,3 +1,6 @@
+/**
+ * policy.c - destinos prohibidos. Dueño: Tony.
+ */
 #include "policy.h"
 
 #include <arpa/inet.h>

@@ -1,3 +1,6 @@
+/**
+ * hello.c - saludo SOCKSv5 (RFC 1928 §3). Dueño: Tony.
+ */
 #include "hello.h"
 
 /**

@@ -1,3 +1,6 @@
+/**
+ * copy.c - copia bidireccional del túnel. Dueño: Santi.
+ */
 #include "copy.h"
 
 #include <errno.h>
@@ -7,7 +10,7 @@
 #include "conn.h"
 #include "metrics.h"
 
-/*
+/**
  * Intereses según los buffers (copy.h). Cada send ocurre solo en su evento de
  * escritura, aunque eso cueste una vuelta más del selector.
  */

@@ -1,3 +1,6 @@
+/**
+ * request.c - pedido SOCKSv5 (RFC 1928 §4). Dueño: Tony.
+ */
 #include "request.h"
 
 #include <string.h>

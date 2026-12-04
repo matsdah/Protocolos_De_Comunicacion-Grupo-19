@@ -1,3 +1,6 @@
+/**
+ * metrics.c - contadores. Dueño: Mats.
+ */
 #include "metrics.h"
 
 #include <string.h>

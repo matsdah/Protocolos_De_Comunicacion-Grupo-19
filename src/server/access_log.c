@@ -1,3 +1,6 @@
+/**
+ * access_log.c - registro de acceso. Dueño: Mats.
+ */
 #include "access_log.h"
 
 #include <inttypes.h>
@@ -5,7 +8,7 @@
 #include "addr.h"
 #include "log_buffer.h"
 
-/*
+/**
  * Formato: docs/contratos.md, "Formato de access.log". Una línea por evento, 11
  * columnas separadas por TAB, '-' en lo que no corresponde.
  */
