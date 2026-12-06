@@ -39,4 +39,7 @@ uint16_t addr_port(const struct sockaddr *sa);
 /** compara solo la IP (no el puerto), normalizando antes */
 bool addr_same_ip(const struct sockaddr *a, const struct sockaddr *b);
 
+/** es un comodín: 0.0.0.0 o ::, normalizando antes (::ffff:0.0.0.0 también) */
+bool addr_is_unspecified(const struct sockaddr *sa);
+
 #endif

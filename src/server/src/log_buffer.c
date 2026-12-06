@@ -96,17 +96,21 @@ void log_buffer_append(struct log_buffer *lb, const char *line, size_t len){
 }
 
 size_t log_buffer_escape(char *dst, size_t size, const char *src){
+    if(src == NULL){
+        src = "-";
+    }
+    return log_buffer_escape_len(dst, size, src, strlen(src));
+}
+
+size_t log_buffer_escape_len(char *dst, size_t size, const char *src, size_t len){
     static const char hex[] = "0123456789abcdef";
     size_t n = 0;
 
     if(size == 0){
         return 0;
     }
-    if(src == NULL){
-        src = "-";
-    }
-    for(; *src != '\0'; src++){
-        const unsigned char c = (unsigned char)*src;
+    for(size_t i = 0; i < len; i++){
+        const unsigned char c = (unsigned char)src[i];
         if(c >= 0x21 && c <= 0x7E && c != '\\'){
             if(n + 1 >= size){
                 break;
@@ -160,6 +164,13 @@ void log_buffer_put_escaped(struct log_buffer_line *l, const char *s){
     const size_t cap = sizeof(l->buf) - 1;
     if(l->len < cap){
         l->len += log_buffer_escape(l->buf + l->len, cap - l->len, s);
+    }
+}
+
+void log_buffer_put_escaped_len(struct log_buffer_line *l, const char *s, size_t len){
+    const size_t cap = sizeof(l->buf) - 1;
+    if(l->len < cap){
+        l->len += log_buffer_escape_len(l->buf + l->len, cap - l->len, s, len);
     }
 }
 

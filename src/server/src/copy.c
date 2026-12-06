@@ -3,21 +3,17 @@
  */
 #include "copy.h"
 
-#include <errno.h>
 #include <sys/socket.h>
 
 #include "config.h"
 #include "conn.h"
 #include "metrics.h"
+#include "nio.h"
 
 /**
  * Intereses según los buffers (copy.h). Cada send ocurre solo en su evento de
  * escritura, aunque eso cueste una vuelta más del selector.
  */
-
-static bool would_block(void){
-    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
-}
 
 static int receiver_fd(const struct conn *c, enum direction dir){
     return dir == DIR_C2O ? c->origin_fd : c->client_fd;
@@ -108,7 +104,7 @@ unsigned copy_read(struct conn *c, int fd){
     }else if(n == 0){
         c->copy.eof[dir] = true;
         propagate_eof(c, dir);
-    }else if(!would_block()){
+    }else if(!nio_would_block()){
         return CONN_ERROR;
     }
     return update(c);
@@ -134,7 +130,7 @@ unsigned copy_write(struct conn *c, int fd){
             c->bytes[dir] += (uint64_t)sent;
             metrics_bytes(dir, (uint64_t)sent);
             conn_set_deadline(c, config_get()->idle_timeout_ms);
-        }else if(sent < 0 && !would_block()){
+        }else if(sent < 0 && !nio_would_block()){
             return CONN_ERROR;
         }
     }

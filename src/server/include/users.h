@@ -45,6 +45,13 @@ enum users_status users_set_password(const char *name, const char *pass);
  */
 bool users_check(const char *name, size_t name_len, const char *pass, size_t pass_len);
 
+/**
+ * Compara dos secretos sin cortar en el primer byte distinto, para no revelar por el tiempo de
+ * respuesta cuántos son correctos. Recibe los largos: pueden tener bytes cero. La usan
+ * users_check y mng_cmd.c (credenciales del administrador).
+ */
+bool users_secret_equal(const char *a, size_t a_len, const char *b, size_t b_len);
+
 size_t users_count(void);
 
 /** recorre los nombres. El callback no puede agregar ni borrar usuarios */

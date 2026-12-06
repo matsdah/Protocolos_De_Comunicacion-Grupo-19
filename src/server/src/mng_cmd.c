@@ -111,22 +111,13 @@ struct command {
     const char *help;
 };
 
-/** compara sin cortar en el primer byte distinto (como users_check) */
-static bool same_secret(const char *a, const char *b){
-    const size_t a_len = strlen(a), b_len = strlen(b);
-    unsigned char diff = a_len != b_len;
-    const size_t n = a_len < b_len ? a_len : b_len;
-    for(size_t i = 0; i < n; i++){
-        diff |= (unsigned char)a[i] ^ (unsigned char)b[i];
-    }
-    return diff == 0;
-}
-
 static enum mng_cmd_result cmd_auth(struct mng_cmd_session *s, char **argv,
                                     struct mng_cmd_out *out){
     // Se evalúan las dos siempre: el tiempo no revela cuál falló.
-    const bool user_ok = same_secret(argv[0], s->admin_user);
-    const bool pass_ok = same_secret(argv[1], s->admin_pass);
+    const bool user_ok = users_secret_equal(argv[0], strlen(argv[0]),
+                                            s->admin_user, strlen(s->admin_user));
+    const bool pass_ok = users_secret_equal(argv[1], strlen(argv[1]),
+                                            s->admin_pass, strlen(s->admin_pass));
     if(user_ok && pass_ok){
         s->state = MNG_CMD_TRANSACTION;
         reply_ok(out, "autenticado");

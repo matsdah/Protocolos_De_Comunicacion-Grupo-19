@@ -74,3 +74,15 @@ bool addr_same_ip(const struct sockaddr *a, const struct sockaddr *b){
     return IN6_ARE_ADDR_EQUAL(&((struct sockaddr_in6 *)&na)->sin6_addr,
                               &((struct sockaddr_in6 *)&nb)->sin6_addr);
 }
+
+bool addr_is_unspecified(const struct sockaddr *sa){
+    struct sockaddr_storage n;
+
+    if(sa == NULL || addr_normalize(sa, &n) == 0){
+        return false;
+    }
+    if(n.ss_family == AF_INET){
+        return ((struct sockaddr_in *)&n)->sin_addr.s_addr == htonl(INADDR_ANY);
+    }
+    return IN6_IS_ADDR_UNSPECIFIED(&((struct sockaddr_in6 *)&n)->sin6_addr);
+}

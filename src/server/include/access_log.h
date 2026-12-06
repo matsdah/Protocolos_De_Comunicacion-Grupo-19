@@ -2,6 +2,7 @@
 #define ACCESS_LOG_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <sys/socket.h>
 
@@ -40,6 +41,11 @@ struct access_info {
     uint64_t               conn_id;
     /** NULL si es anónimo. En ACCESS_AUTH_FAIL, el nombre que intentó */
     const char            *user;
+    /**
+     * Largo de `user` cuando puede tener bytes cero (el nombre de ACCESS_AUTH_FAIL, R-29).
+     * En 0, `user` es una cadena terminada en cero.
+     */
+    size_t                 user_len;
     const struct sockaddr *client;
     /** NULL si pidió una IP o todavía no hubo pedido */
     const char            *fqdn;

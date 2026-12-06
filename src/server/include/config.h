@@ -27,7 +27,7 @@
 #define CONFIG_LINGER_TIMEOUT_MS    2000
 
 #define CONFIG_RESOLVER_WORKERS     32
-/** propuesta, pendiente de acordar (decisiones.md §6) */
+/** pedidos de DNS en espera; con la cola llena se responde 0x01 (decisión 5) */
 #define CONFIG_RESOLVER_QUEUE_MAX   1024
 #define CONFIG_MNG_SESSIONS_MAX     16
 
@@ -62,7 +62,7 @@ _Static_assert(CONFIG_REPLY_TIMEOUT_MS + CONFIG_LINGER_TIMEOUT_MS + 2 * CONFIG_T
  */
 struct config {
     unsigned handshake_timeout_ms;
-    /** propuesta, pendiente de acordar (decisiones.md §6) */
+    /** decisión 5: 10 s por defecto */
     unsigned dns_timeout_ms;
     unsigned connect_attempt_timeout_ms;
     unsigned connect_total_timeout_ms;

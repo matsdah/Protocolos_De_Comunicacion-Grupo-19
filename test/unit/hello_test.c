@@ -272,6 +272,7 @@ START_TEST(test_bad_version){
 }
 END_TEST
 
+/** sin métodos: saludo completo, sin consumir lo que sigue, y ningún método aceptable (R-03) */
 START_TEST(test_zero_methods){
     uint8_t raw[CAP];
     buffer b;
@@ -279,13 +280,16 @@ START_TEST(test_zero_methods){
     struct hello_parser p;
     hello_parser_init(&p);
 
-    const uint8_t msg[] = { 0x05, 0x00 };
+    const uint8_t msg[] = { 0x05, 0x00, 0x05 };
     append(&b, msg, sizeof(msg));
-    ck_assert_int_eq(hello_parser_consume(&p, &b), PARSE_ERROR);
+    ck_assert_int_eq(hello_parser_consume(&p, &b), PARSE_DONE);
+    ck_assert(buffer_can_read(&b));
+    ck_assert_int_eq(hello_select_method(&p, true), SOCKS_METHOD_NO_ACCEPTABLE);
+    ck_assert_int_eq(hello_select_method(&p, false), SOCKS_METHOD_NO_ACCEPTABLE);
 }
 END_TEST
 
-/** el error se detecta aunque el byte inválido llegue en una lectura posterior */
+/** igual si NMETHODS llega en una lectura posterior */
 START_TEST(test_zero_methods_split){
     uint8_t raw[CAP];
     buffer b;
@@ -297,7 +301,8 @@ START_TEST(test_zero_methods_split){
     append(&b, &ver, 1);
     ck_assert_int_eq(hello_parser_consume(&p, &b), PARSE_MORE);
     append(&b, &nmethods, 1);
-    ck_assert_int_eq(hello_parser_consume(&p, &b), PARSE_ERROR);
+    ck_assert_int_eq(hello_parser_consume(&p, &b), PARSE_DONE);
+    ck_assert_int_eq(hello_select_method(&p, true), SOCKS_METHOD_NO_ACCEPTABLE);
 }
 END_TEST
 

@@ -9,7 +9,7 @@
 /**
  * metrics.h - contadores (decisión 16). Dueño: Mats.
  *
- * Los actualizan conn.c y copy.c (Santi) y handshake.c (Tony).
+ * Los actualizan conn.c y copy.c (Santi), handshake.c (Tony) y log_buffer.c (Mats).
  *
  * Solo se usan desde el hilo principal: los hilos del resolver no pueden llamarlos.
  *
@@ -35,7 +35,7 @@ void metrics_auth_failed(void);
 /** handshake.c: se armó una respuesta, incluida la exitosa */
 void metrics_reply(enum socks_reply code);
 
-/** access_log.c y credentials_log.c: líneas que no se pudieron escribir */
+/** log_buffer.c: líneas de access.log o credentials.log que no se pudieron escribir */
 void metrics_log_lost(uint64_t lines);
 
 /**

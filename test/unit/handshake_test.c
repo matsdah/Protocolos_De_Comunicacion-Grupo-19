@@ -241,6 +241,23 @@ START_TEST(test_hello_no_acceptable){
 }
 END_TEST
 
+/** sin métodos (NMETHODS = 0): también 0xFF y LINGER, no un cierre sin respuesta (R-03) */
+START_TEST(test_hello_zero_methods){
+    ck_assert_int_eq(config_set("allow_no_auth", "true"), CONFIG_OK);
+    struct conn *c = new_conn();
+    const uint8_t hello[] = { 0x05, 0x00 };
+    hello_read_init(c);
+    feed(c, hello, sizeof(hello));
+
+    const unsigned next = hello_read_process(c);
+    const uint8_t expected[] = { 0x05, 0xFF };
+    ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
+    ck_assert_uint_eq(next, CONN_HELLO_WRITE);
+    ck_assert_uint_eq(hello_write_done(c), CONN_LINGER);
+    free_conn(c);
+}
+END_TEST
+
 /** allow_no_auth se lee al elegir: un SET vale para la conexión siguiente */
 START_TEST(test_hello_reads_config_now){
     const uint8_t hello[] = { 0x05, 0x01, 0x00 };
@@ -528,9 +545,8 @@ END_TEST
 
 /**
  * Un nombre con un byte cero nunca es un usuario (decisión 18: ASCII imprimible), así que
- * falla: se responde, se cuenta y se registra AUTH_FAIL. Qué nombre aparece no se verifica:
- * hoy sale cortado en el cero (R-29, pendiente). Con R-29 resuelto, esta prueba tiene que
- * exigir "ju\x00an".
+ * falla: se responde, se cuenta y se registra AUTH_FAIL con el nombre entero y el cero
+ * escapado (R-29).
  */
 START_TEST(test_auth_name_with_zero_byte){
     static const uint8_t msg[] = { 0x01, 0x05, 'j', 'u', 0x00, 'a', 'n',
@@ -546,7 +562,23 @@ START_TEST(test_auth_name_with_zero_byte){
     ck_assert_uint_eq(auth_failed(), 1);
     char log[4096];
     ck_assert_int_eq(read_log(log, sizeof(log)), 1);
-    ck_assert_ptr_nonnull(strstr(log, "\tAUTH_FAIL\t7\t"));
+    ck_assert_ptr_nonnull(strstr(log, "\tAUTH_FAIL\t7\tju\\x00an\t"));
+    free_conn(c);
+}
+END_TEST
+
+/** un nombre que empieza con un cero no se toma por anónimo ("-") (R-29) */
+START_TEST(test_auth_name_starts_with_zero_byte){
+    static const uint8_t msg[] = { 0x01, 0x04, 0x00, 'a', 'b', 'c', 0x01, 'x' };
+    struct conn *c = new_conn();
+    auth_read_init(c);
+    feed(c, msg, sizeof(msg));
+
+    ck_assert_uint_eq(auth_read_process(c), CONN_AUTH_WRITE);
+    ck_assert(!c->authenticated);
+    char log[4096];
+    ck_assert_int_eq(read_log(log, sizeof(log)), 1);
+    ck_assert_ptr_nonnull(strstr(log, "\tAUTH_FAIL\t7\t\\x00abc\t"));
     free_conn(c);
 }
 END_TEST
@@ -927,6 +959,7 @@ static Suite *suite(void){
     tcase_add_test(hello, test_hello_no_auth_allowed);
     tcase_add_test(hello, test_hello_userpass);
     tcase_add_test(hello, test_hello_no_acceptable);
+    tcase_add_test(hello, test_hello_zero_methods);
     tcase_add_test(hello, test_hello_reads_config_now);
     tcase_add_test(hello, test_hello_incomplete);
     tcase_add_test(hello, test_hello_invalid);
@@ -941,6 +974,7 @@ static Suite *suite(void){
     tcase_add_test(auth, test_auth_unknown_user);
     tcase_add_test(auth, test_auth_compares_with_length);
     tcase_add_test(auth, test_auth_name_with_zero_byte);
+    tcase_add_test(auth, test_auth_name_starts_with_zero_byte);
     tcase_add_test(auth, test_auth_incomplete);
     tcase_add_test(auth, test_auth_malformed);
     tcase_add_test(auth, test_auth_leaves_request_bytes);

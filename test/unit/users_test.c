@@ -72,6 +72,19 @@ START_TEST(test_embedded_zero){
 }
 END_TEST
 
+START_TEST(test_secret_equal){
+    ck_assert(users_secret_equal("clave", 5, "clave", 5));
+    ck_assert(!users_secret_equal("clave", 5, "clavo", 5));
+    // Un prefijo no alcanza, en ninguno de los dos órdenes.
+    ck_assert(!users_secret_equal("clave", 5, "clav", 4));
+    ck_assert(!users_secret_equal("clav", 4, "clave", 5));
+    // Se compara por largo: un cero en el medio cuenta.
+    ck_assert(!users_secret_equal("a\0b", 3, "a\0c", 3));
+    ck_assert(users_secret_equal("a\0b", 3, "a\0b", 3));
+    ck_assert(users_secret_equal("", 0, "", 0));
+}
+END_TEST
+
 START_TEST(test_remove){
     ck_assert_int_eq(users_add("a", "1"), USERS_OK);
     ck_assert_int_eq(users_add("b", "2"), USERS_OK);
@@ -152,6 +165,7 @@ static Suite *suite(void){
     tcase_add_test(tc, test_duplicate);
     tcase_add_test(tc, test_invalid);
     tcase_add_test(tc, test_embedded_zero);
+    tcase_add_test(tc, test_secret_equal);
     tcase_add_test(tc, test_remove);
     tcase_add_test(tc, test_set_password);
     tcase_add_test(tc, test_foreach_keeps_order);

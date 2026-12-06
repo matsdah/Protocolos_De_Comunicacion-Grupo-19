@@ -44,7 +44,7 @@ unsigned hello_read_process(struct conn *c){
         return CONN_HELLO_READ;
     }
     if(st != PARSE_DONE){
-        // No es un saludo SOCKSv5: no hay respuesta posible (R-03).
+        // VER distinto de 5: no es SOCKSv5 y no hay respuesta posible.
         return CONN_ERROR;
     }
 
@@ -83,7 +83,7 @@ unsigned auth_read_process(struct conn *c){
     }
     if(st != PARSE_DONE){
         // No es una subnegociación válida (VER, o un largo en cero): no hay credenciales que
-        // validar ni que contar. Se cierra sin responder, como un saludo inválido (R-03).
+        // validar ni que contar. Se cierra sin responder, como un saludo con otra versión.
         return CONN_ERROR;
     }
 
@@ -92,7 +92,8 @@ unsigned auth_read_process(struct conn *c){
     // La contraseña no se guarda más de lo necesario.
     memset(p->password, 0, sizeof(p->password));
     p->plen = 0;
-    // conn.h: con ACCESS_AUTH_FAIL, el nombre que se intentó (R-29: se registra como texto).
+    // Copia para el registro de CONNECT y CLOSE: ahí el nombre ya pasó users_check y es
+    // ASCII imprimible (decisión 18).
     memcpy(c->username, p->username, p->ulen);
     c->username[p->ulen] = '\0';
 
@@ -102,7 +103,12 @@ unsigned auth_read_process(struct conn *c){
     }
     if(!c->authenticated){
         metrics_auth_failed();
-        handshake_log(c, ACCESS_AUTH_FAIL);
+        // El nombre del parser, con su largo: c->username se corta en el primer cero (R-29).
+        struct access_info info;
+        conn_access_info(c, &info);
+        info.user     = p->username;
+        info.user_len = p->ulen;
+        access_log_write(ACCESS_AUTH_FAIL, &info);
     }
     return CONN_AUTH_WRITE;
 }

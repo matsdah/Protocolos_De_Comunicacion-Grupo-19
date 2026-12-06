@@ -17,9 +17,9 @@
  *   2. es 0.0.0.0 o ::, que al conectar equivalen a la propia máquina;
  *   3. la administración escucha en un comodín y el destino es loopback.
  *
- * La regla 3 cubre solo loopback: policy.h no define qué es "local" (R-11). La
- * propuesta en curso (opción D) es que la administración no pueda escuchar en un
- * comodín; si se adopta, esta regla queda como defensa por si main cambia.
+ * La regla 3 cubre solo loopback (R-11). Desde la decisión 24, main.c no arranca con la
+ * administración en un comodín, así que no debería activarse: queda como defensa por si
+ * main cambia.
  *
  * Solo se usa desde el hilo principal: no hay locks.
  */

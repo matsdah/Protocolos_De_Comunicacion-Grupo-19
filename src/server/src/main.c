@@ -28,17 +28,20 @@
 #include "selector.h"
 #include "users.h"
 
-/** cuántas veces pidieron terminar */
+/* cuántas veces pidieron terminar etoicamente. */
 static volatile sig_atomic_t stop_requests = 0;
 
+
 static void on_stop_signal(int signum){
-    (void)signum;
+    (void)signum; /* para que no aparezca un warning. */
     stop_requests++;
 }
 
+
 static bool install_signals(void){
-    struct sigaction stop = { .sa_handler = on_stop_signal };
-    struct sigaction ignore = { .sa_handler = SIG_IGN };
+    struct sigaction stop = {.sa_handler = on_stop_signal};
+    struct sigaction ignore = {.sa_handler = SIG_IGN};
+
     sigemptyset(&stop.sa_mask);
     sigemptyset(&ignore.sa_mask);
 
@@ -47,10 +50,12 @@ static bool install_signals(void){
         && sigaction(SIGPIPE, &ignore, NULL) == 0;
 }
 
-/** carga los usuarios de la línea de comandos */
+
+/* carga los usuarios de la línea de comandos */
 static bool load_users(const struct socks5args *args){
     for(size_t i = 0; i < MAX_USERS && args->users[i].name != NULL; i++){
         const enum users_status st = users_add(args->users[i].name, args->users[i].pass);
+
         if(st != USERS_OK){
             fprintf(stderr, "usuario %s: %s\n", args->users[i].name, users_strerror(st));
             return false;
@@ -59,12 +64,14 @@ static bool load_users(const struct socks5args *args){
     return true;
 }
 
-/** atiende hasta que pidan terminar. Retorna false si falla el selector */
+/* atiende hasta que pidan terminar. Retorna false si falla el selector. */
 static bool serve(fd_selector s){
     int64_t deadline = 0;
 
     for(;;){
         const selector_status st = selector_select(s);
+
+        /* error del selector por estoico. */
         if(st != SELECTOR_SUCCESS){
             fprintf(stderr, "selector: %s\n",
                     st == SELECTOR_IO ? strerror(errno) : selector_error(st));
@@ -77,21 +84,27 @@ static bool serve(fd_selector s){
         access_log_flush();
         credentials_log_flush();
 
+        /* Cuando se recibe un stopsignal. */
         if(stop_requests > 0 && deadline == 0){
+            /* Dejas de aceptar connexiones nuevas y establece un periodo de gracia estoico hasta cerrar las conexiones*/
             conn_stop_accepting();
             mng_stop_accepting();
             deadline = now + CONFIG_SHUTDOWN_GRACE_MS;
         }
+
+        /* Termino el periodo estoico, salgo del loop */
         if(deadline != 0 && (conn_count() == 0 || now >= deadline || stop_requests > 1)){
             return true;
         }
     }
 }
 
+
 int main(int argc, char **argv){
-    int         ret      = EXIT_FAILURE;
-    int         socks_fd = -1;
-    int         mng_fd   = -1;
+
+    int ret = EXIT_FAILURE;
+    int socks_fd = -1;
+    int mng_fd = -1;
     fd_selector selector = NULL;
 
     struct socks5args args;
@@ -100,6 +113,7 @@ int main(int argc, char **argv){
     // No se lee de la entrada estándar.
     close(STDIN_FILENO);
 
+    // Si las signals no fueron lo suficientemente estoicas
     if(!install_signals()){
         perror("señales");
         return EXIT_FAILURE;
@@ -108,38 +122,54 @@ int main(int argc, char **argv){
     config_init(&args, fd_limits_init());
     metrics_init();
 
+    /* Casos de fallos de inicializacion poco estoicos. */
     if(!users_init() || !load_users(&args)){
         goto finally;
     }
+
     if(!access_log_init(CONFIG_ACCESS_LOG_PATH)){
         perror(CONFIG_ACCESS_LOG_PATH);
         goto finally;
     }
+
     if(!credentials_log_init(CONFIG_CREDENTIALS_LOG_PATH)){
         perror(CONFIG_CREDENTIALS_LOG_PATH);
         goto finally;
     }
 
     struct sockaddr_storage socks_addr, mng_addr;
-    char str[ADDR_STR_MAX];
+    char str[ADDR_STR_MAX]; /*Reserva buffer para la dirección más estoica posible*/
 
+    /* socks_fd es el flujo del trafico real del proxy estoico */ 
     if((socks_fd = listener_open(args.socks_addr, args.socks_port, &socks_addr)) == -1){
         fprintf(stderr, "proxy %s:%hu: %s\n", args.socks_addr, args.socks_port, strerror(errno));
         goto finally;
     }
+
+    /* mng_fd es para administrar el servidor (usuarios, metricas, etc.) */
     if((mng_fd = listener_open(args.mng_addr, args.mng_port, &mng_addr)) == -1){
         fprintf(stderr, "administración %s:%hu: %s\n", args.mng_addr, args.mng_port,
                 strerror(errno));
         goto finally;
     }
+
+    /* R-11 (opción D): sin cifrado, la administración no puede escuchar en todas las
+       interfaces. Se mira la dirección ya interpretada: "0", "0::0", "::ffff:0.0.0.0"... */
+    if(addr_is_unspecified((struct sockaddr *)&mng_addr)){
+        fprintf(stderr, "administración %s: -L requiere una IP concreta (por ejemplo 127.0.0.1); "
+                "la administración no puede escuchar en todas las interfaces\n",
+                addr_to_str((struct sockaddr *)&mng_addr, str, sizeof(str)));
+        goto finally;
+    }
+
     policy_set_management((struct sockaddr *)&mng_addr);
 
     const struct selector_init conf = {
-        .signal         = SIGALRM,
+        .signal = SIGALRM,
         .select_timeout = { .tv_sec = CONFIG_TICK_MS / 1000 },
     };
-    if(selector_init(&conf) != SELECTOR_SUCCESS
-       || (selector = selector_new(1024)) == NULL){
+
+    if(selector_init(&conf) != SELECTOR_SUCCESS || (selector = selector_new(1024)) == NULL){
         fprintf(stderr, "no se pudo crear el selector\n");
         goto finally;
     }
@@ -149,16 +179,19 @@ int main(int argc, char **argv){
         fprintf(stderr, "no se pudo iniciar el resolver\n");
         goto finally;
     }
+
     if(!conn_init(selector, socks_fd)){
         fprintf(stderr, "no se pudo registrar el proxy\n");
         goto finally;
     }
+
     if(!mng_init(selector, mng_fd)){
         goto finally;
     }
 
-    fprintf(stderr, "proxy en %s\n",
-            addr_to_str((struct sockaddr *)&socks_addr, str, sizeof(str)));
+    /* Punto estoico alcanzado. */
+
+    fprintf(stderr, "proxy en %s\n", addr_to_str((struct sockaddr *)&socks_addr, str, sizeof(str)));
     fprintf(stderr, "administración en %s\n",
             addr_to_str((struct sockaddr *)&mng_addr, str, sizeof(str)));
 
@@ -177,15 +210,19 @@ finally:
         selector_destroy(selector);
         selector_close();
     }
+
     if(socks_fd != -1){
         close(socks_fd);
     }
+
     if(mng_fd != -1){
         close(mng_fd);
     }
+
     // Al final: el cierre de las conexiones todavía escribe en el registro.
     credentials_log_destroy();
     access_log_destroy();
     users_destroy();
+
     return ret;
 }

@@ -35,10 +35,10 @@ static void hello_parser_feed(struct hello_parser *p, const uint8_t c){
             p->state = c == SOCKS_VERSION ? HELLO_ST_NMETHODS : HELLO_ST_ERROR;
             break;
         case HELLO_ST_NMETHODS:
-            // RFC 1928 §3: METHODS ocupa de 1 a 255 bytes. Sin métodos el mensaje
-            // está mal formado.
+            // Sin métodos el saludo termina acá: como no ofreció ninguno, ninguno es
+            // aceptable y se responde 0xFF, como microsocks y go-socks5 (R-03).
             if(c == 0){
-                p->state = HELLO_ST_ERROR;
+                p->state = HELLO_ST_DONE;
             }else{
                 p->remaining = c;
                 p->state     = HELLO_ST_METHODS;

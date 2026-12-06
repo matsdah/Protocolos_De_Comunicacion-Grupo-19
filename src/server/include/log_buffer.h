@@ -64,6 +64,9 @@ void log_buffer_flush(struct log_buffer *lb);
  */
 size_t log_buffer_escape(char *dst, size_t size, const char *src);
 
+/** como log_buffer_escape(), pero recorre `len` bytes: un cero en el medio sale `\x00` (R-29) */
+size_t log_buffer_escape_len(char *dst, size_t size, const char *src, size_t len);
+
 /** fecha actual en UTC, ISO 8601 con milisegundos. Retorna los bytes escritos */
 size_t log_buffer_timestamp(char *dst, size_t size);
 
@@ -80,6 +83,9 @@ void log_buffer_put(struct log_buffer_line *l, const char *fmt, ...);
 
 /** agrega `s` escapado con log_buffer_escape() */
 void log_buffer_put_escaped(struct log_buffer_line *l, const char *s);
+
+/** agrega `len` bytes de `s` escapados con log_buffer_escape_len() */
+void log_buffer_put_escaped_len(struct log_buffer_line *l, const char *s, size_t len);
 
 /** agrega la línea al registro, garantizando que termine en '\n' aunque se haya truncado */
 void log_buffer_append_line(struct log_buffer *lb, struct log_buffer_line *l);

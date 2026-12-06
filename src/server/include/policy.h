@@ -21,7 +21,7 @@ void policy_set_management(const struct sockaddr *addr);
  * Se rechaza si el puerto es el de administración y la IP:
  *   - es la misma, normalizada (contempla ::ffff:127.0.0.1), o
  *   - es 0.0.0.0 o ::, que al conectar equivalen a loopback, o
- *   - es local y la administración escucha en todas las interfaces.
+ *   - es loopback y la administración escucha en un comodín (R-11).
  */
 bool policy_allows(const struct sockaddr *dst);
 

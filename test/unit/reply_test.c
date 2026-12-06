@@ -11,6 +11,11 @@
 #include "reply.h"
 #include "tests.h"
 
+/** sin _GNU_SOURCE glibc no lo define; su valor en glibc es -5 (R-35) */
+#ifndef EAI_NODATA
+#define EAI_NODATA (-5)
+#endif
+
 /**
  * Pruebas de la respuesta al pedido (RFC 1928 §6) y del mapeo de errores
  * (decisión 14).
@@ -65,11 +70,17 @@ END_TEST
 
 START_TEST(test_errno_network_unreachable){
     ck_assert_int_eq(reply_from_errno(ENETUNREACH), SOCKS_REPLY_NETWORK_UNREACHABLE);
+    // red caída: como inalcanzable (R-08)
+    ck_assert_int_eq(reply_from_errno(ENETDOWN), SOCKS_REPLY_NETWORK_UNREACHABLE);
 }
 END_TEST
 
 START_TEST(test_errno_host_unreachable){
     ck_assert_int_eq(reply_from_errno(EHOSTUNREACH), SOCKS_REPLY_HOST_UNREACHABLE);
+#ifdef EHOSTDOWN
+    // host caído: como inalcanzable (R-08)
+    ck_assert_int_eq(reply_from_errno(EHOSTDOWN), SOCKS_REPLY_HOST_UNREACHABLE);
+#endif
 }
 END_TEST
 
@@ -93,9 +104,12 @@ START_TEST(test_errno_resources){
 }
 END_TEST
 
-/** lo que la decisión 14 no nombra → 0x01 (R-08) */
+/**
+ * Lo que la decisión 14 no nombra → 0x01. EACCES y EPERM también: 0x02 queda para la política
+ * del proxy (R-08).
+ */
 START_TEST(test_errno_unlisted){
-    const int errs[] = { 0, -1, EINVAL, EACCES, EPERM, ENETDOWN, EADDRNOTAVAIL, 99999 };
+    const int errs[] = { 0, -1, EINVAL, EACCES, EPERM, EADDRNOTAVAIL, 99999 };
     for(size_t i = 0; i < N(errs); i++){
         ck_assert_msg(reply_from_errno(errs[i]) == SOCKS_REPLY_GENERAL_FAILURE,
                       "errno %d", errs[i]);
@@ -117,6 +131,14 @@ END_TEST
 
 START_TEST(test_gai_noname){
     ck_assert_int_eq(reply_from_gai(EAI_NONAME), SOCKS_REPLY_HOST_UNREACHABLE);
+    // falla definitiva del DNS: como un nombre inexistente (R-08)
+    ck_assert_int_eq(reply_from_gai(EAI_FAIL), SOCKS_REPLY_HOST_UNREACHABLE);
+}
+END_TEST
+
+START_TEST(test_gai_nodata){
+    // El nombre existe pero no tiene direcciones: igual que uno inexistente (R-35).
+    ck_assert_int_eq(reply_from_gai(EAI_NODATA), SOCKS_REPLY_HOST_UNREACHABLE);
 }
 END_TEST
 
@@ -126,11 +148,11 @@ START_TEST(test_gai_family){
 END_TEST
 
 /**
- * Falla temporal, memoria, sistema y lo no nombrado → 0x01. -5 y -9 son EAI_NODATA y
- * EAI_ADDRFAMILY en glibc, que con _POSIX_C_SOURCE no están definidos (R-08).
+ * Falla temporal, memoria, sistema y lo no nombrado → 0x01. -9 es EAI_ADDRFAMILY en glibc,
+ * que con _POSIX_C_SOURCE no está definido (R-08).
  */
 START_TEST(test_gai_general_failure){
-    const int errs[] = { EAI_AGAIN, EAI_MEMORY, EAI_SYSTEM, EAI_FAIL, -5, -9, 0, 999 };
+    const int errs[] = { EAI_AGAIN, EAI_MEMORY, EAI_SYSTEM, -9, 0, 999 };
     for(size_t i = 0; i < N(errs); i++){
         ck_assert_msg(reply_from_gai(errs[i]) == SOCKS_REPLY_GENERAL_FAILURE, "EAI %d", errs[i]);
     }
@@ -306,6 +328,7 @@ static Suite *suite(void){
 
     TCase *gai = tcase_create("getaddrinfo");
     tcase_add_test(gai, test_gai_noname);
+    tcase_add_test(gai, test_gai_nodata);
     tcase_add_test(gai, test_gai_family);
     tcase_add_test(gai, test_gai_general_failure);
     tcase_add_test(gai, test_gai_never_success);

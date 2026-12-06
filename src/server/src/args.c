@@ -56,6 +56,7 @@ usage(const char *progname) {
             "   -h               Imprime la ayuda y termina.\n"
             "   -l <SOCKS addr>  Dirección donde servirá el proxy SOCKS.\n"
             "   -L <conf  addr>  Dirección donde servirá el servicio de management.\n"
+            "                    IP concreta: no acepta 0.0.0.0 ni ::.\n"
             "   -N               Deshabilita los disectores de credenciales.\n"
             "   -p <SOCKS port>  Puerto entrante conexiones SOCKS.\n"
             "   -P <conf port>   Puerto entrante conexiones configuracion\n"

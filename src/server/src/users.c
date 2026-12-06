@@ -56,11 +56,7 @@ static size_t find(const char *name, size_t name_len){
     return count;
 }
 
-/**
- * Compara sin cortar en el primer byte distinto, para no revelar por el tiempo de
- * respuesta cuántos caracteres de la contraseña son correctos.
- */
-static bool same_secret(const char *a, size_t a_len, const char *b, size_t b_len){
+bool users_secret_equal(const char *a, size_t a_len, const char *b, size_t b_len){
     unsigned char diff = a_len != b_len;
     const size_t n = a_len < b_len ? a_len : b_len;
     for(size_t i = 0; i < n; i++){
@@ -159,7 +155,7 @@ bool users_check(const char *name, size_t name_len, const char *pass, size_t pas
     if(i == count){
         return false;
     }
-    return same_secret(users[i].pass, strlen(users[i].pass), pass, pass_len);
+    return users_secret_equal(users[i].pass, strlen(users[i].pass), pass, pass_len);
 }
 
 size_t users_count(void){

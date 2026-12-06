@@ -4,7 +4,6 @@
 #include "conn.h"
 
 #include <errno.h>
-#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -14,6 +13,7 @@
 #include "config.h"
 #include "handshake.h"
 #include "metrics.h"
+#include "nio.h"
 
 /**
  * Reglas y motivos: docs/contratos.md §3 a §6. Los handlers de estado nunca cierran:
@@ -39,16 +39,6 @@ static uint64_t     last_id;
 static void conn_close(struct conn *c);
 
 /* ---- Utilidades -------------------------------------------------------------- */
-
-static bool would_block(void){
-    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
-}
-
-static int set_nonblocking(int fd){
-    // No selector_fd_set_nio: usa F_GETFD (decisiones.md §7).
-    const int flags = fcntl(fd, F_GETFL, 0);
-    return flags == -1 ? -1 : fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-}
 
 static struct conn *conn_of(struct selector_key *key){
     return key->data;
@@ -89,7 +79,7 @@ static const struct state_machine conn_stm;
 
 /** si falla, quien llama cierra `fd` */
 static bool conn_new(int fd, const struct sockaddr_storage *addr){
-    if(set_nonblocking(fd) == -1){
+    if(selector_fd_set_nio(fd) == -1){
         return false;
     }
 
@@ -189,7 +179,7 @@ static unsigned handshake_read(struct conn *c, unsigned (*process)(struct conn *
                 buffer_write_adv(b, n);
             }else if(n == 0){
                 c->client_eof = true;
-            }else if(!would_block()){
+            }else if(!nio_would_block()){
                 return CONN_ERROR;
             }
         }
@@ -212,7 +202,7 @@ static unsigned handshake_write(struct conn *c, unsigned (*done)(struct conn *))
     if(n > 0){
         const ssize_t sent = send(c->client_fd, ptr, n, MSG_NOSIGNAL);
         if(sent < 0){
-            return would_block() ? current_state(c) : CONN_ERROR;
+            return nio_would_block() ? current_state(c) : CONN_ERROR;
         }
         buffer_read_adv(b, sent);
         if(buffer_can_read(b)){
@@ -376,7 +366,7 @@ static unsigned linger_read(struct selector_key *key){
     }
     uint8_t discard[LINGER_DISCARD];
     const ssize_t n = recv(c->client_fd, discard, sizeof(discard), 0);
-    if(n == 0 || (n < 0 && !would_block())){
+    if(n == 0 || (n < 0 && !nio_would_block())){
         return CONN_DONE;
     }
     return CONN_LINGER;

@@ -1,6 +1,9 @@
 /**
  * reply.c - respuesta al pedido y mapeo de errores. Dueño: Tony.
  */
+// Antes de todo #include: sin esto glibc no define EAI_NODATA (R-35).
+#define _GNU_SOURCE
+
 #include "reply.h"
 
 #include <errno.h>
@@ -19,8 +22,8 @@
  *     | 1  |  1  | X'00' |  1   | Variable |    2     |
  *     +----+-----+-------+------+----------+----------+
  *
- * El mapeo de errores sigue la decisión 14. Lo que esa decisión no nombra se
- * responde 0x01 (R-08). Ninguna de estas funciones devuelve 0x00: se usan solo
+ * El mapeo de errores sigue la decisión 14 (con R-08 y R-35). Lo que esa decisión no
+ * nombra se responde 0x01. Ninguna de estas funciones devuelve 0x00: se usan solo
  * cuando hubo un error.
  */
 
@@ -34,8 +37,13 @@ enum socks_reply reply_from_errno(int err){
         case ECONNRESET:
             return SOCKS_REPLY_CONNECTION_REFUSED;
         case ENETUNREACH:
+        case ENETDOWN:
+            // red inalcanzable o caída (R-08, como microsocks)
             return SOCKS_REPLY_NETWORK_UNREACHABLE;
         case EHOSTUNREACH:
+#ifdef EHOSTDOWN
+        case EHOSTDOWN:
+#endif
             return SOCKS_REPLY_HOST_UNREACHABLE;
         case ETIMEDOUT:
             return SOCKS_REPLY_TTL_EXPIRED;
@@ -48,6 +56,8 @@ enum socks_reply reply_from_errno(int err){
             // falta de memoria o de descriptores
             return SOCKS_REPLY_GENERAL_FAILURE;
         default:
+            // Incluye EACCES y EPERM (un firewall local): 0x02 queda para la política del
+            // proxy (decisión 15), para que replies_02 no mezcle las dos cosas (R-08).
             return SOCKS_REPLY_GENERAL_FAILURE;
     }
 }
@@ -57,6 +67,14 @@ enum socks_reply reply_from_gai(int err){
         case EAI_NONAME:
             // el nombre no existe
             return SOCKS_REPLY_HOST_UNREACHABLE;
+        case EAI_FAIL:
+            // falla definitiva del DNS, no temporal: como un nombre inexistente (R-08)
+            return SOCKS_REPLY_HOST_UNREACHABLE;
+#ifdef EAI_NODATA
+        case EAI_NODATA:
+            // el nombre existe pero no tiene direcciones: para el cliente es lo mismo (R-35)
+            return SOCKS_REPLY_HOST_UNREACHABLE;
+#endif
         case EAI_FAMILY:
             return SOCKS_REPLY_ATYP_NOT_SUPPORTED;
         case EAI_AGAIN:
@@ -65,8 +83,7 @@ enum socks_reply reply_from_gai(int err){
             // falla temporal del DNS, falta de memoria o error del sistema
             return SOCKS_REPLY_GENERAL_FAILURE;
         default:
-            // incluye EAI_NODATA y EAI_ADDRFAMILY, que con _POSIX_C_SOURCE no están
-            // definidos (R-08)
+            // incluye EAI_ADDRFAMILY (R-08)
             return SOCKS_REPLY_GENERAL_FAILURE;
     }
 }

@@ -187,6 +187,30 @@ START_TEST(test_escape_never_splits){
 }
 END_TEST
 
+START_TEST(test_escape_len_keeps_zero_bytes){
+    char dst[32];
+    ck_assert_int_eq(log_buffer_escape_len(dst, sizeof(dst), "a\0b", 3), 6);
+    ck_assert_str_eq(dst, "a\\x00b");
+    ck_assert_int_eq(log_buffer_escape_len(dst, sizeof(dst), "\0x", 2), 5);
+    ck_assert_str_eq(dst, "\\x00x");
+}
+END_TEST
+
+/** con user_len el nombre de AUTH_FAIL sale entero aunque tenga ceros (R-29) */
+START_TEST(test_user_with_zero_byte){
+    struct access_info info = { .conn_id = 1, .user = "ju\0an", .user_len = 5 };
+    access_log_write(ACCESS_AUTH_FAIL, &info);
+    access_log_flush();
+
+    char buf[4096];
+    read_file(buf, sizeof(buf));
+    buf[strlen(buf) - 1] = '\0';
+    char *c[16];
+    ck_assert_int_eq(split(buf, c, 16), 11);
+    ck_assert_str_eq(c[3], "ju\\x00an");
+}
+END_TEST
+
 START_TEST(test_buffer_fills_and_flushes){
     // Más de LOG_BUFFER_SIZE sin volcar: se vuelca solo y no se pierde nada.
     struct access_info info = { .conn_id = 1, .user = "u" };
@@ -254,6 +278,8 @@ static Suite *suite(void){
     tcase_add_test(tc, test_auth_fail_and_reject);
     tcase_add_test(tc, test_escapes_network_strings);
     tcase_add_test(tc, test_escape_never_splits);
+    tcase_add_test(tc, test_escape_len_keeps_zero_bytes);
+    tcase_add_test(tc, test_user_with_zero_byte);
     tcase_add_test(tc, test_buffer_fills_and_flushes);
     tcase_add_test(tc, test_disk_failure_counts_lost_lines);
     tcase_add_test(tc, test_appends_to_existing_file);

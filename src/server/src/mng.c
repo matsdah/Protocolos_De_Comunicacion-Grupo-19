@@ -3,7 +3,6 @@
  */
 #include "mng.h"
 
-#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +13,7 @@
 #include "config.h"
 #include "mng_cmd.h"
 #include "mng_proto.h"
+#include "nio.h"
 
 /**
  * Toda la E/S de las sesiones de administración. La interpretación de cada línea
@@ -98,10 +98,6 @@ static bool load_credentials(void){
 
 /* ---- Sesiones -------------------------------------------------------------- */
 
-static bool would_block(void){
-    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
-}
-
 /**
  * Interpreta las líneas completas del buffer de entrada, una por vez: se detiene
  * en cuanto hay una respuesta pendiente. Se llama al recibir y también al terminar
@@ -174,7 +170,7 @@ static void session_read(struct selector_key *key){
     if(n == 0){
         s->eof = true;
     }else if(n < 0){
-        if(would_block()){
+        if(nio_would_block()){
             return;
         }
         session_close(s);
@@ -191,7 +187,7 @@ static void session_write(struct selector_key *key){
 
     const ssize_t n = send(s->fd, s->out.data, s->out.len, MSG_NOSIGNAL);
     if(n < 0){
-        if(would_block()){
+        if(nio_would_block()){
             return;
         }
         session_close(s);

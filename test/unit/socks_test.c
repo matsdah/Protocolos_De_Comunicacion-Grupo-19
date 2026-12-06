@@ -1402,14 +1402,14 @@ START_TEST(test_ipv6_literal){
 END_TEST
 
 /**
- * Errores de resolución (decisión 14, R-08): EAI_NONAME 0x04; EAI_AGAIN y EAI_NODATA 0x01.
+ * Errores de resolución (decisión 14, R-08): EAI_NONAME y EAI_NODATA 0x04 (R-35); EAI_AGAIN 0x01.
  * Ningún intento hacia un origen; el registro lleva el nombre y "-" como IP.
  */
 START_TEST(test_dns_errors){
     static const struct { const char *name; uint8_t code; const char *hex; } cases[] = {
         { "nx.test",       0x04, "04" },
         { "temporal.test", 0x01, "01" },
-        { "sindatos.test", 0x01, "01" },
+        { "sindatos.test", 0x04, "04" },
     };
     fk_set_grabbing(true);
     for(size_t k = 0; k < N(cases); k++){
@@ -1426,8 +1426,8 @@ START_TEST(test_dns_errors){
     struct attempt a[GRAB_MAX];
     ck_assert_uint_eq(fk_attempts(a), 0);
     const struct metrics_snapshot m = snapshot();
-    ck_assert_uint_eq(m.replies[0x04], 1);
-    ck_assert_uint_eq(m.replies[0x01], 2);
+    ck_assert_uint_eq(m.replies[0x04], 2);
+    ck_assert_uint_eq(m.replies[0x01], 1);
     ck_assert_int_eq(log_count("REJECT", NULL, NULL), 3);
     ck_assert_int_eq(atomic_load(&echo_accepted), 0);
     ck_assert_int_eq(fk_lists(), 0);
