@@ -50,11 +50,13 @@ connect ─► conn, handshake, policy, reply, config            copy ─► con
 mng ─► mng_cmd, config            mng_cmd ─► users, metrics, config
 access_log, credentials_log ─► log_buffer, addr            log_buffer ─► metrics
 reply, policy ─► addr
+conn, copy, mng ─► nio
 ```
 
 `clock` (`clock_now_ms()`) no depende de nadie y lo llaman `conn`, `handshake`, `connect`, `metrics` y
 `mng`; no se dibuja para no repetirlo en cada línea. El diagrama se contrastó con las llamadas reales:
-los símbolos que cada objeto usa (`nm -u`) contra el módulo que los define.
+los símbolos que cada objeto usa (`nm -u`) contra el módulo que los define. `nm` no ve las macros:
+`mng ─► config` es por la constante `CONFIG_MNG_SESSIONS_MAX`, no por una función.
 
 `mng_cmd` interpreta el protocolo de administración sin tocar sockets; toda la E/S de las sesiones está
 en `mng.c`. Es el mismo reparto que entre `conn.c` y los parsers del handshake.
@@ -77,7 +79,7 @@ copia del nombre.
 | `recv` y `send` del túnel | `copy.c` |
 
 **Por qué toda la E/S del handshake en un solo lugar.** Las lecturas y escrituras parciales y la E/S
-no bloqueante son condición de aprobación (§3 del enunciado). Con un solo `recv` y un solo `send`
+no bloqueante son condición de aprobación. Con un solo `recv` y un solo `send`
 para todo el handshake se revisan una vez. Además los parsers se prueban sin red.
 
 ## 4. Estados
@@ -109,7 +111,7 @@ Cualquiera puede pasar a `ERROR`. Con `DONE` o `ERROR`, `conn.c` cierra.
   estado anterior y no al llegar a `CONNECTING`.
 - **`LINGER`** existe porque cerrar un socket con bytes sin leer manda RST, y el cliente puede perder
   la respuesta de error. Se cierra la escritura y se descarta lo que llegue. `REPLY_WRITE` + `LINGER`
-  duran menos de 10 s, como exige el RFC 1928 (lo verifica un `_Static_assert` en `config.h`).
+  duran menos de 10s, como exige el RFC 1928 (lo verifica un `_Static_assert` en `config.h`).
 - **En `RESOLVING` y `CONNECTING` no se lee al cliente.** Si se va, se nota al responder. A cambio, no
   hay que guardar datos que todavía no se sabe si se van a poder enviar.
 
@@ -284,10 +286,11 @@ En cada vuelta: `selector_select` → `conn_tick` → `mng_tick` → volcado de 
 - La espera sigue desbloqueando solo la señal de notificación (`epoll_pwait`).
 
 Cambios ya hechos a las librerías de la cátedra: `selector.c` (`epoll`, mutex, `selector_thread`, `conf`
-estática), `stm` (`on_timeout`), `parser.c` (cast en una comparación con signo), `parser_utils.c`
+estática, `F_GETFL` en `selector_fd_set_nio`, el borde `ufd == fd_size` de `selector_register` y el
+límite de `fd_size` en `handle_block_notifications`), `stm` (`on_timeout`), `parser.c` (cast en una comparación con signo), `parser_utils.c`
 (valor por defecto en `parser_utils_strcmpi_event`, que podía retornar un puntero sin inicializar),
 `buffer.h` y `selector.h` (`#include`). `conf` es `static` porque como global chocaría al enlazar
-con cualquier otra variable `conf`. Además, todo `src/lib` sigue el estilo del §12.
+con cualquier otra variable `conf`. Además, todo `src/lib/` sigue el estilo del §12.
 
 ## 11. Stubs
 
@@ -298,7 +301,7 @@ el grupo se presenta en la primera fecha. El enganche en `copy.c` y `credentials
 
 Implementados:
 - **Santi (A):** `main`, `args`, `listener`, `addr`, `clock`, `config` (con la tabla de
-  `CONFIG`/`SET`), `fd_limits`, `conn`, `copy` y el selector con `epoll`.
+  `CONFIG`/`SET`), `fd_limits`, `conn`, `copy`, `nio` y el selector con `epoll`.
 - **Tony (B):** `hello`, `auth`, `request`, `reply`, `handshake`, `resolver`, `connect` y `policy`.
 - **Mats (C):** `users`, `metrics`, `access_log`, `credentials_log`, `mng`, `mng_cmd`, `log_buffer` y el
   cliente.
@@ -323,12 +326,15 @@ Revisarlos: hay que poder defenderlos.
 
 ### Estilo
 
-Vale para todo el código, incluido el de la cátedra. Ejemplo de referencia: `src/server/users.c`.
+Vale para el código del grupo (`src/server`, `src/client` y sus pruebas). El de la cátedra
+(`src/lib`, `args.c`, `args.h` y las pruebas de `src/lib`) conserva el formato anterior: firma en dos
+líneas y `) {`. Ejemplo de referencia: `src/server/src/users.c`.
 
 **Formato**
 - 4 espacios de sangría, sin tabs. Hasta 100 columnas. Sin espacios al final de las líneas.
-- Llave al final de la línea, también en funciones, `struct` y `enum`: `if(x) {`, `} else {`. Los
-  `if`, `for` y `while` llevan llaves aunque tengan una sola sentencia.
+- Llave al final de la línea y pegada a lo anterior: `if(x){`, `}else{`, `}else if(y){`, `for(;;){`.
+  En `struct`, `enum` y los inicializadores va con un espacio (`struct conn {`, `= {`,
+  `(struct config) {`). Los `if`, `for` y `while` llevan llaves aunque tengan una sola sentencia.
 - Sin espacio entre la palabra clave y el paréntesis: `if(`, `for(`, `while(`, `switch(`, `sizeof(`.
 - Los `case` van sangrados dentro del `switch`. Un `case` por línea solo en tablas de una sentencia
   (`case X: return "...";`).
@@ -337,12 +343,11 @@ Vale para todo el código, incluido el de la cátedra. Ejemplo de referencia: `s
   con la primera.
 
 **Funciones**
-- Definición: el tipo de retorno, con `static` o `inline`, en su propia línea; el nombre y los
-  parámetros en la siguiente, con la llave al final.
+- Definición en una sola línea: tipo de retorno, nombre, parámetros y la llave pegada. Si no entra
+  en 100 columnas, los parámetros siguen alineados con el primero.
 
   ```c
-  static bool
-  valid_str(const char *s) {
+  static bool valid_str(const char *s){
   ```
 - Prototipo en el header: en una sola línea. Si no entra, los parámetros siguen alineados con el
   primero.
@@ -363,11 +368,11 @@ Vale para todo el código, incluido el de la cátedra. Ejemplo de referencia: `s
 
 **Comentarios**
 - `/** ... */` documenta: archivos, funciones, tipos, campos y constantes, también en los `.c`.
-- `//` dentro de las funciones y al costado de una línea de código.
+- Dentro de las funciones y al costado de una línea de código, `//` o `/* ... */`.
 - `/* ---- Sección ---- */` separa secciones de un archivo.
 
 **Tests**
-- `START_TEST(nombre) {` … `END_TEST`, una suite `static Suite *suite(void)` y el mismo `main`,
+- `START_TEST(nombre){` … `END_TEST`, una suite `static Suite *suite(void)` y el mismo `main`,
   con `CK_ENV` (como `CK_NORMAL`, salvo que `CK_VERBOSITY` indique otra cosa).
 
 ## 13. Cambiar un contrato

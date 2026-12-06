@@ -1,8 +1,7 @@
 # Decisiones de diseño
 
-El enunciado (§2.9) deja ambigüedades a criterio del grupo. Este documento registra cómo se cerró
+El enunciado deja ambigüedades a criterio del grupo. Este documento registra cómo se cerró
 cada una y por qué. Es la base para las secciones de diseño y limitaciones del informe.
-
 Cada decisión se puede revisar: si cambia, se edita acá en el mismo commit que cambia el código.
 
 ## 1. Resumen
@@ -32,6 +31,7 @@ Cada decisión se puede revisar: si cambia, se edita acá en el mismo commit que
 | 21 | Umbral de p99 en pruebas de carga | 0 errores y p99 ≤ línea base + 100 ms |
 | 22 | Cierre tras un error | Estado `LINGER`: cerrar escritura y descartar lo que llegue |
 | 23 | E/S del handshake | Toda en `conn.c`; los módulos SOCKS no tocan sockets |
+| 24 | Administración en un comodín | No arranca: `-L` tiene que ser una IP concreta |
 
 ## 2. Protocolo SOCKS
 
@@ -41,6 +41,17 @@ ambos, se elige `0x02` para conservar la identidad en el registro. Sin usuarios 
 `0x00` apagado, nadie puede usar el proxy hasta que el administrador cree uno.
 - *Descartado:* permitir `0x00` cuando no hay usuarios. Borrar el último abriría el proxy a todos.
 - *Descartado:* no permitirlo nunca. Es menos flexible para pruebas.
+
+**Saludo sin métodos (R-03).** Un saludo con `NMETHODS = 0` se toma como una lista vacía: ningún
+método es aceptable, se responde `05 FF` y se cierra sin RST (decisión 22). Es lo que hacen microsocks
+y go-socks5.
+- *Descartado:* tratarlo como mal formado y cerrar sin responder. El RFC 1928 §3 dice que METHODS
+  ocupa de 1 a 255 bytes, pero una respuesta explícita le dice más al cliente que un cierre.
+
+**Campo RSV del pedido (R-05).** Si no vale `0x00`, como pide el RFC 1928 §4, se responde `0x01` y se
+cierra. Es un campo reservado: aceptar cualquier valor podría hacer interpretar mal un pedido de otra
+versión. microsocks hace lo mismo.
+- *Descartado:* ignorarlo, como go-socks5 y 3proxy.
 
 **GSSAPI.** El RFC 1928 lo exige, pero el enunciado solo pide RFC 1929. No se implementa: si es lo
 único que ofrece el cliente se responde `0xFF`. Se declara como limitación.
@@ -64,7 +75,19 @@ a cada uno. Se compararon tres implementaciones:
 | `ECONNRESET` | 01 | 05 | 04 | **05** |
 
 Otros casos: `0x02` destino prohibido; `0x07` comando no soportado; `0x08` ATYP inválido o familia
-no soportada; `0x01` falla temporal de DNS, falta de memoria o descriptores, o pedido mal formado.
+no soportada; `0x01` falla temporal de DNS, falta de memoria o descriptores, pedido mal formado y todo
+lo que no se nombra.
+
+No hay un estándar para los errores que la tabla no cubre (R-08, R-35): se siguió a la implementación
+que coincide con lo ya decidido.
+
+| Caso | microsocks | go-socks5 | Nosotros | Por qué |
+|------|-----------|-----------|----------|---------|
+| `ENETDOWN` | 03 | 04 | **03** | Como `ENETUNREACH` |
+| `EHOSTDOWN` | 01 | 04 | **04** | Como `EHOSTUNREACH` |
+| DNS: el nombre existe sin direcciones (`EAI_NODATA`) | 01 | 04 | **04** | Como el nombre inexistente |
+| DNS: falla definitiva (`EAI_FAIL`) | 01 | 04 | **04** | No es temporal: como el nombre inexistente |
+| `EACCES`, `EPERM` (firewall local) | 01 | 04 | **01** | `0x02` queda para la política del proxy (15), y así `replies_02` no mezcla las dos cosas |
 
 - Ante un error la conexión se cierra como máximo a los 10 s de detectado (RFC 1928, §6).
 - Éxito: `BND.ADDR` y `BND.PORT` llevan la dirección local real (`getsockname`). Error: `0.0.0.0:0`.
@@ -73,7 +96,8 @@ no soportada; `0x01` falla temporal de DNS, falta de memoria o descriptores, o p
 administración y además es su misma IP (normalizada: `::ffff:127.0.0.1` es `127.0.0.1`), es
 `0.0.0.0` o `::`, o es loopback y la administración escucha en un comodín (`policy.c`, R-11). Sin
 esto, un usuario del proxy podría saltear la protección de que la administración escuche solo en
-loopback.
+loopback. Con la decisión 24 la última regla no debería activarse nunca: queda como defensa por si
+`main.c` cambia.
 
 ## 3. Entrada/salida y concurrencia
 
@@ -88,7 +112,8 @@ a ser el de descriptores del proceso. Cuidados:
 - No acepta archivos regulares, por eso el log se escribe aparte.
 - `selector_test.c` se adaptó y prueba estos casos; `conn_test.c` abre 600 túneles a la vez.
 
-**DNS (5).** `getaddrinfo` corre en un pool de 32 hilos con cola limitada y plazo.
+**DNS (5).** `getaddrinfo` corre en un pool de 32 hilos con una cola de 1024 pedidos y un plazo de
+10 s (`dns_timeout_ms`, cambia con `SET`). Con la cola llena se responde `0x01` (falla temporal).
 - *Descartado:* un hilo por consulta; con miles de clientes son miles de hilos.
 - *Descartado:* `getaddrinfo_a`; es una extensión GNU.
 - *Limitación:* 32 consultas lentas demoran a otros FQDN, pero no a los túneles abiertos.
@@ -182,6 +207,16 @@ quedarían visibles en `ps`.
 
 **Cifrado.** No hay. Escucha en loopback; el acceso remoto se hace por un túnel SSH. Limitación.
 
+**Administración en un comodín (24).** Si `-L`, ya interpretada y normalizada, es `0.0.0.0` o `::`, el
+servidor termina al arrancar con código 1 y un mensaje (R-11, opción D). Se valida el `sockaddr` y no
+el texto: `getaddrinfo` también acepta `0`, `0.0`, `0::0` o `::ffff:0.0.0.0`. Así no hace falta
+definir qué destinos son "locales" para la regla 3 de la decisión 15.
+- *Descartado:* tomar como locales las interfaces al arrancar (`getifaddrs`, no es POSIX y queda
+  vieja si cambia una IP), verificar después de conectar (la conexión a la administración llega a
+  ocurrir) o consultar la tabla de rutas (demasiado complejo).
+- *Limitación:* `-L` puede ser una IP concreta que no sea loopback (por ejemplo, la de la LAN).
+  Funciona, pero la administración queda expuesta en esa interfaz sin cifrado.
+
 **Cliente (8).** Interactivo, con `poll` sobre stdin y el socket para detectar si el servidor
 cierra. El prompt aparece solo si stdin es una terminal, así `./client < comandos.txt` sirve para
 automatizar. En ese modo el código de salida es distinto de 0 si hubo algún `-ERR`.
@@ -229,14 +264,8 @@ escalón se aprueba con 0 errores y p99 ≤ línea base + 100 ms. Detalle en
 
 No bloquean la estructura.
 
-**Para confirmar en el grupo** (el código ya usa la propuesta):
-
-| Punto | Propuesta | En el código |
-|-------|-----------|--------------|
-| Plazo y cola de DNS | 10 s y 1024 pedidos | `dns_timeout_ms` (cambia con `SET`) y `CONFIG_RESOLVER_QUEUE_MAX` |
-
 **Resuelto:** los comandos de administración están especificados en
-[protocolo-mng.txt](protocolo-mng.txt).
+[protocolo-mng.txt](protocolo-mng.txt), y el plazo y la cola del DNS se confirmaron (decisión 5).
 
 **Para consultar a la cátedra**
 - Fecha límite y significado de "segunda entrega" (¿recuperatorio u obligatoria?).
@@ -255,7 +284,9 @@ No bloquean la estructura.
 | `selector.c`, `selector_thread` | Se escribía en cada vuelta mientras otros hilos la leían. **Corregido** |
 | `selector.c`, `conf` | Era global y chocaba con cualquier otra `conf` al enlazar. **Corregido** |
 | `parser.c`, `parser_feed` | Compara `int` con `unsigned` (`-Wsign-compare`). **Corregido** |
+| `parser.c`, `classes` | Tiene 255 lugares (`[0xFF]`) y se indexa con un byte: con 0xFF lee fuera. El servidor no usa `parser` |
 | `netutils.c`, `sockaddr_to_human` | Escribe `::1:80`, ambiguo. Usar `addr_to_str` |
+| `netutils.c`, `sockaddr_to_human` | `strncat` recibe el tamaño total en lugar de lo que queda: puede escribir fuera. No se usa |
 | `netutils.c` | `sock_blocking_*` son bloqueantes: no usar en el loop |
 | `socks5nio.c` (ejemplo) | Trata todo `recv <= 0` como error, incluido `EAGAIN` |
 | `socks5nio.c` (ejemplo) | `socksv5_done` aborta si un fd no estaba registrado |

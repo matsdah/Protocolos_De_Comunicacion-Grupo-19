@@ -14,9 +14,9 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [x] Correr `make` y `make test` (los tests de la cátedra usan `check`) y verificar que pasan (en `main`: 23 suites, 0 fallas)
 - [ ] Pedir a la cátedra el parche `0002` (la numeración salta de 0001 a 0003; ver si falta algo)
 - [ ] Hacer el resto de las consultas a la cátedra de `docs/decisiones.md` §6: fecha límite, plataforma de corrección, si `check` requiere aprobación (§2.8) y cómo declarar el uso de IA
-- [x] Acordar estructura de carpetas (p. ej. `src/server/`, `src/client/`, `src/shared/`) y actualizar el `Makefile`
+- [x] Acordar estructura de carpetas (`src/<capa>/include/` y `src/<capa>/src/` para `lib`, `shared`, `server` y `client`) y actualizar el `Makefile`
 - [x] Acordar convenciones: branches por feature, PRs/reviews, estilo de código, mensajes de commit (`CLAUDE.md` y `docs/division-trabajo.md` §7)
-- [x] Completar `version()` en `src/server/args.c` (grupo 19, licencia MIT en `LICENSE`)
+- [x] Completar `version()` en `src/server/src/args.c` (grupo 19, licencia MIT en `LICENSE`)
 - [x] Integrar en `main` el trabajo SOCKS de Tony (los PRs #6–#12 se habían mergeado en cadena sobre sus ramas; entró con el merge de `tony/paso5/integracion`)
 
 ## 1. Núcleo SOCKSv5 — RFC 1928 (§1.1, §1.3, §1.4, §1.5, §2.2)
@@ -34,7 +34,7 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [x] Estado COPY: reenvío bidireccional con buffers, respetando escrituras parciales y backpressure
 - [x] Cierre ordenado: half-close (`shutdown`) cuando un extremo termina de enviar
 - [ ] Probar con `curl --socks5 ...` y `curl --socks5-hostname ...` (IPv4, IPv6, FQDN). `socks_test.sh` ya cubre `--socks5-hostname` con FQDN y túneles a IPv4/IPv6 literales; falta `curl --socks5` a mano
-- [ ] Cerrar en `docs/decisiones.md` §6 el plazo y la cola del DNS: sigue como propuesta, pero el código ya usa 10 s y 1024 pedidos (`config.c`, `config.h`)
+- [x] Cerrar el plazo y la cola del DNS: confirmados 10 s y 1024 pedidos (decisión 5)
 
 ## 2. Autenticación usuario/contraseña — RFC 1929 (§1.2)
 - [x] Parser de sub-negociación (VER=0x01, ULEN, UNAME, PLEN, PASSWD), con tests
@@ -76,7 +76,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 - [x] Comandos: consultar métricas
 - [x] Comandos: alta / baja / listado de usuarios
 - [x] Comandos: cambiar configuración en runtime (`CONFIG`/`SET` sobre la tabla de `config.c`)
-- [ ] (Mats) `mng.c` incluye `config.h` pero no llama a ninguna función de `config`: decidir si se quita el include o la flecha `mng ─► config` de `docs/contratos.md` §2 (se vio al contrastar el diagrama con las llamadas reales)
+- [x] `mng.c` incluye `config.h` pero no llama a ninguna función de `config`: lo usa por `CONFIG_MNG_SESSIONS_MAX`, una macro que `nm -u` no ve; quedan el include y la flecha (aclarado en `docs/contratos.md` §2)
 
 ## 6. Cliente de monitoreo/configuración (§2.5, §2.7)
 - [x] Aplicación cliente en C11 que implemente el protocolo de §5
@@ -98,9 +98,8 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 
 ## 9. Pruebas (§2.3, §3)
 - [x] Unit tests con `check` para cada parser nuevo
-- [ ] Pruebas funcionales con `curl`, `nc`, `proxychains`; casos de error (destino caído, DNS inexistente, auth inválida). Los casos de error ya están automatizados en `socks_test.sh`; falta probar a mano con `nc` y `proxychains`
+- [ ] Pruebas funcionales con `curl` y `nc`; casos de error (destino caído, DNS inexistente, auth inválida). Los casos de error ya están automatizados en `socks_test.sh`; falta probar a mano con `nc`
   - [ ] `curl` y `nc -X 5 -x` a mano, con la salida para el informe (§7.2)
-  - [ ] `proxychains`: demostración opcional; queda pendiente hasta correrla o acordar en el grupo que no entra en la demo
 - [x] Pruebas de lecturas/escrituras parciales (clientes que mandan de a 1 byte)
 - [x] Pruebas de integración: SOCKS de punta a punta y 500 clientes (`socks_test.sh`), administración (`mng_test.sh`) y cierre ante señales (`signals_test.sh`)
 - [ ] Stress tests: máxima cantidad de conexiones simultáneas y degradación del throughput (resultados para el informe). Plan en `docs/pruebas-de-carga.md`:
@@ -112,7 +111,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
     - [x] Escenarios 5 y 6 con fases de 30 s (validan el arnés; evidencia en las auditorías del paso 6a)
     - [ ] Escenarios 5 y 6: las cinco corridas finales de 2 a 3 minutos, con calentamiento (regla 7 del plan): `test/stress/corridas-finales.sh`
     - [ ] Escenarios 1 a 4 y 7 con JMeter
-  - [ ] Acordar con Santi la herramienta del escenario 6: el plan (§5 de `pruebas-de-carga.md`) dice "JMeter + script" y `test/stress/README.md` dice que el 5 y el 6 van solo con scripts
+  - [x] Herramienta del escenario 6: solo scripts (JMeter no puede controlar el DNS); corregido en `pruebas-de-carga.md` §5
 - [ ] Preparar casos de prueba propios para la demo (§3)
 
 ## 10. Entrega (§3)
@@ -136,7 +135,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
   Se redacta en un Google Doc aparte (responsables en `docs/division-trabajo.md` §3); el §3 sale de `docs/registro-problemas.md`.
 - [x] README en la raíz: ubicación de los materiales, cómo compilar, ubicación de los artefactos, cómo ejecutarlos y sus opciones
 - [x] Completar el legajo de Antonio Serrano en el README
-- [x] `make` compila sin warnings desde un árbol limpio (se corrigió el `-Wsign-compare` de `src/lib/parser.c`). Repetirlo con un `git clone` al generar el tarball
+- [x] `make` compila sin warnings desde un árbol limpio (se corrigió el `-Wsign-compare` de `src/lib/src/parser.c`). Repetirlo con un `git clone` al generar el tarball
 - [ ] Cualquier librería/fragmento de terceros aprobado en el foro de la cátedra (§2.8) y atribuido
 - [ ] Tarball de la entrega final generado a partir de un `git clone` (incluye historia) y subido a Campus
 - [ ] Antes de entregar, cada uno explica a los demás el módulo de otro (defensa, `docs/division-trabajo.md` §7)

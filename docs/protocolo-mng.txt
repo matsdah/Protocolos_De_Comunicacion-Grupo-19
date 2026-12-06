@@ -261,7 +261,7 @@ Terminología
       S: dissectors_enabled true
       S: .
 
-   La lista exacta la define el servidor (src/server/config.c).  Un
+   La lista exacta la define el servidor (src/server/src/config.c).  Un
    cliente no debe suponer cuáles existen.
 
 4.8. SET opción valor
@@ -278,7 +278,7 @@ Terminología
       S: -ERR UNKNOWN_OPTION la opcion no existe
 
    Cuándo hace efecto cada cambio está documentado en
-   src/server/config.h (por ejemplo, el tamaño de buffer vale para las
+   src/server/include/config.h (por ejemplo, el tamaño de buffer vale para las
    conexiones nuevas).
 
 4.9. HELP

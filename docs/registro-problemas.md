@@ -86,7 +86,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado obtenido | Había dos opciones. La primera es tratarlo como mal formado (`PARSE_ERROR`): `handshake.c` pasa a `CONN_ERROR` y la conexión se cierra sin responder. La segunda es aceptarlo como una lista vacía y responder `05 FF`. |
 | Decisión | `PARSE_ERROR`, porque sigue el formato del RFC y es el criterio propuesto en la revisión inicial. Consecuencia: el cliente no recibe `05 FF`. Falta confirmarlo con el grupo y, si se acepta, registrarlo en `decisiones.md` §2. |
 | Prueba que lo verifica | `test_zero_methods`, `test_zero_methods_split` |
-| Estado | Pendiente del grupo |
+| Estado | Resuelto el 2026-12-06: el grupo eligió responder `05 FF` (lista vacía: ningún método aceptable), como microsocks y go-socks5; registrado en `decisiones.md` §2. `test_zero_methods`, `test_zero_methods_split` y `test_hello_zero_methods` lo verifican. |
 
 ## R-04 · La prueba contra la base del §4(c) fallaba en la misma copia de trabajo
 
@@ -116,7 +116,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado obtenido | Había dos opciones. La primera es tratarlo como mal formado: `PARSE_ERROR` con `0x01`, y `handshake.c` responde y pasa a `LINGER`. La segunda es ignorar el campo y seguir. |
 | Decisión | `PARSE_ERROR` con `0x01`, porque sigue el RFC y es lo que propuso la revisión inicial. Consecuencia: un cliente que no cumpla el RFC en este campo es rechazado en lugar de atendido. Falta confirmarlo con el grupo y, si se acepta, registrarlo en `decisiones.md` §2, en la rama `tony/docs/decisiones-socks` junto con R-03. |
 | Prueba que lo verifica | `test_rsv_not_zero` |
-| Estado | Pendiente del grupo |
+| Estado | Resuelto el 2026-12-06: el grupo mantiene `PARSE_ERROR` con `0x01` (campo reservado, como microsocks); registrado en `decisiones.md` §2. |
 
 ## R-06 · Las pruebas leían memoria sin inicializar contra el stub
 
@@ -161,7 +161,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado obtenido | La decisión nombra `ECONNREFUSED`, `ENETUNREACH`, `EHOSTUNREACH`, el vencimiento del plazo, el nombre inexistente y `ECONNRESET`; asigna `0x01` a la falla temporal del DNS, a la falta de memoria o descriptores y al pedido mal formado, y `0x08` a la familia no soportada. El resto no está cubierto. Además, con `-D_POSIX_C_SOURCE=200809L`, glibc no define `EAI_NODATA` ni `EAI_ADDRFAMILY` (solo los expone con `_GNU_SOURCE`), así que el código no puede nombrarlos. En una prueba con `/etc/hosts`, glibc 2.39 devolvió `EAI_NONAME` (−2) para un nombre que solo tiene IPv4 pedido como IPv6, para un nombre inexistente y para el nombre vacío. No se probó con un DNS real. |
 | Decisión | Todo lo que la decisión no nombra se responde `0x01` y nunca `0x00`: las pruebas recorren rangos completos de valores para garantizarlo. `EAI_FAMILY` se responde `0x08`, como lectura de "familia no soportada". Propuestas para el grupo, a tratar en `tony/docs/decisiones-socks`: `EACCES` y `EPERM` (lo rechazó un firewall local) → `0x02`; `ENETDOWN` → `0x03`; `EHOSTDOWN` → `0x04`; `EAI_FAIL` y `EAI_NODATA` → `0x04`, si en el paso del resolver se comprueba que glibc los devuelve. |
 | Prueba que lo verifica | `test_errno_unlisted`, `test_gai_general_failure`, `test_errno_never_success`, `test_gai_never_success` |
-| Estado | Pendiente del grupo. `EAI_NODATA` se verifica con DNS real en el paso del resolver. |
+| Estado | Resuelto el 2026-12-06. No hay un estándar: se compararon microsocks, go-socks5 y 3proxy (Tor y Dante no se pudieron consultar) y se eligió lo coherente con la decisión 14: `ENETDOWN` → `0x03`, `EHOSTDOWN` y `EAI_FAIL` → `0x04`, `EACCES` y `EPERM` siguen en `0x01` (`0x02` queda para la política del proxy). `EAI_NODATA` → `0x04` (R-35). Registrado en `decisiones.md` §2; lo verifican las pruebas de `reply_test.c`. |
 
 ## R-09 · El comando de la verificación extra omitía los flags del proyecto y ocultaba el error
 
@@ -206,7 +206,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado obtenido | Opciones evaluadas: solo loopback; las IPs de las interfaces con `getifaddrs` (no es POSIX y la lista envejece); comparar después de conectar (cambia contratos y ocupa sesiones de la administración); la tabla de rutas por `NETLINK_ROUTE` (demasiado complejo para este hito); y prohibir que la administración escuche en un comodín. Además, `listener_open` interpreta `-L` con `getaddrinfo` y `AI_NUMERICHOST`, que acepta siete formas del comodín además de `0.0.0.0` y `::` (`0`, `0.0`, `000.000.000.000`, `0::0`, `::0`, `0:0:0:0:0:0:0:0`, `::ffff:0.0.0.0`): una validación sobre el texto no alcanza. |
 | Decisión | Se propone al grupo la opción D: si la dirección de la administración, ya interpretada y normalizada, es un comodín, el servidor termina con un error de configuración (en `main.c`, después del `listener_open` de la administración). Mientras tanto, `policy` aplica la regla 3 **solo para loopback**, que es un subconjunto válido para cualquier opción: con un comodín IPv4 rechaza `127.0.0.0/8`; con uno IPv6 (que acepta también IPv4, porque `listener.c` deja `IPV6_V6ONLY` en 0) rechaza además `::1`. El detalle está en `propuesta-policy-comodin.md`. |
 | Prueba que lo verifica | `test_ipv4_wildcard_loopback_denied`, `test_ipv6_wildcard_loopback_denied`. La IP de LAN con un comodín no está cubierta a propósito: depende de la decisión. |
-| Estado | Pendiente del grupo (opción D). |
+| Estado | Resuelto el 2026-12-06: el grupo aprobó la opción D (decisión 24). `main.c` rechaza la dirección con `addr_is_unspecified()` después del `listener_open` de la administración; lo verifican `addr_test.c` y `test/integration/mng_addr_test.sh` (siete formas del comodín, y `-L 127.0.0.1` arranca). `policy` conserva la regla 3 como defensa. Se permite una IP concreta que no sea loopback, declarada como limitación. |
 
 ## R-12 · Sin administración registrada, la política permitía un destino que no es IP
 
@@ -476,7 +476,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado obtenido | Se registra `ju`. El parser guarda el nombre con su largo, pero `c->username` (`conn.h`) y `access_info.user` (`access_log.h`) son cadenas terminadas en cero: el escapado del registro nunca ve lo que sigue. La autenticación no se ve afectada: `users_check` compara con el largo y un nombre así nunca es un usuario (decisión 18). Consecuencia: `juan\0x` deja una línea `AUTH_FAIL` con `juan`, indistinguible de una contraseña equivocada de `juan`. |
 | Decisión | Queda pendiente para no frenar el Hito 2. Camino elegido, a acordar con C (Mats): `struct access_info` suma `user_len` (0 = `user` es una cadena, como hoy), `log_buffer` suma un escape con largo y `access_log.c` lo usa para `user`. En `AUTH_FAIL`, `handshake.c` pasa el nombre y el largo que dejó el parser. `struct conn` no cambia (sin cambios para A): es el único flujo con un nombre arbitrario de la red; en `CONNECT` y `CLOSE` el nombre ya pasó `users_check` y es ASCII imprimible (decisión 18). Descartados: guardar el largo también en `struct conn` (no hace falta) y escapar al copiar (`c->username` necesitaría hasta 4 × 255 bytes y el registro volvería a escapar la barra). |
 | Prueba que lo verifica | `test_auth_name_with_zero_byte`: la respuesta es `01 01`, se cuenta la falla y hay una línea `AUTH_FAIL`; el nombre no se verifica, para no fijar el resultado cortado. Al resolverlo, la prueba tiene que exigir `ju\x00an`. Criterio de cierre (auditoría del 4b, revisión 2): verificar el campo completo, incluido un nombre que empieza con un byte cero; hoy ese caso es peor, porque `conn_access_info` lo toma por vacío y registra `-`, como un anónimo. |
-| Estado | Pendiente del grupo. |
+| Estado | Resuelto el 2026-12-06 con el camino elegido: `access_info.user_len`, `log_buffer_escape_len` y `log_buffer_put_escaped_len`, y `handshake.c` pasa el nombre y el largo del parser. `test_auth_name_with_zero_byte` exige `ju\x00an` y `test_auth_name_starts_with_zero_byte` exige `\x00abc` (antes salía `-`). |
 
 ## R-30 · Una falla en la preparación de `handshake_test.c` dejaba el registro abierto
 
@@ -566,7 +566,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado obtenido | `NXDOMAIN` → `EAI_NONAME` (−2) → `0x04`. `NOERROR` sin registros A ni AAAA → **`EAI_NODATA` (−5)** → `0x01` (cae en `default`, porque sin `_GNU_SOURCE` la constante no está definida). Sin servidor DNS → `EAI_AGAIN` (−3) → `0x01`, en menos de 1 ms: en loopback el puerto cerrado responde enseguida, así que terminó la resolución y no venció el plazo del proxy (`dns_timeout_ms`, 10 s). Las cuatro respuestas de `socks5d` coinciden con la tabla. |
 | Decisión | Se mantiene `EAI_NODATA` → `0x01` hasta que el grupo decida (R-08 propone `0x04`: el nombre existe pero no tiene direcciones). `socks_test.c` inyecta `EAI_NODATA` con su valor de glibc y exige `0x01`. |
 | Prueba que lo verifica | `paso4d-dns-controlado.sh` r2 (`RESULTADO: OK`); `test_dns_errors` en `socks_test.c`. La r1 del script admitía falsos positivos (auditoría del 4d): tomaba el código de una respuesta incompleta (`05 04` y EOF) y aceptaba "sin servidor" aunque respondiera al vencer el plazo. La r2 exige una respuesta SOCKS completa y bien formada, y falla si "sin servidor" responde a partir de `dns_timeout_ms`; sus controles negativos lo muestran. |
-| Estado | Pendiente del grupo (el mapeo de `EAI_NODATA`). |
+| Estado | Resuelto el 2026-12-06: el grupo eligió `0x04`. `reply.c` define `_GNU_SOURCE` para nombrar `EAI_NODATA`; `test_gai_nodata` y `test_dns_errors` exigen `0x04`. |
 
 ## R-36 · `socks-extra.sh` aceptaba una corrida que moría después del resumen, y la receta dependía de la rama
 
@@ -927,3 +927,18 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | (1) El resumen corre todas las comprobaciones siempre; un JSON vacío o que no es un objeto no es una corrida; cada fase exige n, previstos y errores enteros (n > 0, errores 0) y p50, p95 y p99 numéricos y finitos; `lote.json` tiene que pedir un entero positivo (si no, código 2). (2) Si el calentamiento tiene errores o el proxy no vuelve a 0 conexiones en 30 s, el escenario no se mide, da FALLA y el diagnóstico queda en el JSON. (3) El lanzador reserva el directorio con `mkdir DIR/.reserva`, que es atómico, antes de escribir nada. |
 | Prueba que lo verifica | `paso6b3-controles.sh` r3: corrida `{}`, lote con 0 corridas y p95 `Infinity`: la v2 da `OK` y la v3 no; con un proxy que no descuenta las conexiones cerradas, la v2 mide y da `OK` y la v3 no mide y da `FALLA`; seis lanzadores en paralelo sobre el mismo directorio: uno sigue y cinco salen con 2. |
 | Estado | Resuelto. |
+
+## R-60 · Los escenarios 5 y 6 podían medir al generador en lugar del proxy
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | Revisión de los scripts de carga, `santi/carga-y-entrega` |
+| Responsable | A (Santi) |
+| Base y entorno | `3411d54`. No depende del entorno. |
+| Caso reproducible | (1) Una traba del proxy de 1 s en una fase de 50 clientes × 300 ecos. (2) Un generador (Python, un core) saturado. |
+| Resultado esperado | Que una traba del proxy se vea en el p99 y que una fase con el generador saturado no cuente como medición del proxy (`pruebas-de-carga.md` §1: "un generador que espera"; regla 4). |
+| Resultado obtenido | (1) Cada eco se medía desde su envío real: durante la traba cada cliente registraba una sola muestra lenta y los ecos que no llegó a mandar no contaban. Son 50 de 15 000 muestras (0,33 %): el p99 no la veía y el 90 % de ecos previstos (R-52) admite hasta 3 s de traba. (2) La CPU se registraba solo para el escenario completo y no era criterio. |
+| Decisión | (1) Cada eco se mide desde cuándo tocaba enviarlo (omisión coordinada): los ecos atrasados suman la espera. (2) Cada fase medida registra la CPU del generador y del proxy, y con el generador sobre el 80 % de un core la fase no vale. Se documenta en `pruebas-de-carga.md` §2 junto con las demás salvaguardas. |
+| Prueba que lo verifica | Corrida corta de `escenarios.sh todo` (4 s por fase): los dos escenarios dan `OK` y cada fase trae `cpu_generador_pct`, `cpu_proxy_pct` y `generador_ok`. |
+| Estado | Resuelto. Las corridas finales se hacen con esta versión. |

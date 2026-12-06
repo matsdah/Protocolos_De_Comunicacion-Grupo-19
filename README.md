@@ -19,12 +19,13 @@ Integrantes:
 | `docs/division-trabajo.md` | Reparto de responsabilidades. |
 | `docs/contratos.md` | Contratos entre módulos: leer antes de programar. |
 | `docs/protocolo-mng.txt` | Especificación del protocolo de administración (SOCKS5-ADMIN). |
+| `src/<capa>/include/`, `src/<capa>/src/` | Headers y fuentes de cada capa. |
 | `src/lib/` | Librerías base de la cátedra. |
 | `src/shared/` | Lo que comparten servidor y cliente. |
 | `src/server/` | Servidor proxy y de administración. |
 | `src/client/` | Cliente de administración. |
 | `test/unit/` | Tests unitarios. |
-| `test/integration/` | Pruebas de integración (`mng_test.sh`: administración; `socks_test.sh`: SOCKS de punta a punta y 500 clientes). |
+| `test/integration/` | Pruebas de integración (`mng_test.sh`: administración; `mng_addr_test.sh`: `-L` en un comodín; `socks_test.sh`: SOCKS de punta a punta y 500 clientes). |
 | `test/stress/` | Pruebas de carga: planes de JMeter, entorno con network namespaces (`netns.sh`) y muestreo (`observe.sh`). |
 | `catedra/ejemplo/` | Ejemplo de la cátedra (`main.c`, `socks5nio.c`) usado como referencia; no se compila. |
 | `Makefile` | Construcción del proyecto. |
@@ -52,6 +53,7 @@ caso, `curl`; si el sistema permite `unshare -rn --mount`, corre aislado con un 
 
 ```sh
 test/integration/mng_test.sh
+test/integration/mng_addr_test.sh              # -L en un comodín no arranca (R-11)
 test/integration/socks_test.sh                 # protocolo SOCKS y 500 clientes simultáneos
 make clean && make SAN=1 && test/integration/socks_test.sh            # con ASan y UBSan
 SOCKS_TEST_WRAPPER="valgrind --error-exitcode=99 --leak-check=full --track-fds=yes" \
@@ -73,7 +75,7 @@ export SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto
 |--------|-------------|-------------|
 | `-l <dir>` | Dirección del proxy SOCKS | `::` (IPv4 e IPv6) |
 | `-p <puerto>` | Puerto del proxy SOCKS | `1080` |
-| `-L <dir>` | Dirección de la administración | `127.0.0.1` |
+| `-L <dir>` | Dirección de la administración: una IP concreta, no `0.0.0.0` ni `::` | `127.0.0.1` |
 | `-P <puerto>` | Puerto de la administración | `8080` |
 | `-u <user>:<pass>` | Usuario del proxy (hasta 10) | – |
 | `-N` | Deshabilita los disectores de credenciales | habilitados |
@@ -116,11 +118,12 @@ Comandos (detalle en `docs/protocolo-mng.txt`):
 
 ## Código de terceros
 
-Los siguientes archivos fueron provistos por la cátedra (Juan F. Codagnone) durante la cursada y
-se incorporan con su autoría original en el historial de git (`git log --follow -- src/lib/<archivo>`):
+Los siguientes archivos fueron provistos por la cátedra (Juan F. Codagnone) durante la cursada. Cada
+uno lo indica en su encabezado (`Origen: cátedra`). Entraron al repositorio en el primer commit
+(`6f21e9a`) ya con los primeros cambios del grupo, así que el historial no tiene la versión original:
 
 - En `src/lib/`: `buffer`, `netutils`, `parser`, `parser_utils`, `selector`, `stm` y `tests.h`; en
   `test/unit/`, sus `*_test.c`. El grupo modificó `buffer.h`, `parser.c`, `parser_utils.c`, `selector` y `stm`
-  (ver `docs/contratos.md`, §10).
-- `src/server/args.{c,h}` (parseo de argumentos de línea de comandos).
+  (ver `docs/contratos.md`, §10, y `docs/decisiones.md`, §7), y pasó todo `src/lib/` al estilo del grupo.
+- `src/server/src/args.c` y `src/server/include/args.h` (parseo de argumentos de línea de comandos).
 - `catedra/ejemplo/main.c`, `catedra/ejemplo/socks5nio.c`.

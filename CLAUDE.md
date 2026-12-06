@@ -33,6 +33,7 @@ make check-headers   # cada header debe compilar solo
 make stubs           # lista los STUB(dueño) pendientes
 make clean
 test/integration/mng_test.sh                  # servidor + cliente de administración (después de make)
+test/integration/mng_addr_test.sh             # -L en un comodín no arranca (R-11)
 test/integration/socks_test.sh                # SOCKS de punta a punta y 500 clientes (python3; curl opcional)
 ```
 
@@ -55,7 +56,8 @@ archivo no requiere tocarlo. Los tests son `test/unit/*_test.c` y se enlazan con
 
 ## Arquitectura
 
-Capas, forzadas por los `-I` que el Makefile da a cada carpeta (una dependencia indebida no compila):
+Capas, forzadas por los `-I` que el Makefile da a cada carpeta (una dependencia indebida no compila).
+Cada capa tiene `include/` (los `.h`) y `src/` (los `.c`); los objetos van a `obj/<capa>/`:
 
 ```text
 src/client ─► src/shared ─► src/lib
@@ -67,7 +69,7 @@ src/server ─► src/shared ─► src/lib
   modificó (`selector.c`, `stm` con `on_timeout`, un cast en `parser.c`, un valor por defecto en
   `parser_utils.c`, includes); ver `contratos.md`
   §10. `selector.h` no cambia aunque el interior use `epoll`.
-- `src/shared/mng_proto.h`: único header común a servidor y cliente (constantes del protocolo de
+- `src/shared/include/mng_proto.h`: único header común a servidor y cliente (constantes del protocolo de
   administración: texto por líneas `\r\n`, `+OK` / `-ERR`, listas terminadas en `.`).
 - `src/server/`: un hilo principal con el selector + un pool de hilos para `getaddrinfo` (`resolver`).
   - `conn.c` es el **único** dueño de `accept`, de registrar/cerrar fds, del `recv`/`send` del
@@ -107,7 +109,8 @@ Los módulos pendientes tienen la macro `STUB(dueño)` y compilan con comportami
   vuelo el fd del cliente se retiene (shutdown, no close) porque el aviso viaja por número de fd.
 - `users`, `metrics`, `access_log` y `config` no tienen locks: solo desde el hilo principal.
 - Estilo de código (formato, funciones, encabezados de archivo, includes, comentarios y tests) en
-  `contratos.md` §12, "Estilo": seguirlo también en el código de la cátedra.
+  `contratos.md` §12, "Estilo": firma de función en una línea y llave pegada (`if(x){`, `}else{`).
+  El código de la cátedra (`src/lib`, `args.c`/`args.h` y sus pruebas) conserva su formato.
 - Todo símbolo fuera de un header es `static`; los públicos llevan el prefijo del módulo. Ningún header
   puede llamarse como uno del sistema.
 - Plazos con `clock_now_ms()`; fechas de registros con `CLOCK_REALTIME`.
