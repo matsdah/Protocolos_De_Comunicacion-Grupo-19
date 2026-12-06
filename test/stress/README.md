@@ -13,17 +13,21 @@ define **qué** medir y cómo evitar medir mal; este explica cómo correr los pl
 | `jmeter/throughput.jmx` | 3 | Descargas simultáneas: throughput total y por túnel |
 | `jmeter/justicia.jmx` | 4 | Latencia de ecos con descargas de fondo |
 
-Los escenarios 5 (backpressure) y 6 (DNS lento) van con scripts, no con JMeter.
+Los escenarios 5 (backpressure) y 6 (DNS lento) van con scripts, no con JMeter (ver abajo).
 
 ## Requisitos
 
 - Java 17 y [JMeter 5.6.3](https://jmeter.apache.org/download_jmeter.cgi). Siempre sin interfaz (`-n`).
-- En el origen:
-  - un servidor de eco TCP por líneas en `origin_port`;
-  - un servidor HTTP en `http_port` que sirva `download_path`.
+- En el origen: `python3 test/stress/origen.py --host <IP del origen>` levanta, desde memoria,
+  - el eco TCP en `origin_port` (7 por defecto);
+  - el HTTP en `http_port` (8000): `GET /<N>.bin` devuelve N bytes; N admite los sufijos `K`, `M` y
+    `G` (KiB, MiB, GiB), así el `download_path` por defecto de los planes, `/100M.bin`, son 100 MiB
+    (`/104857600.bin` es lo mismo);
+  - una fuente que escribe sin parar en el puerto 9 (escenario 5).
 
-  Para una prueba rápida del HTTP: `head -c 100M /dev/zero > 100M.bin && python3 -m http.server 8000`.
-- El proxy compilado para medir: `make clean && make CFLAGS=-O2` (sin `SAN=1`).
+  Con `netns.sh`: `sudo test/stress/netns.sh exec origin python3 test/stress/origen.py --host 10.0.0.3 &`.
+- El proxy compilado para medir: `make clean && make CFLAGS="-O2 -g"` (sin `SAN=1`). El `-g` no cambia
+  el código y deja constancia de `-O2` en el binario (R-46).
 
 ## Entorno
 
@@ -96,6 +100,35 @@ Cada plan tiene un *setUp* que registra un `java.net.Authenticator` global con `
 `socks_pass`, y además define `java.net.socks.username/password`. Antes de medir, confirmar con una
 corrida corta que funciona: en `access.log` tienen que aparecer líneas `CONNECT` con el usuario.
 `METRICS` no debe mostrar `auth_failed` creciendo.
+
+## Escenarios 5 y 6 (scripts)
+
+```sh
+make clean && make CFLAGS="-O2 -g"
+test/stress/escenarios.sh todo --out resultados/escenarios-5-6
+```
+
+No usa `netns.sh`: corre aislado con `unshare -rn --mount`, **sin root**, en un espacio de red con
+solo loopback y un DNS controlado que demora `lento.test`. Necesita `python3`. Imprime los criterios
+**antes** de medir, una línea por medición, `RESULTADO 5/6: OK|FALLA`, el código con que terminó
+`socks5d` (tiene que ser 0) y `RESULTADO: OK|FALLA`; deja un JSON con todo, `access.log` y la salida de
+`socks5d`. Código 0 solo si todo pasó.
+
+Un escenario solo da `OK` si la carga que declara se ejerció (R-52): cada fase de ecos tiene que
+tener 0 errores y al menos el 90 % de los ecos previstos (clientes × duración / período).
+
+| Escenario | Carga (por defecto) | Criterio |
+|-----------|---------------------|----------|
+| 5 · backpressure | 50 clientes que piden la fuente y no leen + 50 que hacen un eco de 64 B cada 100 ms durante 30 s | Carga: cada cliente que no lee tiene bytes de la fuente en su cola antes y al final de la fase, ninguno ve un cierre ni un error del otro lado (`POLLRDHUP`, `POLLHUP`, `POLLERR`) antes, durante ni al final, el proxy informa al menos 50 túneles en cada muestra, y hay al menos la mitad de las muestras de `VmRSS` previstas. `VmRSS` del proxy ≤ base + conexiones × 2 buffers + 16 MiB; p99 de los ecos ≤ p99 directo + 100 ms; al final, 0 conexiones y los descriptores de base |
+| 6 · DNS lento | los mismos ecos, 30 s sin DNS (fase A) y 30 s con 64 pedidos por nombre de 3 s en vuelo (fase B) | Carga: en cada muestra de la fase B, al menos una consulta lenta en vuelo en el DNS y al menos la mitad de los pedidos por nombre esperando; pedidos por nombre sin errores, al menos uno completado y ninguno pendiente al vencer el drenaje (3 × demora + 30 s). p99 de B ≤ p99 de A + 100 ms y ≤ p99 directo + 100 ms. Informativo: cuánto espera un nombre con el pool lleno |
+
+Las corridas de 30 s por fase sirven para verificar el arnés. Para el informe, el diseño pide
+calentamiento y cinco corridas de 2 a 3 minutos (`--duracion 150`, por ejemplo), informando mediana,
+p95, p99 y errores ([pruebas-de-carga.md](../../docs/pruebas-de-carga.md), §2, regla 7).
+
+A diferencia de los planes de JMeter, generador, proxy y origen comparten un espacio de red y no hay
+`netem` (R-47): estos dos escenarios miden el aislamiento entre túneles dentro del proxy, no la red,
+y así los puede correr cualquiera sin root.
 
 ## Reporte
 

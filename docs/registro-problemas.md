@@ -718,6 +718,36 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Prueba que lo verifica | Receta de la auditoría del paso 5 v2. |
 | Estado | Resuelto (proceso); la corrida con IPv6 queda a cargo de Tony en WSL. |
 
+## R-46 · Con `CFLAGS=-O2`, el binario no deja constancia de cómo se compiló
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 6a, `santi/carga-y-entrega` (la v1 y la v2 del patch salían de otras bases) |
+| Responsable | B (Tony) |
+| Base y entorno | `457870a`. gcc 13.3.0, binutils (`readelf`). |
+| Caso reproducible | `make clean && make CFLAGS=-O2`, y después `readelf --debug-dump=info bin/socks5d \| grep DW_AT_producer`. |
+| Resultado esperado | Poder verificar, junto a cada medición, que el proxy se compiló con `-O2` y sin sanitizadores (`pruebas-de-carga.md` §3). |
+| Resultado obtenido | `CFLAGS=-O2` reemplaza el `-g -O0` del Makefile, y sin `-g` no hay información de depuración: no queda registro de los flags. Una medición con `-O0` por error no se distinguiría. |
+| Decisión | Medir con `make CFLAGS="-O2 -g"`: `-g` no cambia el código generado y deja los flags en `DW_AT_producer`. `escenarios.py` los guarda en el JSON, se niega a medir si encuentra `-O0` u otro nivel, o un binario con ASan, y avisa si no hay constancia. |
+| Prueba que lo verifica | La corrida de evidencia del 6a registra `GNU C11 13.3.0 ... -g -O2 -std=c11 ...`. |
+| Estado | Resuelto (en los escenarios 5 y 6; vale también para JMeter). |
+
+## R-47 · Los escenarios 5 y 6 corren en un espacio de red, no en tres como dice el diseño
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 6a, `santi/carga-y-entrega` (la v1 y la v2 del patch salían de otras bases) |
+| Responsable | B (Tony); aprobado por Tony al aprobar el plan del 6a |
+| Base y entorno | `pruebas-de-carga.md` §3. |
+| Caso reproducible | El diseño pide tres *network namespaces* (generador, proxy y origen) y `tc netem`; eso requiere root (`ip netns`). |
+| Resultado esperado | Un entorno de medición reproducible por cualquiera del grupo. |
+| Resultado obtenido | Con `unshare -rn --mount` (sin root) hay un único espacio con loopback. |
+| Decisión | Los escenarios 5 y 6 usan un espacio: miden el aislamiento entre túneles dentro del proxy (memoria acotada con clientes que no leen; el selector no se bloquea por el DNS), no la red, y así los corre cualquiera sin root. Los escenarios de JMeter usan los tres espacios y `netem` que arma `test/stress/netns.sh` (Santi, rama `santi/carga-y-entrega`). Documentado en `test/stress/README.md` y en `escenarios.sh`. |
+| Prueba que lo verifica | Los controles negativos: buffers 64 veces más grandes hacen fallar el 5 (53 MiB contra un límite de 21,5 MiB); un `getaddrinfo` dentro del selector hace fallar el 6 (50 de 50 clientes de eco con error). |
+| Estado | Resuelto (diferencia documentada). |
+
 ## R-48 · La barrera de la carga podía abrirse fuera de plazo
 
 | Campo | Contenido |
@@ -777,3 +807,78 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | `admin-caida.sh` anota su PID (el del proxy, por el `exec`) en `ADMIN_CAIDA_PID`; la r3 comprueba y termina solo ese PID. Ningún script de verificación usa `pkill`. |
 | Prueba que lo verifica | `paso5-v4-comparacion.sh` r3: `grep -c 'pkill\|pgrep'` da 0; el control informa "PID … vivo después: 0". |
 | Estado | Resuelto (scripts de verificación). |
+
+## R-52 · Los escenarios 5 y 6 podían dar OK sin haber ejercido la carga que declaraban
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6a v5 (sin publicar); lo corrige el 6a v6 sobre `santi/carga-y-entrega` |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6a v5 |
+| Base y entorno | `56c7b3c` + 6a v5. No depende del entorno. |
+| Caso reproducible | Escenario 5: un muestreador de `VmRSS` sin muestras (máximo 0, que pasa la cota), o una fuente que no manda nada. Escenario 6: un DNS que responde `lento.test` con NXDOMAIN al instante (0 resoluciones, 64 errores), o un solo eco por fase. |
+| Resultado esperado | Que un escenario solo dé OK si la carga que declara existió: memoria muestreada, presión de escritura sobre túneles abiertos, consultas lentas en vuelo, la tasa de ecos prevista (`pruebas-de-carga.md` §2, regla 5). |
+| Resultado obtenido | La v5 exigía solo "algún eco" y que su latencia cumpliera el umbral; con cero muestras de RSS daba OK, y atribuía los cero bytes a "buffers llenos" aunque la fuente no hubiera mandado nada. |
+| Decisión | Cada fase de ecos exige 0 errores y al menos el 90 % de los previstos (clientes × duración / período). Escenario 5: los clientes que no leen son sockets que nunca leen después del pedido, y cada uno tiene que tener bytes en su cola de recepción (`FIONREAD`) antes y al final de la fase; el proxy tiene que informar al menos esos túneles en cada muestra (cada 1 s) durante la fase; al menos la mitad de las muestras de `VmRSS` previstas. El mensaje de los cero bytes solo habla de buffers llenos si la carga existió. Escenario 6: el DNS escribe cada 100 ms cuántas consultas lentas tiene en vuelo; en cada muestra de la fase B (cada 0,5 s) tiene que haber al menos una, y al menos la mitad de los pedidos por nombre esperando; los pedidos por nombre, sin errores y al menos uno completado. |
+| Prueba que lo verifica | `paso6a-v6-comparacion.sh`: con un muestreador sin muestras, una fuente muda, un proxy que cierra el túnel cuando el cliente no lee, un DNS sin demora que responde NXDOMAIN y un solo eco por fase, la v5 da OK y la v6 FALLA en el escenario correspondiente. |
+| Estado | Resuelto. |
+
+## R-53 · El origen HTTP devolvía 404 con el `download_path` por defecto de los planes
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6a v5 (sin publicar); lo corrige el 6a v6 |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6a v5 |
+| Base y entorno | `56c7b3c` + 6a v5. |
+| Caso reproducible | `GET /100M.bin` a `origen.py`: es el `download_path` por defecto de `throughput.jmx` y `justicia.jmx`. |
+| Resultado esperado | 100 MiB. |
+| Resultado obtenido | 404: `origen.py` solo aceptaba rutas numéricas (`/104857600.bin`). |
+| Decisión | `origen.py` acepta los sufijos `K`, `M` y `G` (KiB, MiB, GiB): `/100M.bin` son 100 MiB y las rutas numéricas siguen igual. Los planes no cambian; el README lo explica. |
+| Prueba que lo verifica | `paso6a-v6-comparacion.sh`: `/100M.bin` da 404 con la v5 y `200`, `Content-Length: 104857600` con la v6. |
+| Estado | Resuelto. |
+
+## R-54 · El veredicto de los escenarios ignoraba con qué código terminaba `socks5d`
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6a v5 (sin publicar); lo corrige el 6a v6 |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6a v5 |
+| Base y entorno | `56c7b3c` + 6a v5. |
+| Caso reproducible | Un `socks5d` que termina con un código distinto de 0 al recibir SIGTERM (el auditor lo vio con `-11`). |
+| Resultado esperado | `RESULTADO: FALLA` y código 1. |
+| Resultado obtenido | La v5 guardaba `socks5d_salida` en el JSON, pero imprimía `RESULTADO: OK` y salía con 0. |
+| Decisión | El veredicto final exige que `socks5d` termine con 0, y lo imprime en una línea propia. |
+| Prueba que lo verifica | `paso6a-v6-comparacion.sh`: con un `socks5d` que sale con 1, la v5 da `RESULTADO: OK` (código 0) y la v6 `RESULTADO: FALLA` (código 1). |
+| Estado | Resuelto. |
+
+## R-55 · Los escenarios todavía podían dar OK con los túneles lentos cerrados o con pedidos por nombre sin terminar
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6a v6 (sin publicar); lo corrige el 6a v7 sobre `santi/carga-y-entrega` |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6a v6 |
+| Base y entorno | `56c7b3c` + 6a v6. No depende del entorno. |
+| Caso reproducible | Escenario 5: un proxy que manda datos a cada cliente que no lee y después le cierra la escritura (FIN) solo a esos túneles: los datos siguen en la cola del cliente y `tunnels_current` no identifica qué túneles quedan abiertos. Escenario 6: pedidos por nombre que no terminan antes del plazo de drenaje (uno completado y 63 pendientes). |
+| Resultado esperado | Que el escenario 5 falle si un túnel lento se cierra durante la medición, y el 6 si queda algún pedido pendiente al drenar. |
+| Resultado obtenido | La v6 daba OK en los dos casos: `FIONREAD` mide bytes pendientes, que siguen después del FIN, y el contador global no distingue túneles; `asyncio.wait()` devolvía los pedidos pendientes y el código descartaba ese conjunto. |
+| Decisión | Escenario 5: se mira el estado de cada socket lento con `poll` (`POLLRDHUP`, `POLLHUP`, `POLLERR`), sin leer, antes de la fase, cada 1 s durante la fase y al final; cualquiera con un cierre o un error del otro lado hace fallar la carga. Escenario 6: al vencer el drenaje (3 × demora + 30 s) se registran los pendientes, se cancelan y se espera su limpieza; si hubo alguno, el escenario falla. |
+| Prueba que lo verifica | `paso6a-v7-comparacion.sh`: control 7 (proxy que cierra con FIN los túneles lentos después de mandarles datos) y control 8 (pedidos por nombre que quedan colgados después del primero): la v6 da OK y la v7 FALLA. |
+| Estado | Resuelto. |
+
+## R-56 · Un pedido cancelado durante el handshake dejaba su conexión abierta hasta el GC
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6a v7 (sin publicar); lo corrige el 6a v8 sobre `santi/carga-y-entrega` |
+| Responsable | B (Tony); observación menor de la auditoría externa del 6a v7 |
+| Base y entorno | `56c7b3c` + 6a v7. No depende del entorno. |
+| Caso reproducible | `control-cierre.py`: un servidor que acepta y nunca responde; `socks_open()` se cancela a los 0,2 s. |
+| Resultado esperado | Que la conexión se cierre al cancelar (o al fallar el handshake), sin esperar al recolector. |
+| Resultado obtenido | La v7 no cerraba el `StreamWriter` en ese camino: el servidor no vio el cierre en 1 s y asyncio avisó "unclosed transport" al recolectarlo. El veredicto del escenario 6 ya era correcto (R-55). |
+| Decisión | `socks_open()` cierra el writer ante cualquier excepción del handshake, también la cancelación, antes de propagarla. |
+| Prueba que lo verifica | `control-cierre.py`: con la v7, "transportes sin cerrar: 1; el servidor vio el cierre: no"; con la v8, "0; sí". |
+| Estado | Resuelto. |
