@@ -31,6 +31,13 @@ escenario solo puede dar OK si la carga que declara se ejerció de verdad (R-52)
     anticipada en el diseño.
   Además, socks5d tiene que terminar con código 0 al final (R-54).
 
+Para que se mida al proxy y no al generador (R-60):
+  - cada eco se mide desde el momento en que tocaba enviarlo, no desde el envío real: si el proxy se
+    traba, los ecos atrasados suman esa espera. Sin esto, una traba de 1 s deja una sola muestra
+    lenta por cliente y el p99 no la ve (omisión coordinada);
+  - en cada fase medida el generador (este proceso) usa como mucho el 80 % de un core; si no, la
+    latencia sería la suya y la fase no vale. Cada fase informa también la CPU del proxy.
+
 Cada fase informa n, errores, p50, p95, p99 y máximo; el criterio usa el p99. Antes y después de
 cada escenario se registra lo del §6 de pruebas-de-carga.md: CPU (utime + stime) y VmRSS de cada
 proceso (proxy, generador, origen y DNS), descriptores del proxy, métricas de la administración,
@@ -75,6 +82,7 @@ MARGIN_MS = 100                   # criterio del grupo (pruebas-de-carga.md §5)
 MEM_MARGIN = 16 * 1024 * 1024
 ECHO_SIZE = 64
 RATE_MIN = 0.9                    # fracción mínima de los ecos previstos en cada fase (R-52)
+GEN_CPU_MAX = 80                  # % de un core que puede usar el generador en una fase (R-60)
 
 # ---- DNS lento --------------------------------------------------------------------------
 
@@ -145,8 +153,9 @@ def p99(samples):
     return percentile(samples, 0.99)
 
 
-def summary(samples, errors, expected=None):
-    """Latencias de una fase; con `expected`, también la tasa efectiva y si llegó al RATE_MIN."""
+def summary(samples, errors, expected=None, phase=None):
+    """Latencias de una fase; con `expected`, también la tasa efectiva y si llegó al RATE_MIN; con
+    `phase` (lo que retorna echo_phase), la CPU del generador y del proxy en la fase (R-60)."""
     out = {"n": len(samples), "errores": errors}
     if expected:
         out["previstos"] = int(expected)
@@ -155,7 +164,15 @@ def summary(samples, errors, expected=None):
         out.update({"p50_ms": round(statistics.median(samples), 2),
                     "p95_ms": round(percentile(samples, 0.95), 2),
                     "p99_ms": round(p99(samples), 2), "max_ms": round(max(samples), 2)})
+    if phase is not None:
+        out["cpu_generador_pct"] = phase["cpu_generador_pct"]
+        out["cpu_proxy_pct"] = phase.get("cpu_proxy_pct")
+        out["generador_ok"] = phase["cpu_generador_pct"] <= GEN_CPU_MAX
     return out
+
+
+def phase_summary(phase, expected):
+    return summary(phase["lat"], phase["errores"], expected, phase)
 
 
 # ---- Lo que pide registrar el §6 de pruebas-de-carga.md, antes y después de cada escenario -----
@@ -246,8 +263,10 @@ async def warm_up(a, proxy, ports):
 
 
 def phase_ok(s):
-    """Una fase de ecos sirve como medición: 0 errores y al menos RATE_MIN de los previstos."""
-    return s["errores"] == 0 and s.get("tasa_ok", s["n"] > 0) and s["n"] > 0
+    """Una fase de ecos sirve como medición: 0 errores, al menos RATE_MIN de los previstos y el
+    generador sin saturar (R-60)."""
+    return (s["errores"] == 0 and s.get("tasa_ok", s["n"] > 0) and s["n"] > 0
+            and s.get("generador_ok", True))
 
 
 def queued(sock):
@@ -362,14 +381,15 @@ async def echo_client(via_proxy, proxy_port, eco_port, duration, period, out):
     try:
         while loop.time() < end:
             msg = os.urandom(ECHO_SIZE)
-            t0 = time.perf_counter()
+            # Desde cuándo tocaba enviarlo, no desde el envío real (omisión coordinada, R-60).
+            planned = nxt
             writer.write(msg)
             await writer.drain()
             got = await asyncio.wait_for(reader.readexactly(ECHO_SIZE), timeout=30)
             if got != msg:
                 out["errores"] += 1
             else:
-                out["lat"].append((time.perf_counter() - t0) * 1000)
+                out["lat"].append((loop.time() - planned) * 1000)
             nxt += period
             await asyncio.sleep(max(0, nxt - loop.time()))
     except Exception:                                   # noqa: BLE001
@@ -378,10 +398,18 @@ async def echo_client(via_proxy, proxy_port, eco_port, duration, period, out):
         writer.close()
 
 
-async def echo_phase(via_proxy, proxy_port, eco_port, clients, duration, period):
+async def echo_phase(via_proxy, proxy_port, eco_port, clients, duration, period, proxy_pid=None):
+    """Una fase de ecos. Registra la CPU del generador (este proceso) y, con `proxy_pid`, la del
+    proxy durante la fase, en % de un core (R-60)."""
     out = {"lat": [], "errores": 0}
+    t0, gen0 = time.monotonic(), cpu_seconds(os.getpid())
+    prox0 = cpu_seconds(proxy_pid) if proxy_pid else None
     await asyncio.gather(*(echo_client(via_proxy, proxy_port, eco_port, duration, period, out)
                            for _ in range(clients)))
+    wall = max(time.monotonic() - t0, 1e-9)
+    out["cpu_generador_pct"] = round(100 * (cpu_seconds(os.getpid()) - gen0) / wall, 1)
+    if proxy_pid:
+        out["cpu_proxy_pct"] = round(100 * (cpu_seconds(proxy_pid) - prox0) / wall, 1)
     return out
 
 
@@ -398,12 +426,14 @@ async def scenario5(a, proxy, ports, buf_size):
     print("CRITERIO 5: VmRSS <= %d B (base %d + %d conexiones x 2 x %d B + 16 MiB), con al menos %d "
           "muestras; los %d clientes que no leen reciben tráfico antes y siguen con él al final, y el "
           "proxy informa al menos %d túneles en cada muestra de la fase; ecos con 0 errores, al menos "
-          "%d%% de %d previstos por fase, y p99 <= p99 directo + %d ms; al final 0 conexiones y %d "
-          "descriptores" % (limit, base_rss, conns, buf_size, rss_min, a.no_leen, a.no_leen,
-                            int(RATE_MIN * 100), expected, MARGIN_MS, base_fds), flush=True)
+          "%d%% de %d previstos por fase, medidos desde su envío previsto, con el generador en <= %d%% "
+          "de un core, y p99 <= p99 directo + %d ms; al final 0 conexiones y %d descriptores"
+          % (limit, base_rss, conns, buf_size, rss_min, a.no_leen, a.no_leen, int(RATE_MIN * 100),
+             expected, GEN_CPU_MAX, MARGIN_MS, base_fds), flush=True)
 
     loop = asyncio.get_running_loop()
-    base = await echo_phase(False, proxy.port, ports["eco"], a.ecos, a.duracion, a.periodo)
+    pid = proxy.proc.pid
+    base = await echo_phase(False, proxy.port, ports["eco"], a.ecos, a.duracion, a.periodo, pid)
     # Sockets bloqueantes que, después del pedido, nunca leen: lo que manda la fuente queda en su
     # cola de recepción (asyncio leería hasta su propio límite y lo escondería).
     stuck = []
@@ -421,7 +451,7 @@ async def scenario5(a, proxy, ports, buf_size):
     sampler = asyncio.create_task(sample_metrics(proxy, stop, 1.0, tunnels))
     watcher = asyncio.create_task(sample_hangups(stuck, stop, 1.0, hangups))
     with RssSampler(proxy.proc.pid) as rss:
-        via = await echo_phase(True, proxy.port, ports["eco"], a.ecos, a.duracion, a.periodo)
+        via = await echo_phase(True, proxy.port, ports["eco"], a.ecos, a.duracion, a.periodo, pid)
     stop.set()
     await sampler
     await watcher
@@ -435,8 +465,8 @@ async def scenario5(a, proxy, ports, buf_size):
         lambda: proxy.metrics()["conns_current"] == m0["conns_current"], 30))
     fds_back = await loop.run_in_executor(None, lambda: sc.wait_for(lambda: proxy.fds() == base_fds, 10))
 
-    sb = summary(base["lat"], base["errores"], expected)
-    sv = summary(via["lat"], via["errores"], expected)
+    sb = phase_summary(base, expected)
+    sv = phase_summary(via, expected)
     fed_before = sum(1 for q in q_before if q > 0)
     fed_after = sum(1 for q in q_after if q > 0)
     valid_t = [t for t in tunnels if t is not None]
@@ -525,14 +555,16 @@ async def sample_dns(path, dns, stop, out):
 
 async def scenario6(a, proxy, ports):
     expected = a.ecos * a.duracion / a.periodo
-    print("CRITERIO 6: ecos con 0 errores y al menos %d%% de %d previstos en cada fase; en cada "
-          "muestra de la fase B, al menos una consulta lenta en vuelo en el DNS y al menos %d de %d "
-          "pedidos por nombre esperando; pedidos por nombre sin errores y al menos uno completado; "
-          "p99 de la fase B (con %d consultas DNS de %.1f s en vuelo) <= p99 de la fase A + %d ms, "
-          "y <= p99 directo + %d ms" % (int(RATE_MIN * 100), expected, a.consultas // 2, a.consultas,
-                                        a.consultas, a.demora, MARGIN_MS, MARGIN_MS), flush=True)
-    base = await echo_phase(False, proxy.port, ports["eco"], a.ecos, a.duracion, a.periodo)
-    fase_a = await echo_phase(True, proxy.port, ports["eco"], a.ecos, a.duracion, a.periodo)
+    print("CRITERIO 6: ecos con 0 errores y al menos %d%% de %d previstos en cada fase, medidos desde "
+          "su envío previsto, con el generador en <= %d%% de un core; en cada muestra de la fase B, al "
+          "menos una consulta lenta en vuelo en el DNS y al menos %d de %d pedidos por nombre "
+          "esperando; pedidos por nombre sin errores y al menos uno completado; p99 de la fase B (con "
+          "%d consultas DNS de %.1f s en vuelo) <= p99 de la fase A + %d ms, y <= p99 directo + %d ms"
+          % (int(RATE_MIN * 100), expected, GEN_CPU_MAX, a.consultas // 2, a.consultas, a.consultas,
+             a.demora, MARGIN_MS, MARGIN_MS), flush=True)
+    pid = proxy.proc.pid
+    base = await echo_phase(False, proxy.port, ports["eco"], a.ecos, a.duracion, a.periodo, pid)
+    fase_a = await echo_phase(True, proxy.port, ports["eco"], a.ecos, a.duracion, a.periodo, pid)
     stop = asyncio.Event()
     dns = {"lat": [], "errores": 0, "en_vuelo": 0}
     loopers = [asyncio.create_task(fqdn_looper(proxy.port, ports["eco"], stop, dns))
@@ -540,7 +572,7 @@ async def scenario6(a, proxy, ports):
     await asyncio.sleep(1)                              # que el pool se llene
     samples, stop_s = [], asyncio.Event()
     sampler = asyncio.create_task(sample_dns(a.dns_estado, dns, stop_s, samples))
-    fase_b = await echo_phase(True, proxy.port, ports["eco"], a.ecos, a.duracion, a.periodo)
+    fase_b = await echo_phase(True, proxy.port, ports["eco"], a.ecos, a.duracion, a.periodo, pid)
     stop_s.set()
     await sampler
     stop.set()
@@ -552,9 +584,9 @@ async def scenario6(a, proxy, ports):
         t.cancel()
     await asyncio.gather(*loopers, return_exceptions=True)
 
-    sb = summary(base["lat"], base["errores"], expected)
-    sa = summary(fase_a["lat"], fase_a["errores"], expected)
-    sbb = summary(fase_b["lat"], fase_b["errores"], expected)
+    sb = phase_summary(base, expected)
+    sa = phase_summary(fase_a, expected)
+    sbb = phase_summary(fase_b, expected)
     sd = summary(dns["lat"], dns["errores"])
     in_dns = [x["dns_en_vuelo"] for x in samples]
     waiting = [x["pedidos_esperando"] for x in samples]

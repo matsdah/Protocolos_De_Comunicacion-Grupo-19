@@ -3,8 +3,9 @@
 Planes para los escenarios de [pruebas-de-carga.md](../../docs/pruebas-de-carga.md). Ese documento
 define **qué** medir y cómo evitar medir mal; este explica cómo correr los planes.
 
-> Estado: los planes están escritos pero **todavía no se ejecutaron**. El proxy ya hace túneles; lo
-> primero a verificar es la autenticación SOCKS de Java (ver abajo).
+> Estado: los planes se corren con `jmeter.sh` (abajo), que no necesita root. La autenticación SOCKS
+> de Java funciona con el `Authenticator` del setUp: el proxy registra `CONNECT` con el usuario y
+> `auth_failed` queda en 0.
 
 | Plan | Escenario | Qué mide |
 |------|-----------|----------|
@@ -61,7 +62,52 @@ sudo test/stress/netns.sh down
   [pruebas-de-carga.md](../../docs/pruebas-de-carga.md): CPU del intervalo, RSS, descriptores,
   conexiones TCP establecidas y en TIME_WAIT, y desbordes de la cola de `accept`.
 
-## Cómo correrlos
+## Corrida automática (`jmeter.sh`)
+
+```sh
+make clean && make CFLAGS="-O2 -g"
+test/stress/jmeter.sh --out test/stress/resultados/jmeter-1 1 2 3 4 7   # ~3 h; sin el 7, ~2 h
+```
+
+- **Sin root.** Si no corre como root, se relanza dentro de `unshare -rn --mount` con un `/run`
+  propio: ahí `netns.sh` arma sus tres namespaces, el bridge y `netem` igual que con `sudo`, y todo
+  desaparece al terminar. Los pasos de abajo con `sudo` siguen sirviendo para correr a mano.
+- **JMeter 5.6.3** en `~/apache-jmeter-5.6.3` o en `JMETER`. El paquete `jmeter` de Ubuntu es el 2.13
+  y no sirve: no trae Groovy, que usan los setUp.
+- **Cores fijos** (regla 3): proxy en el core 1, origen en el 2 y JMeter del 4 en adelante.
+- Cada medición es una corrida **directa** y otra **por el proxy**, con un `socks5d` nuevo, de
+  `DURACION` segundos (180). Por cada una quedan el `.jtl`, `METRICS` antes, después y al drenar,
+  descriptores y `VmRSS`, y `observe.sh` del proxy, del origen y de JMeter.
+- **Escalones:** escenario 1 con 100, 250, 500, 1000, 2000 y 4000 túneles; escenario 2 con 50, 100,
+  200, 400 y 800 túneles/s. Los dos cortan en el primer escalón que no aprueba. Escenario 3 con 1, 10,
+  50, 100, 250 y 500 descargas: de 100 MiB hasta 50, y de 50, 20 y 10 MiB después, para que cada una
+  dure ~10 s y no se mida el plazo de JMeter. Escenario 4: con 100 descargas de fondo (directo y por
+  el proxy) y sin descargas (por el proxy). Escenario 7: 500 túneles largos y 50 túneles cortos por
+  segundo durante una hora, para tener altas y bajas todo el tiempo.
+- Al final, `resumen-jmeter.py` escribe `resumen.md` y sale con 1 si algún criterio falla.
+
+Criterios, fijados antes de medir (el detalle está en el encabezado de `resumen-jmeter.py`):
+
+| Escenario | Aprueba si |
+|-----------|------------|
+| 1 | 0 errores y p99 de los ecos por el proxy ≤ p99 directo + 100 ms |
+| 2 | 0 errores, al menos el 95 % de la tasa pedida y p99 ≤ p99 del primer escalón por el proxy + 100 ms |
+| 3 | 0 errores (el throughput se informa) |
+| 4 | 0 errores en los ecos y p99 con descargas ≤ p99 sin descargas + 100 ms (los dos por el proxy) |
+| 7 | 0 errores, 0 conexiones al final, los descriptores vuelven al valor inicial y `VmRSS` no crece en régimen (≤ 5 MiB entre el segundo y el último décimo) |
+
+En todos, los túneles de JMeter tienen que coincidir con `tunnels_total` del proxy (regla 6).
+
+- **Escenario 1:** la primera muestra de cada túnel incluye el saludo, la autenticación y el CONNECT,
+  y se informa aparte como "establecimiento". El túnel se identifica por el hilo de JMeter, no por la
+  columna `Connect`, que a veces vale 1 ms en una conexión ya abierta.
+- **Escenario 2:** se compara contra el propio proxy porque, con 20 ms de RTT por tramo, el handshake
+  suma unos 100 ms por diseño: un túnel tarda ~140 ms por el proxy y ~40 ms directo.
+- **Escenario 7:** `VmRSS` al final se informa, pero no decide. glibc puede quedarse con la memoria
+  liberada, así que no distingue una fuga de un caché del asignador. El crecimiento con carga
+  constante sí la distingue.
+
+## Cómo correrlos a mano
 
 ```sh
 jmeter -n -t test/stress/jmeter/concurrencia.jmx -l resultados/concurrencia-500.jtl \
@@ -116,6 +162,13 @@ solo loopback y un DNS controlado que demora `lento.test`. Necesita `python3`. I
 
 Un escenario solo da `OK` si la carga que declara se ejerció (R-52): cada fase de ecos tiene que
 tener 0 errores y al menos el 90 % de los ecos previstos (clientes × duración / período).
+
+Para medir al proxy y no al generador (R-60; detalle en
+[pruebas-de-carga.md](../../docs/pruebas-de-carga.md) §2):
+- cada eco se mide desde cuándo tocaba enviarlo, no desde el envío real, así que una traba del proxy
+  no se esconde detrás de los ecos que el generador no llegó a mandar;
+- en cada fase el generador puede usar como mucho el 80 % de un core: si lo pasa, la fase no vale.
+  Cada fase del JSON trae `cpu_generador_pct` y `cpu_proxy_pct`.
 
 | Escenario | Carga (por defecto) | Criterio |
 |-----------|---------------------|----------|

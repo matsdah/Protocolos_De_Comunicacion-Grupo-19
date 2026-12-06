@@ -5,7 +5,8 @@ throughput. La cátedra advirtió que muchas pruebas terminan midiendo **la capa
 operativo de generar pedidos** y no la del servidor de responderlos. Este documento define cómo
 evitarlo.
 
-Estado: diseño. Todavía no se ejecutó ninguna prueba.
+Estado: los escenarios 5 y 6 están automatizados (`test/stress/escenarios.py`) y se corrieron con
+fases cortas para validar el arnés; faltan sus corridas finales y los escenarios con JMeter.
 
 ## 1. Cómo se mide mal
 
@@ -33,7 +34,26 @@ Estado: diseño. Todavía no se ejecutó ninguna prueba.
 6. **Contrastar.** Túneles y bytes según JMeter, el origen y las métricas del proxy. Si no cuadran,
    la corrida se descarta. Las definiciones están en [decisiones.md](decisiones.md), §5.
 7. **Repetir.** Calentamiento, 2 a 3 minutos por corrida, 5 corridas. Informar mediana, p95, p99 y
-   errores.
+   errores. Excepción: los escenarios de JMeter (1 a 4 y 7) se corren **una vez**. Cada escalón ya
+   tiene su línea base y miles de muestras, y repetirlos cinco veces llevaría unas 15 horas
+   (decisión del grupo, 2026-12-06).
+
+### Cómo lo cumplen los scripts de los escenarios 5 y 6
+
+Cada salvaguarda apunta a una fila del §1. Si una no se cumple, la fase no vale y el escenario da
+`FALLA`, aunque las latencias parezcan buenas.
+
+| Riesgo | Salvaguarda en `escenarios.py` |
+|--------|--------------------------------|
+| Un generador que espera oculta las trabas del proxy | Ecos a tasa fija, cada uno **medido desde cuándo tocaba enviarlo** y no desde el envío real: si el proxy se traba, los ecos atrasados suman esa espera (R-60). Además cada fase exige el 90 % de los ecos previstos (R-52) |
+| Medir la CPU o el planificador del generador | En cada fase medida el generador usa como mucho el **80 % de un core**; cada fase informa su CPU y la del proxy (R-60) |
+| Atribuirle al proxy un límite del entorno | Los criterios son **relativos y con el mismo generador**: por el proxy contra directo al origen, y en el 6, fase B (DNS lento) contra fase A (sin DNS). Lo que aporta el entorno se cancela |
+| Declarar una carga que no se ejerció | Se verifica la carga: en el 5, que los clientes que no leen tengan bytes en cola y sigan abiertos; en el 6, que haya consultas lentas en vuelo y pedidos por nombre esperando (R-52, R-55) |
+| Comparar contra procesos fríos | Calentamiento dentro de cada corrida, que se descarta (R-58) |
+
+Límite que se declara: generador, proxy y origen comparten una máquina y un espacio de red, sin
+`netem` (R-47). Estos dos escenarios miden el aislamiento entre túneles dentro del proxy, no la red
+ni el máximo de conexiones.
 
 ## 3. Entorno
 
@@ -83,7 +103,7 @@ jmeter -n -t plan.jmx -l resultados.jtl -DsocksProxyHost=IP_PROXY -DsocksProxyPo
 | 3 | ¿Cómo se degrada el throughput? | 1, 10, 50, 100, 250 y 500 descargas: total, por túnel y mínimo/máximo | JMeter |
 | 4 | ¿Es justo? | Ecos chicos con 100 descargas de fondo | JMeter |
 | 5 | ¿Funciona el backpressure? | Clientes que no leen: la memoria queda acotada y los demás siguen | Script |
-| 6 | ¿El DNS bloquea? | Servidor DNS local lento + ecos a una IP: su p99 no debe cambiar | JMeter + script |
+| 6 | ¿El DNS bloquea? | Servidor DNS local lento + ecos a una IP: su p99 no debe cambiar | Script (JMeter no puede controlar el DNS) |
 | 7 | ¿Hay fugas? | 1 hora; al final los descriptores y la memoria vuelven al nivel inicial | JMeter |
 
 En el 6, con el pool de 32 hilos lleno se demoran otros FQDN, pero no los túneles abiertos. Se
