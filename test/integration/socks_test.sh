@@ -18,7 +18,9 @@
 #   SOCKS_TEST_WRAPPER   prefijo para socks5d, por ejemplo
 #                        "valgrind --error-exitcode=99 --leak-check=full --track-fds=yes"
 #   SOCKS_TEST_TIMEOUT   segundos de espera de la carga (por defecto 120; más bajo valgrind)
-#   SOCKS_TEST_KEEP      carpeta donde copiar access.log y socks5d.err al terminar
+#   SOCKS_TEST_START_TIMEOUT  segundos para que socks5d arranque (por defecto 60)
+#   SOCKS_TEST_KEEP      carpeta donde copiar access.log y socks5d.err al terminar (también si
+#                        falla el arranque). Los temporales se borran siempre.
 #
 # Código de salida: 0 si no falló ningún caso; 1 si alguno falló; 2 si no se pudo empezar.
 
@@ -52,14 +54,17 @@ s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 flags = struct.unpack("16sH14s", fcntl.ioctl(s, 0x8913, struct.pack("16sH14s", b"lo", 0, b"")))[1]
 fcntl.ioctl(s, 0x8914, struct.pack("16sH14s", b"lo", flags | 1, b""))   # IFF_UP
 PY
-    RESOLV=$(mktemp)
+    RESOLV=$(mktemp "${TMPDIR:-/tmp}/socks_resolv.XXXXXX") || exit 2
     printf 'nameserver 127.0.0.1\noptions timeout:1 attempts:1\n' > "$RESOLV"
-    mount --bind "$RESOLV" /etc/resolv.conf || exit 2
+    mount --bind "$RESOLV" /etc/resolv.conf || { rm -f "$RESOLV"; exit 2; }
+    # El montaje conserva el archivo: el temporal ya no hace falta (R-44).
+    rm -f "$RESOLV"
     DNS=--dns
 fi
 
 exec python3 -I "$HERE/socks_check.py" --server "$SERVER" --client "$CLIENT" $DNS \
     --only "$PART" --clients "${SOCKS_TEST_CLIENTS:-500}" \
     --load-timeout "${SOCKS_TEST_TIMEOUT:-120}" \
+    --start-timeout "${SOCKS_TEST_START_TIMEOUT:-60}" \
     ${SOCKS_TEST_WRAPPER:+--wrapper "$SOCKS_TEST_WRAPPER"} \
     ${SOCKS_TEST_KEEP:+--keep "$SOCKS_TEST_KEEP"}

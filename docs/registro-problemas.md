@@ -642,3 +642,138 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | La prueba corre curl con `--noproxy ""` y sin `NO_PROXY`, `no_proxy` ni `ALL_PROXY` en el entorno, y exige el par `CONNECT`/`CLOSE` en el registro. Va al informe (ejemplos con curl): sin eso, una demo puede no estar usando el proxy. |
 | Prueba que lo verifica | El caso `[curl]` de `socks_check.py`: fuera del espacio aislado (con el `NO_PROXY` del contenedor) pasa y el registro tiene el par. |
 | Estado | Resuelto. |
+
+## R-41 · La barrera de la carga se abría sin confirmar los N ecos
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 (publicado en `457870a`); lo corrige el paso 5 v2 sobre `santi/carga-y-entrega` |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 |
+| Base y entorno | `366ba28`. No depende del entorno. |
+| Caso reproducible | `control-barrera.py` (fuera del repo): una administración falsa informa N túneles desde el principio y un servidor SOCKS falso retiene el eco de los últimos 5 clientes hasta ver un EOF. |
+| Resultado esperado | Que la barrera se abra solo cuando los N túneles estaban abiertos y habían llevado datos a la vez. |
+| Resultado obtenido | `load()` abría la barrera con `tunnels_current == N` y comprobaba `echoed == N` después: los ecos podían llegar con la barrera ya abierta y otros clientes cerrando, y el caso pasaba igual. |
+| Decisión | La barrera se abre solo con `tunnels_current == N` y `echoed == N` a la vez; los dos contadores y los descriptores se guardan antes de liberar a nadie. Si vence el plazo o falla un cliente, la barrera no se abre: se cancelan los pendientes y se espera que terminen. |
+| Prueba que lo verifica | `control-barrera.py` con 500 clientes: con la v1, "barrera abierta antes de los 500 ecos: sí"; con la v2, "no". Contra el binario, un proxy que no reenvía con más de 250 túneles abiertos hace fallar `[carga]` ("la barrera no se abrió"). |
+| Estado | Resuelto. |
+
+## R-42 · El éxito de un túnel no comprobaba el valor de BND ni el destino del registro
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 (publicado en `457870a`); lo corrige el paso 5 v2 |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 |
+| Base y entorno | `366ba28`. No depende del entorno. |
+| Caso reproducible | Un proxy que responde éxito con `BND=0.0.0.0:0` (mismo ATYP y largo), o que escribe otro destino en la columna 7 de `access.log`. |
+| Resultado esperado | Que BND sea la dirección local del socket del proxy hacia el origen (RFC 1928 §6, decisión 14) y que la columna 7 sea el destino al que se conectó. |
+| Resultado obtenido | Los casos de túnel comprobaban solo el ATYP de BND e imprimían la columna 7 sin compararla; la carga no miraba BND. Los dos proxies pasaban. |
+| Decisión | El eco de prueba anota el extremo de cada conexión que acepta. En cada caso de túnel, BND tiene que ser esa conexión y la columna 7 de `CONNECT` y de `CLOSE` tiene que ser `ip:puerto` o `[ip]:puerto` del eco. En la carga, los N BND tienen que ser distintos e iguales al conjunto de conexiones que el eco aceptó en esa corrida. |
+| Prueba que lo verifica | Mutante 13 (BND en cero): la v1 pasa; la v2 falla `[ipv4]`, `[fqdn]` y `[carga]`. Mutante 14 (columna 7): la v1 pasa; la v2 falla `[ipv4]` y `[fqdn]`, con los dos eventos en el mensaje. Con IPv6, también `[ipv6]` y `[fqdn6]`. |
+| Estado | Resuelto. |
+
+## R-43 · Una salida incompleta de valgrind daba verde
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 (publicado en `457870a`); lo corrige el paso 5 v2 |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 |
+| Base y entorno | `366ba28`. No depende del entorno. |
+| Caso reproducible | `SOCKS_TEST_WRAPPER="sh valgrind-falso.sh"`: un envoltorio que imprime solo `ERROR SUMMARY: 0 errors` y hace `exec` del proxy (mismo PID, mismo SIGTERM y mismo código de salida). |
+| Resultado esperado | Que, bajo valgrind, falte cualquiera de los tres informes (errores, memoria en uso, descriptores) sea una falla. |
+| Resultado obtenido | `check_diagnostics` exigía `ERROR SUMMARY`, pero `in use at exit` y `FILE DESCRIPTORS` se comprobaban solo si aparecían: la corrida daba verde. |
+| Decisión | Con `--wrapper`, los tres informes son obligatorios; si falta uno, falla su caso (`vg-errores`, `vg-bytes` o `vg-fds`) con el motivo. |
+| Prueba que lo verifica | Con el envoltorio falso, la v1 da 0 fallas y la v2 falla exactamente `[vg-bytes]` y `[vg-fds]`; `[sigterm]` pasa. |
+| Estado | Resuelto. |
+
+## R-44 · El lanzador podía dejar el proxy vivo y no borraba los temporales
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 (publicado en `457870a`); lo corrige el paso 5 v2 |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 |
+| Base y entorno | `366ba28`. No depende del entorno. |
+| Caso reproducible | `SOCKS_TEST_WRAPPER="sh no-escucha.sh"`: el proceso arranca pero nunca abre el puerto. Y cualquier corrida, con `TMPDIR` en una carpeta vacía. |
+| Resultado esperado | Que, si el arranque falla, el proceso termine y se espere; que no queden temporales; que `socks5d.err` se conserve con `--keep` también en ese caso. |
+| Resultado obtenido | Si `Proxy.__init__` fallaba, quien llamaba no recibía el objeto y nunca se llamaba a `stop()`: el proceso quedaba vivo. `work`, `webdir` y el `resolv.conf` temporal del lanzador quedaban siempre, también en corridas exitosas. El plazo de arranque era fijo (60 s). |
+| Decisión | `Proxy` termina y espera al proceso antes de propagar una falla de arranque, y cierra `socks5d.err`. `main()` borra `work` y `webdir` al final, después de copiar lo de `--keep`. `socks_test.sh` crea el `resolv.conf` con prefijo propio y lo borra apenas lo monta (el montaje conserva el archivo). Plazo de arranque: `--start-timeout` (60 por defecto en `Proxy` y en el script; `SOCKS_TEST_START_TIMEOUT` en el lanzador). |
+| Prueba que lo verifica | Con `no-escucha.sh`: la v1 deja el proceso vivo y 3 temporales; la v2 falla `[arranque]` a los 3 s, sin proceso vivo, sin temporales y con `socks5d.err` en `--keep`. Una corrida normal con `TMPDIR` vacío termina con la carpeta vacía. |
+| Estado | Resuelto. |
+
+## R-45 · El control de discriminación del paso 5 apuntaba a una rama que se movió, y el cierre no exigía IPv6
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | Detectado en la auditoría del paso 5; se registra al empezar el paso 5 v2 (remite a R-36) |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | Receta de la auditoría del paso 5 v1. |
+| Caso reproducible | `DISC_BASE=origin/main`: con el paso 5 integrado, `origin/main` ya no es el proxy con stubs contra el que se demostró la discriminación. |
+| Resultado esperado | Que la receta reproduzca la misma comparación en cualquier momento, y que el cierre cubra los casos IPv6. |
+| Resultado obtenido | La receta dependía de dónde estuviera `main`; las tres corridas de la evidencia omitieron `[ipv6]` y `[fqdn6]`. |
+| Decisión | El control histórico con stubs se fija a `b2dca07` (`main` antes del merge del paso 5). El cierre de una auditoría registra el SHA de la rama de entrega y adjunta una corrida con `[ipv6]` y `[fqdn6]` en verde. |
+| Prueba que lo verifica | Receta de la auditoría del paso 5 v2. |
+| Estado | Resuelto (proceso); la corrida con IPv6 queda a cargo de Tony en WSL. |
+
+## R-48 · La barrera de la carga podía abrirse fuera de plazo
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 v2 (sin publicar); lo corrige el paso 5 v3 sobre `santi/carga-y-entrega` |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 v2 |
+| Base y entorno | `366ba28` + paso 5 v2. No depende del entorno. |
+| Caso reproducible | `control-barrera.py <socks_check.py> plazo`: una administración falsa tarda 4 s en responder `METRICS` (con N túneles y N ecos) y el plazo de la carga es 3 s. |
+| Resultado esperado | Que la barrera no se abra después del plazo de la carga. |
+| Resultado obtenido | `load()` miraba el reloj antes de pedir `METRICS` y abría con la respuesta, sin volver a mirarlo: con la v2, la barrera se abrió a los 4 s. |
+| Decisión | Cada `METRICS` se acota al tiempo que queda (`Proxy.metrics(timeout=…)`, que vence como `subprocess.run`), y el plazo se vuelve a mirar antes de liberar a nadie. Si vence, la barrera no se abre y el caso informa "la barrera no se abrió en N s". |
+| Prueba que lo verifica | `control-barrera.py … plazo`: con la v1 y la v2, "barrera abierta fuera de plazo: sí"; con la v3, "no" (`load()` termina a los 3 s). |
+| Estado | Resuelto. |
+
+## R-49 · El arranque se daba por bueno con la administración caída, y la comparación salía con 0 aunque fallara
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 v2 (sin publicar); lo corrige el paso 5 v3 |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 v2 |
+| Base y entorno | `366ba28` + paso 5 v2; `paso5-v2-comparacion.sh` r1 (fuera del repo). |
+| Caso reproducible | `SOCKS_TEST_WRAPPER="sh admin-caida.sh"`: el proxy corre con la administración en un puerto efímero (`-P 0`); el puerto SOCKS acepta, pero `bin/client` sale con error y sin métricas. Y `paso5-v2-comparacion.sh` con un control que no se cumple. |
+| Resultado esperado | Que `Proxy` declare el arranque solo con una respuesta real de `METRICS`, dentro de `start_timeout`; que un script de verificación salga con un código distinto de 0 si su veredicto es `FALLA`. |
+| Resultado obtenido | `Proxy` llamaba a `admin("METRICS")` sin mirar la respuesta: con la administración caída retornaba con éxito, y las fallas aparecían después, en otros casos. `paso5-v2-comparacion.sh` imprimía `RESULTADO: FALLA` y salía con 0. |
+| Decisión | El arranque exige que `metrics()` devuelva métricas, con la consulta acotada al plazo de arranque; si no, `[arranque]` falla con el último error y el proceso se termina (R-44). La comparación r2 sale con 1 si el veredicto es `FALLA`, y con 2 si no pudo empezar. |
+| Prueba que lo verifica | Con `admin-caida.sh`: la v2 no falla `[arranque]`; la v3 falla solo `[arranque]` a los 3 s, sin procesos vivos. `paso5-v3-comparacion.sh` r2 termina con `exit 1` cuando falla un control. |
+| Estado | Resuelto. |
+
+## R-50 · La barrera podía abrirse fuera de plazo después de contar los descriptores, y el arranque aceptaba un `bin/client` con error o tardío
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 v3 (sin publicar); lo corrige el paso 5 v4 sobre `santi/carga-y-entrega` |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 v3 |
+| Base y entorno | `366ba28` + paso 5 v3. No depende del entorno. |
+| Caso reproducible | (1) `control-barrera.py … plazo-fds`: `METRICS` responde a los 2 s y contar los descriptores tarda 2 s más, con plazo de 3 s. (2) `control-arranque.py … codigo2`: `bin/client` devuelve métricas válidas con código 2. (3) `control-arranque.py … tardio`: una respuesta válida llega a los 4 s con `start_timeout=3`. |
+| Resultado esperado | Que la barrera no se abra después del plazo, cuente lo que cuente antes; que el arranque exija código 0 y una respuesta dentro del plazo. |
+| Resultado obtenido | (1) La v3 miraba el reloj antes de `proxy.fds()`: la barrera se abrió a los 4 s. (2) y (3) `Proxy` aceptó los dos arranques. |
+| Decisión | (1) El plazo se mira justo antes de `barrier.set()`, después de toda consulta. (2) `metrics()` exige que `bin/client` termine con 0 (`admin(..., check=True)`); el resto de los usos de `admin()` no cambia. (3) Después de validar `METRICS`, el arranque vuelve a mirar el reloj; fuera de plazo, falla sin reintentar. |
+| Prueba que lo verifica | Con la v3, los tres controles dan "sí" (abierta fuera de plazo; arranque aceptado); con la v4, "no". |
+| Estado | Resuelto. |
+
+## R-51 · El control de administración caída podía terminar procesos ajenos
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | Control del paso 5 v3 (`paso5-v3-comparacion.sh` r2, fuera del repo); lo corrige la r3 |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 v3 |
+| Base y entorno | Cualquier máquina con otro `socks5d` corriendo con `-P 0`. |
+| Caso reproducible | Correr la comparación r2 con otro proxy lanzado con los mismos argumentos. |
+| Resultado esperado | Que un control mire y termine solo los procesos que creó. |
+| Resultado obtenido | La r2 usaba `pgrep`/`pkill -f "socks5d .*-P 0"`: contaba y terminaba cualquier proxy con esos argumentos. |
+| Decisión | `admin-caida.sh` anota su PID (el del proxy, por el `exec`) en `ADMIN_CAIDA_PID`; la r3 comprueba y termina solo ese PID. Ningún script de verificación usa `pkill`. |
+| Prueba que lo verifica | `paso5-v4-comparacion.sh` r3: `grep -c 'pkill\|pgrep'` da 0; el control informa "PID … vivo después: 0". |
+| Estado | Resuelto (scripts de verificación). |

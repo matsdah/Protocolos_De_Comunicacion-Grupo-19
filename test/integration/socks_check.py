@@ -10,8 +10,9 @@ Partes:
              de la administración (contratos.md §8);
   carga      N clientes simultáneos (500 por defecto): saludo, autenticación, CONNECT por nombre
              y un eco; una barrera los retiene hasta que la administración informa N túneles
-             abiertos; al final cuadran los pares CONNECT/CLOSE por id, los bytes por sentido,
-             las métricas y los descriptores del proxy contra la línea base.
+             abiertos y los N ecos llegaron (R-41); al final cuadran los BND con las conexiones
+             que aceptó el eco (R-42), los pares CONNECT/CLOSE por id, los bytes por sentido, las
+             métricas y los descriptores del proxy contra la línea base.
 
 Toda lectura es de largo exacto: un saludo, una autenticación, una respuesta o un eco partidos en
 varios segmentos se leen igual (R-39).
@@ -27,6 +28,7 @@ import http.server
 import json
 import os
 import resource
+import shutil
 import signal
 import socket
 import struct
@@ -84,8 +86,14 @@ def dns_server(ready_path):
 
 # ---- Orígenes -------------------------------------------------------------------------
 
+def addr_str(host, port):
+    """Como addr.c: "ip:puerto" o "[ip]:puerto" (columna 7 del registro)."""
+    return ("[%s]:%d" if ":" in host else "%s:%d") % (host, port)
+
+
 class EchoServer:
-    """Eco por hilos; anota cuántas conexiones aceptó."""
+    """Eco por hilos; anota, en orden, el extremo de cada conexión que aceptó: con el proxy en el
+    medio, es la dirección local del socket del proxy hacia el origen, es decir, el BND (R-42)."""
 
     def __init__(self, family, host):
         self.sock = socket.socket(family, socket.SOCK_STREAM)
@@ -93,19 +101,30 @@ class EchoServer:
         self.sock.bind((host, 0))
         self.sock.listen(1024)
         self.port = self.sock.getsockname()[1]
+        self.host = host
         self.accepted = 0
+        self.peers = []
         self.lock = threading.Lock()
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self):
         while True:
             try:
-                c, _ = self.sock.accept()
+                c, peer = self.sock.accept()
             except OSError:
                 return
             with self.lock:
                 self.accepted += 1
+                self.peers.append(addr_str(peer[0], peer[1]))
             threading.Thread(target=self._serve, args=(c,), daemon=True).start()
+
+    def peers_since(self, k):
+        with self.lock:
+            return self.peers[k:]
+
+    def dest(self):
+        """Lo que el registro tiene que mostrar en la columna 7 para un túnel a este eco."""
+        return addr_str(self.host, self.port)
 
     def _serve(self, c):
         try:
@@ -179,7 +198,7 @@ def ipv6_loopback():
 # ---- Proxy y administración -----------------------------------------------------------
 
 class Proxy:
-    def __init__(self, server, client, workdir, wrapper):
+    def __init__(self, server, client, workdir, wrapper, start_timeout=60):
         self.client = client
         self.workdir = workdir
         self.port = free_port()
@@ -191,26 +210,48 @@ class Proxy:
         self.stderr = open(os.path.join(workdir, "socks5d.err"), "w")
         self.proc = subprocess.Popen(cmd, cwd=workdir, env=env, stdout=self.stderr,
                                      stderr=subprocess.STDOUT)
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            if self.proc.poll() is not None:
-                raise RuntimeError("socks5d terminó al arrancar (ver socks5d.err)")
-            try:
-                socket.create_connection(("127.0.0.1", self.port), 1).close()
-                self.admin("METRICS")
-                return
-            except OSError:
-                time.sleep(0.1)
-        raise RuntimeError("socks5d no arrancó a tiempo")
+        try:
+            # Arrancó cuando acepta conexiones SOCKS y la administración responde METRICS de
+            # verdad (bin/client con código 0 y métricas), todo dentro del plazo (R-49, R-50): el
+            # reloj se vuelve a mirar después de validar la respuesta.
+            deadline = time.monotonic() + start_timeout
+            last = "sin intentos"
+            while True:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise RuntimeError("socks5d no arrancó en %d s (último error: %s)"
+                                       % (start_timeout, last))
+                if self.proc.poll() is not None:
+                    raise RuntimeError("socks5d terminó al arrancar (ver socks5d.err)")
+                try:
+                    socket.create_connection(("127.0.0.1", self.port), min(1, left)).close()
+                    self.metrics(timeout=deadline - time.monotonic())
+                    if time.monotonic() > deadline:          # RuntimeError: no se reintenta
+                        raise RuntimeError("socks5d respondió METRICS fuera del plazo de %d s"
+                                           % start_timeout)
+                    return
+                except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+                    last = "%s: %s" % (type(e).__name__, e)
+                    time.sleep(0.1)
+        except BaseException:
+            # Quien llama no recibe el objeto: si no se termina acá, el proceso queda vivo (R-44).
+            self.stop()
+            raise
 
-    def admin(self, *commands):
-        """Corre bin/client con los comandos; la sesión termina antes de retornar."""
+    def admin(self, *commands, timeout=60, check=False):
+        """Corre bin/client con los comandos; la sesión termina antes de retornar. Con `timeout`
+        vencido, subprocess.TimeoutExpired (el cliente se termina). Con `check`, OSError si
+        bin/client no terminó con código 0 (sin sesión, o alguna respuesta de error)."""
         r = subprocess.run([self.client, "-P", str(self.mport)], input="\n".join(commands) + "\n",
-                           capture_output=True, text=True, env=self.env, timeout=60)
+                           capture_output=True, text=True, env=self.env, timeout=max(0.01, timeout))
+        if check and r.returncode != 0:
+            raise OSError("bin/client salió con código %d" % r.returncode)
         return r.stdout
 
-    def metrics(self):
-        out = self.admin("METRICS")
+    def metrics(self, timeout=60):
+        """METRICS como diccionario; OSError si bin/client no terminó con código 0 o si la
+        administración no respondió con métricas (R-50)."""
+        out = self.admin("METRICS", timeout=timeout, check=True)
         m = {}
         for line in out.splitlines():
             parts = line.split()
@@ -239,7 +280,8 @@ class Proxy:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait()
-        self.stderr.close()
+        if not self.stderr.closed:
+            self.stderr.close()
         return self.proc.returncode
 
 
@@ -337,6 +379,15 @@ def open_tunnel(proxy, host, port, chunks=None, as_name=False):
     return s, read_reply(s)
 
 
+def bnd_of(rep):
+    """BND.ADDR:BND.PORT de una respuesta (ATYP 1 o 4), con el formato de addr_str."""
+    if rep[3] == 1:
+        host = socket.inet_ntop(socket.AF_INET, rep[4:8])
+    else:
+        host = socket.inet_ntop(socket.AF_INET6, rep[4:20])
+    return addr_str(host, struct.unpack(">H", rep[-2:])[0])
+
+
 def is_error_reply(rep, code):
     """Respuesta de error bien formada: VER 05, el código, RSV 0, ATYP 1, BND 0.0.0.0:0."""
     return rep == bytes([5, code, 0, 1]) + bytes(6)
@@ -423,14 +474,22 @@ def functional(r, proxy, origins, dns, v6):
         ok = wait_for(lambda: cond(new_lines(before)), timeout)
         return ok, new_lines(before)
 
-    def tunnel_case(cid, name, host, port, family_note, expect_bnd_atyp, as_name=False):
+    def tunnel_case(cid, name, host, echo, family_note, expect_bnd_atyp, as_name=False):
+        port = echo.port
+
         def run():
             before = len(proxy.log_lines())
+            k = len(echo.peers_since(0))
             s, rep = open_tunnel(proxy, host, port, as_name=as_name)
             assert rep[:3] == b"\x05\x00\x00", "respuesta %s" % rep.hex()
             assert rep[3] == expect_bnd_atyp, "BND con ATYP %d" % rep[3]
             payload = os.urandom(10000)
             assert tunnel_echo(s, payload) == payload, "el eco no coincide"
+            # Con el eco ya respondido, el origen aceptó la conexión: su extremo es el BND.
+            peers = echo.peers_since(k)
+            assert len(peers) == 1, "el eco aceptó %d conexiones en este caso" % len(peers)
+            assert bnd_of(rep) == peers[0], "BND %s; el eco vio la conexión desde %s" \
+                % (bnd_of(rep), peers[0])
             s.shutdown(socket.SHUT_WR)
             assert eof_orderly(s), "cierre con RST"
             s.close()
@@ -440,28 +499,32 @@ def functional(r, proxy, origins, dns, v6):
             assert len(con) == 1 and con[0][2] == clo[0][2], "CONNECT y CLOSE no forman un par"
             want6 = "%s:%d" % (host, port) if as_name or not host[0].isdigit() and ":" not in host else "-"
             assert con[0][5] == want6, "columna 6 %s, se esperaba %s" % (con[0][5], want6)
+            bad = ["%s %s" % (ev[1], ev[6]) for ev in (con[0], clo[0]) if ev[6] != echo.dest()]
+            assert not bad, "columna 7: %s; se esperaba %s en los dos eventos" \
+                % (", ".join(bad), echo.dest())
             assert clo[0][3] == USER, "usuario %s en el registro" % clo[0][3]
             assert clo[0][8] == str(len(payload)) and clo[0][9] == str(len(payload)), \
                 "bytes %s/%s en CLOSE" % (clo[0][8], clo[0][9])
-            r.ok("%s (%s; CONNECT/CLOSE id %s, col. 7 %s)" % (name, family_note, con[0][2], con[0][6]))
+            r.ok("%s (%s; BND %s; CONNECT/CLOSE id %s, col. 7 %s)" % (
+                name, family_note, peers[0], con[0][2], con[0][6]))
         r.case(name, run, cid)
 
-    tunnel_case("ipv4", "túnel a IPv4 literal", "127.0.0.1", echo4.port, "BND IPv4", 1)
+    tunnel_case("ipv4", "túnel a IPv4 literal", "127.0.0.1", echo4, "BND IPv4", 1)
     if v6[0]:
-        tunnel_case("ipv6", "túnel a IPv6 literal", "::1", echo6.port, "BND IPv6", 4)
+        tunnel_case("ipv6", "túnel a IPv6 literal", "::1", echo6, "BND IPv6", 4)
     else:
         r.skip("túnel a IPv6 literal", "sin IPv6 (%s)" % v6[1], "ipv6")
     if dns:
-        tunnel_case("fqdn", "túnel por nombre (eco.test, A)", "eco.test", echo4.port, "resuelto por el proxy", 1)
+        tunnel_case("fqdn", "túnel por nombre (eco.test, A)", "eco.test", echo4, "resuelto por el proxy", 1)
         if v6[0]:
-            tunnel_case("fqdn6", "túnel por nombre (seis.test, solo AAAA)", "seis.test", echo6.port,
+            tunnel_case("fqdn6", "túnel por nombre (seis.test, solo AAAA)", "seis.test", echo6,
                         "IPv6 resuelto por el proxy", 4)
         else:
             r.skip("túnel por nombre (seis.test, solo AAAA)", "sin IPv6 (%s)" % v6[1], "fqdn6")
     else:
         r.skip("túnel por nombre (eco.test, seis.test)", "sin DNS controlado (unshare)", "fqdn")
         tunnel_case("fqdnnum", "túnel por nombre numérico (\"127.0.0.1\" con ATYP 3)", "127.0.0.1",
-                    echo4.port, "pasa por el resolver del proxy", 1, as_name=True)
+                    echo4, "pasa por el resolver del proxy", 1, as_name=True)
 
     def bad_password():
         before = len(proxy.log_lines())
@@ -624,15 +687,16 @@ async def load_client(i, proxy_port, host, port, barrier, results):
         writer.write(request(host, port, as_name=True))   # siempre por el resolver
         await writer.drain()
         head = await reader.readexactly(4)
-        await reader.readexactly({1: 6, 4: 18}[head[3]])
+        rep = head + await reader.readexactly({1: 6, 4: 18}[head[3]])
         if head[1] != 0:
             raise ValueError("respuesta %02x" % head[1])
+        results.setdefault("bnd", []).append(bnd_of(rep))
         writer.write(payload)
         await writer.drain()
         if await reader.readexactly(len(payload)) != payload:
             raise ValueError("eco")
         results["echoed"] += 1
-        await barrier.wait()                            # retenido hasta ver N túneles abiertos
+        await barrier.wait()                            # retenido hasta N túneles y N ecos
         writer.write_eof()
         if await reader.read() != b"":
             raise ValueError("datos después del EOF")
@@ -646,45 +710,79 @@ async def load_client(i, proxy_port, host, port, barrier, results):
 
 
 async def load(r, proxy, n, host, port, timeout):
+    """La barrera se abre solo cuando, a la vez, la administración informa N túneles abiertos y
+    los N clientes recibieron su eco (R-41): ningún cliente cerró todavía, así que los N túneles
+    estaban abiertos y habían llevado datos al mismo tiempo. `seen` guarda los dos contadores y
+    los descriptores en ese momento, antes de liberar a nadie. Si vence el plazo o falla un
+    cliente, la barrera no se abre: se cancelan los clientes pendientes y se espera que terminen.
+    Cada METRICS se acota al tiempo que queda, y el plazo se mira justo antes de abrir, después
+    de contar los descriptores (R-48, R-50)."""
     barrier = asyncio.Event()
-    results = {"echoed": 0, "bytes": 0}
+    results = {"echoed": 0, "bytes": 0, "bnd": []}
     tasks = [asyncio.create_task(load_client(i, proxy.port, host, port, barrier, results))
              for i in range(n)]
     loop = asyncio.get_running_loop()
 
-    # La barrera se abre cuando la administración informa N túneles abiertos.
-    seen = {"tunnels_current": None, "fds": None}
+    seen = {"opened": False, "tunnels_current": None, "echoed": None, "fds": None, "expired": False}
     end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        done = [t for t in tasks if t.done()]
-        if any(t.exception() for t in done):
+    while True:
+        left = end - time.monotonic()
+        if left <= 0:
+            seen["expired"] = True
             break
-        m = await loop.run_in_executor(None, proxy.metrics)
-        seen["tunnels_current"] = m["tunnels_current"]
-        if m["tunnels_current"] == n:
-            seen["fds"] = proxy.fds()
+        if any(t.done() and not t.cancelled() and t.exception() for t in tasks):
             break
-        await asyncio.sleep(0.2)
-    barrier.set()
-    errors = []
-    for t in asyncio.as_completed(tasks, timeout=timeout):
+        # La consulta se acota al tiempo que queda: una administración lenta no estira el plazo.
         try:
-            await t
-        except Exception as e:                           # noqa: BLE001
+            m = await loop.run_in_executor(None, lambda: proxy.metrics(timeout=left))
+        except subprocess.TimeoutExpired:
+            continue
+        seen["tunnels_current"], seen["echoed"] = m["tunnels_current"], results["echoed"]
+        if seen["tunnels_current"] == n and seen["echoed"] == n:
+            seen["fds"] = proxy.fds()
+            seen["opened"] = True
+            break
+        await asyncio.sleep(min(0.2, max(0.0, end - time.monotonic())))
+
+    # El reloj se mira justo antes de liberar a nadie, después de toda consulta (R-48, R-50).
+    if seen["opened"] and time.monotonic() >= end:
+        seen["opened"], seen["expired"] = False, True
+    if seen["opened"]:
+        barrier.set()
+        _, pending = await asyncio.wait(tasks, timeout=timeout)
+    else:
+        pending = [t for t in tasks if not t.done()]
+    for t in pending:
+        t.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    errors = []
+    for t in tasks:
+        if t.cancelled():
+            errors.append("cancelado: sin terminar al vencer el plazo o tras la falla de otro cliente")
+        elif t.exception() is not None:
+            e = t.exception()
             errors.append("%s: %s" % (type(e).__name__, e))
     return seen, results, errors
 
 
-def load_case(r, proxy, n, host, port, timeout):
+def load_case(r, proxy, n, host, echo, timeout):
     def run():
         base = proxy.metrics()
         base_fds = proxy.fds()                           # sin sesión de administración abierta
         before = len(proxy.log_lines())
-        seen, results, errors = asyncio.run(load(r, proxy, n, host, port, timeout))
+        k = len(echo.peers_since(0))
+        seen, results, errors = asyncio.run(load(r, proxy, n, host, echo.port, timeout))
+        assert seen["opened"], "la barrera no se abrió%s: tunnels_current %s y %s ecos (se " \
+            "esperaban %d y %d a la vez)" % (" en %d s" % timeout if seen["expired"] else "",
+                                             seen["tunnels_current"], seen["echoed"], n, n)
         assert not errors, "%d clientes fallaron; el primero: %s" % (len(errors), errors[0])
-        assert seen["tunnels_current"] == n, "la administración informó %s túneles abiertos, no %d" \
-            % (seen["tunnels_current"], n)
-        assert results["echoed"] == n, "%d ecos" % results["echoed"]
+        assert seen["tunnels_current"] == n and seen["echoed"] == n, "barrera con %s túneles y %s " \
+            "ecos" % (seen["tunnels_current"], seen["echoed"])
+        bnds, peers = results["bnd"], echo.peers_since(k)
+        assert len(set(bnds)) == n, "%d BND distintos entre %d respuestas" % (len(set(bnds)), len(bnds))
+        assert len(peers) == n and set(bnds) == set(peers), "los BND no son las %d conexiones que " \
+            "aceptó el eco (%d BND sin su conexión; el eco aceptó %d)" \
+            % (n, len(set(bnds) - set(peers)), len(peers))
         ok = wait_for(lambda: proxy.metrics()["conns_current"] == base["conns_current"], timeout)
         assert ok, "el proxy no volvió a %d conexiones" % base["conns_current"]
         end = proxy.metrics()
@@ -704,9 +802,10 @@ def load_case(r, proxy, n, host, port, timeout):
         assert end["tunnels_current"] == 0, "tunnels_current %d" % end["tunnels_current"]
         fds_ok = wait_for(lambda: proxy.fds() == base_fds, 10)
         assert fds_ok, "descriptores del proxy %d; línea base %d" % (proxy.fds(), base_fds)
-        r.ok("%d túneles simultáneos por %s (barrera con tunnels_current = %d; pico de "
-             "descriptores %s, base %d; %d pares CONNECT/CLOSE; %d bytes por sentido)"
-             % (n, host, n, seen["fds"], base_fds, n, results["bytes"]))
+        r.ok("%d túneles simultáneos por %s (barrera con tunnels_current = %d y %d ecos; %d BND = "
+             "conexiones del eco; pico de descriptores %s, base %d; %d pares CONNECT/CLOSE; %d bytes "
+             "por sentido)" % (n, host, seen["tunnels_current"], seen["echoed"], n, seen["fds"],
+                               base_fds, n, results["bytes"]))
     r.case("%d clientes" % n, run, "carga")
 
 
@@ -728,15 +827,23 @@ def check_diagnostics(r, err_path, wrapped):
     summary = [l for l in text.splitlines() if "ERROR SUMMARY:" in l]
     fds = [l for l in text.splitlines() if "FILE DESCRIPTORS:" in l]
     in_use = [l for l in text.splitlines() if "in use at exit:" in l]
+    # Los tres informes son obligatorios: una salida incompleta no es una corrida limpia (R-43).
     if not summary:
-        r.fail("valgrind", "no hay ERROR SUMMARY en la salida (¿corrió bajo valgrind?)", "vg-errores")
-        return
-    errs = int(summary[-1].split("ERROR SUMMARY:")[1].split()[0])
-    r.check("valgrind: 0 errores", errs == 0, summary[-1].strip(), "vg-errores")
-    if in_use:
+        r.fail("valgrind: 0 errores", "no hay ERROR SUMMARY en la salida (¿corrió bajo valgrind?)",
+               "vg-errores")
+    else:
+        errs = int(summary[-1].split("ERROR SUMMARY:")[1].split()[0])
+        r.check("valgrind: 0 errores", errs == 0, summary[-1].strip(), "vg-errores")
+    if not in_use:
+        r.fail("valgrind: 0 bytes en uso al salir", "no hay \"in use at exit\" en la salida",
+               "vg-bytes")
+    else:
         r.check("valgrind: 0 bytes en uso al salir", " 0 bytes in 0 blocks" in in_use[-1],
                 in_use[-1].strip(), "vg-bytes")
-    if fds:
+    if not fds:
+        r.fail("valgrind: ningún descriptor propio abierto al salir",
+               "no hay FILE DESCRIPTORS en la salida (¿falta --track-fds=yes?)", "vg-fds")
+    else:
         parts = fds[-1].split("FILE DESCRIPTORS:")[1].split()
         opened, std = int(parts[0]), int(parts[2].lstrip("("))
         r.check("valgrind: ningún descriptor propio abierto al salir", opened == std, fds[-1].strip(),
@@ -753,6 +860,7 @@ def main():
     ap.add_argument("--wrapper", default="", help="prefijo para socks5d (por ejemplo, valgrind)")
     ap.add_argument("--clients", type=int, default=500)
     ap.add_argument("--load-timeout", type=int, default=120)
+    ap.add_argument("--start-timeout", type=int, default=60, help="segundos para que socks5d arranque")
     ap.add_argument("--only", choices=["todo", "funcional", "carga"], default="todo")
     ap.add_argument("--keep", help="copiar access.log y socks5d.err a esta carpeta")
     ap.add_argument("--dns-server", help=argparse.SUPPRESS)
@@ -768,20 +876,32 @@ def main():
     if soft < need:
         resource.setrlimit(resource.RLIMIT_NOFILE, (min(need, hard), hard))
 
+    # Los temporales se borran siempre al terminar, después de copiar lo que pide --keep (R-44).
     work = tempfile.mkdtemp(prefix="socks_test_")
+    webdir = tempfile.mkdtemp(prefix="socks_web_")
+    procs = []                                             # procesos auxiliares (el DNS)
+    try:
+        return run(a, work, webdir, procs)
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(webdir, ignore_errors=True)
+
+
+def run(a, work, webdir, procs):
     r = Runner()
-    dns_proc = None
     if a.dns:
         ready = os.path.join(work, "dns.listo")
-        dns_proc = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__),
-                                     "--server", "-", "--client", "-", "--dns-server", ready])
+        procs.append(subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__),
+                                       "--server", "-", "--client", "-", "--dns-server", ready]))
         if not wait_for(lambda: os.path.exists(ready), 10):
             print("no arrancó el DNS controlado")
             return 2
 
     v6 = ipv6_loopback()
     web_body = os.urandom(1 << 20)
-    webdir = tempfile.mkdtemp(prefix="socks_web_")
     with open(os.path.join(webdir, "archivo"), "wb") as f:
         f.write(web_body)
 
@@ -809,14 +929,14 @@ def main():
         a.server, " bajo " + a.wrapper if wrapper else ""), flush=True)
     proxy = None
     try:
-        proxy = Proxy(a.server, a.client, work, wrapper)
+        proxy = Proxy(a.server, a.client, work, wrapper, a.start_timeout)
         if a.only in ("todo", "funcional"):
             print("== funcional", flush=True)
             functional(r, proxy, origins, a.dns, v6)
         if a.only in ("todo", "carga"):
             print("== carga", flush=True)
             host = "eco.test" if a.dns else "127.0.0.1"
-            load_case(r, proxy, a.clients, host, origins["echo4"].port, a.load_timeout)
+            load_case(r, proxy, a.clients, host, origins["echo4"], a.load_timeout)
     except Exception as e:                                # noqa: BLE001
         r.fail("arranque", "%s: %s" % (type(e).__name__, e), "arranque")
     finally:
@@ -824,7 +944,7 @@ def main():
         if proxy is not None:
             r.check("socks5d terminó limpio con SIGTERM", code == 0, "código %s" % code, "sigterm")
             check_diagnostics(r, os.path.join(work, "socks5d.err"), bool(wrapper))
-        if a.keep:
+        if a.keep:                                         # también si falló el arranque
             os.makedirs(a.keep, exist_ok=True)
             for name in ("access.log", "socks5d.err"):
                 src = os.path.join(work, name)
@@ -832,8 +952,7 @@ def main():
                     with open(src, "rb") as fi, open(os.path.join(a.keep, name), "wb") as fo:
                         fo.write(fi.read())
         httpd.shutdown()
-        if dns_proc:
-            dns_proc.kill()
+        httpd.server_close()
     print("\nRESUMEN: %d OK, %d FALLA, %d OMITIDA" % (r.passed, r.failed, r.skipped), flush=True)
     return 1 if r.failed else 0
 
