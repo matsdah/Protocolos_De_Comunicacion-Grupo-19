@@ -44,12 +44,17 @@ Dentro de `server`:
 
 ```text
 main ─► todos
-conn ─► handshake, connect, copy, resolver, users*, metrics, access_log, config
-handshake ─► hello, auth, request, reply, resolver, connect, users, metrics, access_log, config
+conn ─► handshake, connect, copy, resolver, dissector, users*, metrics, access_log, config
+handshake ─► conn, hello, auth, request, reply, resolver, connect, users, metrics, access_log, config
 connect ─► conn, handshake, policy, reply, config            copy ─► conn, dissector, metrics, config
 mng ─► mng_cmd, config            mng_cmd ─► users, metrics, config
 access_log, credentials_log ─► log_buffer, addr            log_buffer ─► metrics
+reply, policy ─► addr
 ```
+
+`clock` (`clock_now_ms()`) no depende de nadie y lo llaman `conn`, `handshake`, `connect`, `metrics` y
+`mng`; no se dibuja para no repetirlo en cada línea. El diagrama se contrastó con las llamadas reales:
+los símbolos que cada objeto usa (`nm -u`) contra el módulo que los define.
 
 `mng_cmd` interpreta el protocolo de administración sin tocar sockets; toda la E/S de las sesiones está
 en `mng.c`. Es el mismo reparto que entre `conn.c` y los parsers del handshake.
@@ -307,6 +312,11 @@ Revisarlos: hay que poder defenderlos.
   funciones `sock_blocking_*` de `netutils`.
 - `send` siempre con `MSG_NOSIGNAL`.
 - Todo símbolo que no esté en un header es `static`. Los públicos llevan el prefijo del módulo.
+  En `handshake.c` y `connect.c` es además condición para enlazar las pruebas (R-14): `conn_test.c`
+  define su propia versión de cada función de `handshake.h` y `connect.h`. Si uno de esos objetos
+  exportara un símbolo más y otro objeto lo usara, el enlazador traería el objeto real y chocarían
+  las definiciones. Se verifica comparando `nm -g --defined-only obj/server/handshake.o` (y
+  `connect.o`) con las funciones de su header.
 - No poner a un header el nombre de uno del sistema: con `-I` lo taparía.
 - Plazos con `clock_now_ms()`; fechas del registro con `CLOCK_REALTIME`.
 - Lo que llega de la red se trata por largo, no como texto terminado en cero.

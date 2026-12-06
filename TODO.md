@@ -76,6 +76,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 - [x] Comandos: consultar métricas
 - [x] Comandos: alta / baja / listado de usuarios
 - [x] Comandos: cambiar configuración en runtime (`CONFIG`/`SET` sobre la tabla de `config.c`)
+- [ ] (Mats) `mng.c` incluye `config.h` pero no llama a ninguna función de `config`: decidir si se quita el include o la flecha `mng ─► config` de `docs/contratos.md` §2 (se vio al contrastar el diagrama con las llamadas reales)
 
 ## 6. Cliente de monitoreo/configuración (§2.5, §2.7)
 - [x] Aplicación cliente en C11 que implemente el protocolo de §5
@@ -98,14 +99,20 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 ## 9. Pruebas (§2.3, §3)
 - [x] Unit tests con `check` para cada parser nuevo
 - [ ] Pruebas funcionales con `curl`, `nc`, `proxychains`; casos de error (destino caído, DNS inexistente, auth inválida). Los casos de error ya están automatizados en `socks_test.sh`; falta probar a mano con `nc` y `proxychains`
+  - [ ] `curl` y `nc -X 5 -x` a mano, con la salida para el informe (§7.2)
+  - [ ] `proxychains`: demostración opcional; queda pendiente hasta correrla o acordar en el grupo que no entra en la demo
 - [x] Pruebas de lecturas/escrituras parciales (clientes que mandan de a 1 byte)
 - [x] Pruebas de integración: SOCKS de punta a punta y 500 clientes (`socks_test.sh`), administración (`mng_test.sh`) y cierre ante señales (`signals_test.sh`)
 - [ ] Stress tests: máxima cantidad de conexiones simultáneas y degradación del throughput (resultados para el informe). Plan en `docs/pruebas-de-carga.md`:
   - [x] Planes de JMeter (`test/stress/jmeter/`: concurrencia, justicia, tasa, throughput)
   - [x] Entorno con tres network namespaces: generador, proxy y origen (§3 del plan): `test/stress/netns.sh`; muestreo del §6 del plan con `test/stress/observe.sh`
   - [ ] Generador propio (epoll o asyncio) si JMeter se satura antes que el proxy (escenario 1)
-  - [ ] Origen y scripts de los escenarios 5 (backpressure) y 6 (DNS lento)
-  - [ ] Correr los escenarios (el proxy ya hace túneles) y registrar lo del §6 del plan
+  - [x] Origen y scripts de los escenarios 5 (backpressure) y 6 (DNS lento): `test/stress/origen.py`, `escenarios.py` y `escenarios.sh`
+  - [ ] Correr los escenarios (el proxy ya hace túneles) y registrar lo del §6 del plan:
+    - [x] Escenarios 5 y 6 con fases de 30 s (validan el arnés; evidencia en las auditorías del paso 6a)
+    - [ ] Escenarios 5 y 6: las cinco corridas finales de 2 a 3 minutos, con calentamiento (regla 7 del plan)
+    - [ ] Escenarios 1 a 4 y 7 con JMeter
+  - [ ] Acordar con Santi la herramienta del escenario 6: el plan (§5 de `pruebas-de-carga.md`) dice "JMeter + script" y `test/stress/README.md` dice que el 5 y el 6 van solo con scripts
 - [ ] Preparar casos de prueba propios para la demo (§3)
 
 ## 10. Entrega (§3)
