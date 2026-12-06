@@ -25,23 +25,21 @@ enum hello_state {
     HELLO_ST_ERROR,
 };
 
-void
-hello_parser_init(struct hello_parser *p) {
+void hello_parser_init(struct hello_parser *p){
     *p = (struct hello_parser) { 0 };
 }
 
-static void
-hello_parser_feed(struct hello_parser *p, const uint8_t c) {
-    switch(p->state) {
+static void hello_parser_feed(struct hello_parser *p, const uint8_t c){
+    switch(p->state){
         case HELLO_ST_VERSION:
             p->state = c == SOCKS_VERSION ? HELLO_ST_NMETHODS : HELLO_ST_ERROR;
             break;
         case HELLO_ST_NMETHODS:
             // RFC 1928 §3: METHODS ocupa de 1 a 255 bytes. Sin métodos el mensaje
             // está mal formado.
-            if(c == 0) {
+            if(c == 0){
                 p->state = HELLO_ST_ERROR;
-            } else {
+            }else{
                 p->remaining = c;
                 p->state     = HELLO_ST_METHODS;
             }
@@ -49,13 +47,13 @@ hello_parser_feed(struct hello_parser *p, const uint8_t c) {
         case HELLO_ST_METHODS:
             // Solo se anota qué ofreció: elegir recién al terminar la lista
             // (hello_select_method). Los métodos desconocidos se ignoran.
-            if(c == SOCKS_METHOD_NO_AUTH) {
+            if(c == SOCKS_METHOD_NO_AUTH){
                 p->offers_no_auth = true;
-            } else if(c == SOCKS_METHOD_USERPASS) {
+            }else if(c == SOCKS_METHOD_USERPASS){
                 p->offers_userpass = true;
             }
             p->remaining--;
-            if(p->remaining == 0) {
+            if(p->remaining == 0){
                 p->state = HELLO_ST_DONE;
             }
             break;
@@ -66,15 +64,14 @@ hello_parser_feed(struct hello_parser *p, const uint8_t c) {
     }
 }
 
-enum parse_status
-hello_parser_consume(struct hello_parser *p, buffer *b) {
+enum parse_status hello_parser_consume(struct hello_parser *p, buffer *b){
     // Al terminar (bien o mal) no se consume nada más: lo que quede en el buffer
     // es del estado siguiente.
-    while(p->state != HELLO_ST_DONE && p->state != HELLO_ST_ERROR && buffer_can_read(b)) {
+    while(p->state != HELLO_ST_DONE && p->state != HELLO_ST_ERROR && buffer_can_read(b)){
         hello_parser_feed(p, buffer_read(b));
     }
 
-    switch(p->state) {
+    switch(p->state){
         case HELLO_ST_DONE:
             return PARSE_DONE;
         case HELLO_ST_ERROR:
@@ -84,24 +81,22 @@ hello_parser_consume(struct hello_parser *p, buffer *b) {
     }
 }
 
-enum socks_method
-hello_select_method(const struct hello_parser *p, bool allow_no_auth) {
+enum socks_method hello_select_method(const struct hello_parser *p, bool allow_no_auth){
     // Decisión 3: si ofrece ambos se elige usuario y contraseña, para conservar
     // la identidad en el registro, aunque se permita no autenticarse.
-    if(p->offers_userpass) {
+    if(p->offers_userpass){
         return SOCKS_METHOD_USERPASS;
     }
-    if(p->offers_no_auth && allow_no_auth) {
+    if(p->offers_no_auth && allow_no_auth){
         return SOCKS_METHOD_NO_AUTH;
     }
     return SOCKS_METHOD_NO_ACCEPTABLE;
 }
 
-bool
-hello_marshall(buffer *b, enum socks_method method) {
+bool hello_marshall(buffer *b, enum socks_method method){
     size_t n;
     uint8_t *ptr = buffer_write_ptr(b, &n);
-    if(n < 2) {
+    if(n < 2){
         return false;
     }
     ptr[0] = SOCKS_VERSION;

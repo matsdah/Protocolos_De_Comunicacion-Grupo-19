@@ -13,23 +13,22 @@
 /** Decisión 20. Si no se puede leer el límite se asume el soft habitual. */
 #define FD_LIMIT_FALLBACK 1024
 
-unsigned
-fd_limits_init(void) {
+unsigned fd_limits_init(void){
     rlim_t limit = FD_LIMIT_FALLBACK;
     struct rlimit rl;
 
-    if(getrlimit(RLIMIT_NOFILE, &rl) == -1) {
+    if(getrlimit(RLIMIT_NOFILE, &rl) == -1){
         fprintf(stderr, "getrlimit: %s\n", strerror(errno));
-    } else {
+    }else{
         rlim_t target = CONFIG_FD_TARGET;
-        if(rl.rlim_max != RLIM_INFINITY && rl.rlim_max < target) {
+        if(rl.rlim_max != RLIM_INFINITY && rl.rlim_max < target){
             target = rl.rlim_max;
         }
-        if(rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < target) {
+        if(rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < target){
             const struct rlimit raised = { .rlim_cur = target, .rlim_max = rl.rlim_max };
-            if(setrlimit(RLIMIT_NOFILE, &raised) == 0) {
+            if(setrlimit(RLIMIT_NOFILE, &raised) == 0){
                 rl.rlim_cur = target;
-            } else {
+            }else{
                 fprintf(stderr, "setrlimit: %s\n", strerror(errno));
             }
         }
@@ -39,7 +38,7 @@ fd_limits_init(void) {
     }
 
     unsigned clients = limit > CONFIG_FD_RESERVE ? (unsigned)((limit - CONFIG_FD_RESERVE) / 2) : 0;
-    if(clients < CONFIG_CLIENTS_REQUIRED) {
+    if(clients < CONFIG_CLIENTS_REQUIRED){
         fprintf(stderr, "aviso: el límite de descriptores (%llu) alcanza para %u clientes; "
                 "se exigen %u (subir ulimit -n)\n",
                 (unsigned long long)limit, clients, CONFIG_CLIENTS_REQUIRED);

@@ -28,25 +28,22 @@
  * El total se fija con el primer intento de la conexión.
  */
 
-void
-connect_ctx_init(struct connect_ctx *ctx) {
+void connect_ctx_init(struct connect_ctx *ctx){
     *ctx = (struct connect_ctx) { .last_error = SOCKS_REPLY_GENERAL_FAILURE };
 }
 
-void
-connect_ctx_destroy(struct connect_ctx *ctx) {
-    if(ctx->resolved != NULL) {
+void connect_ctx_destroy(struct connect_ctx *ctx){
+    if(ctx->resolved != NULL){
         freeaddrinfo(ctx->resolved);
         ctx->resolved = NULL;
     }
     ctx->next = NULL;
 }
 
-void
-connect_ctx_set_literal(struct connect_ctx *ctx, const struct sockaddr *sa, socklen_t len) {
+void connect_ctx_set_literal(struct connect_ctx *ctx, const struct sockaddr *sa, socklen_t len){
     // Una longitud imposible sería un error de programación: sin candidatas, connect_start
     // responde last_error (0x01).
-    if(sa == NULL || len == 0 || len > sizeof(ctx->literal_addr)) {
+    if(sa == NULL || len == 0 || len > sizeof(ctx->literal_addr)){
         ctx->next = NULL;
         return;
     }
@@ -62,15 +59,13 @@ connect_ctx_set_literal(struct connect_ctx *ctx, const struct sockaddr *sa, sock
     ctx->next = &ctx->literal;
 }
 
-void
-connect_ctx_set_resolved(struct connect_ctx *ctx, struct addrinfo *list) {
+void connect_ctx_set_resolved(struct connect_ctx *ctx, struct addrinfo *list){
     ctx->resolved = list;
     ctx->next     = list;
 }
 
 /** columna 7 de access.log: la última IP que se consideró, aunque la política la rechace */
-static void
-remember_origin(struct conn *c, const struct addrinfo *ai) {
+static void remember_origin(struct conn *c, const struct addrinfo *ai){
     const size_t len = ai->ai_addrlen < sizeof(c->origin_addr) ? ai->ai_addrlen
                                                                : sizeof(c->origin_addr);
     memset(&c->origin_addr, 0, sizeof(c->origin_addr));
@@ -81,30 +76,29 @@ remember_origin(struct conn *c, const struct addrinfo *ai) {
  * Inicia un intento contra `ai`, que empieza en `now`. Retorna false si no se pudo iniciar;
  * el motivo queda en last_error.
  */
-static bool
-start_attempt(struct conn *c, const struct addrinfo *ai, int64_t now) {
+static bool start_attempt(struct conn *c, const struct addrinfo *ai, int64_t now){
     struct connect_ctx *ctx = &c->connect;
     remember_origin(c, ai);
 
-    if(ai->ai_family != AF_INET && ai->ai_family != AF_INET6) {
+    if(ai->ai_family != AF_INET && ai->ai_family != AF_INET6){
         ctx->last_error = SOCKS_REPLY_ATYP_NOT_SUPPORTED;
         return false;
     }
     // Para cada candidata, no para el nombre: un FQDN puede resolver a loopback (policy.h).
-    if(!policy_allows(ai->ai_addr)) {
+    if(!policy_allows(ai->ai_addr)){
         ctx->last_error = SOCKS_REPLY_NOT_ALLOWED;
         return false;
     }
 
     const int fd = socket(ai->ai_family, SOCK_STREAM, IPPROTO_TCP);
-    if(fd == -1) {
+    if(fd == -1){
         ctx->last_error = reply_from_errno(errno);   // EMFILE, ENFILE...: 0x01
         return false;
     }
     // Un connect() no bloqueante interrumpido sigue en curso (POSIX), como EINPROGRESS.
     if(selector_fd_set_nio(fd) == -1
        || (connect(fd, ai->ai_addr, ai->ai_addrlen) == -1
-           && errno != EINPROGRESS && errno != EINTR)) {
+           && errno != EINPROGRESS && errno != EINTR)){
         ctx->last_error = reply_from_errno(errno);
         close(fd);
         return false;
@@ -123,22 +117,21 @@ start_attempt(struct conn *c, const struct addrinfo *ai, int64_t now) {
     return true;
 }
 
-unsigned
-connect_start(struct conn *c) {
+unsigned connect_start(struct conn *c){
     struct connect_ctx *ctx = &c->connect;
     ctx->attempt_deadline = 0;
-    if(ctx->total_deadline == 0) {
+    if(ctx->total_deadline == 0){
         ctx->total_deadline = clock_now_ms() + config_get()->connect_total_timeout_ms;
     }
-    while(ctx->next != NULL) {
+    while(ctx->next != NULL){
         // Una muestra por candidata: probar las anteriores también consume tiempo.
         const int64_t now = clock_now_ms();
-        if(now >= ctx->total_deadline) {
+        if(now >= ctx->total_deadline){
             break;      // venció el total: se responde el error del último intento
         }
         const struct addrinfo *ai = ctx->next;
         ctx->next = ai->ai_next;
-        if(start_attempt(c, ai, now)) {
+        if(start_attempt(c, ai, now)){
             return CONN_CONNECTING;
         }
     }
@@ -146,33 +139,31 @@ connect_start(struct conn *c) {
 }
 
 /** el intento en curso falló: se descarta su socket y se prueba la siguiente */
-static unsigned
-attempt_failed(struct conn *c, enum socks_reply code) {
+static unsigned attempt_failed(struct conn *c, enum socks_reply code){
     c->connect.last_error = code;
     conn_detach_origin(c);
     return connect_start(c);
 }
 
-unsigned
-connect_ready(struct conn *c) {
+unsigned connect_ready(struct conn *c){
     // Un aviso que llega con el intento vencido no cuenta, aunque haya conectado: el plazo
     // es el de la decisión 13, no el del barrido.
-    if(c->connect.attempt_deadline != 0 && clock_now_ms() >= c->connect.attempt_deadline) {
+    if(c->connect.attempt_deadline != 0 && clock_now_ms() >= c->connect.attempt_deadline){
         return attempt_failed(c, SOCKS_REPLY_TTL_EXPIRED);
     }
     int err = 0;
     socklen_t len = sizeof(err);
-    if(getsockopt(c->origin_fd, SOL_SOCKET, SO_ERROR, &err, &len) == -1) {
+    if(getsockopt(c->origin_fd, SOL_SOCKET, SO_ERROR, &err, &len) == -1){
         err = errno;
     }
-    if(err == 0) {
+    if(err == 0){
         // SO_ERROR en 0 no alcanza: un connect() en curso también lo informa (connect.h).
         struct sockaddr_storage peer;
         len = sizeof(peer);
-        if(getpeername(c->origin_fd, (struct sockaddr *)&peer, &len) == 0) {
+        if(getpeername(c->origin_fd, (struct sockaddr *)&peer, &len) == 0){
             return handshake_succeed(c);
         }
-        if(errno == ENOTCONN) {
+        if(errno == ENOTCONN){
             return CONN_CONNECTING;
         }
         err = errno;
@@ -180,7 +171,6 @@ connect_ready(struct conn *c) {
     return attempt_failed(c, reply_from_errno(err));
 }
 
-unsigned
-connect_timeout(struct conn *c) {
+unsigned connect_timeout(struct conn *c){
     return attempt_failed(c, SOCKS_REPLY_TTL_EXPIRED);
 }

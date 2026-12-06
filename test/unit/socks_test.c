@@ -100,10 +100,9 @@ struct fake_node {
     struct sockaddr_storage ss;
 };
 
-static struct addrinfo *
-fake_node(const char *ip, uint16_t port) {
+static struct addrinfo *fake_node(const char *ip, uint16_t port){
     struct fake_node *n = calloc(1, sizeof(*n));
-    if(n == NULL) {
+    if(n == NULL){
         return NULL;
     }
     n->ai.ai_socktype = SOCK_STREAM;
@@ -111,17 +110,17 @@ fake_node(const char *ip, uint16_t port) {
     n->ai.ai_addr     = (struct sockaddr *)&n->ss;
     struct sockaddr_in  *in  = (struct sockaddr_in *)&n->ss;
     struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&n->ss;
-    if(inet_pton(AF_INET, ip, &in->sin_addr) == 1) {
+    if(inet_pton(AF_INET, ip, &in->sin_addr) == 1){
         in->sin_family = AF_INET;
         in->sin_port   = htons(port);
         n->ai.ai_family  = AF_INET;
         n->ai.ai_addrlen = sizeof(*in);
-    } else if(inet_pton(AF_INET6, ip, &in6->sin6_addr) == 1) {
+    }else if(inet_pton(AF_INET6, ip, &in6->sin6_addr) == 1){
         in6->sin6_family = AF_INET6;
         in6->sin6_port   = htons(port);
         n->ai.ai_family  = AF_INET6;
         n->ai.ai_addrlen = sizeof(*in6);
-    } else {
+    }else{
         free(n);
         return NULL;
     }
@@ -137,45 +136,44 @@ fake_node(const char *ip, uint16_t port) {
  *   sindatos.test -> EAI_NODATA (lo que glibc 2.39 devuelve ante NOERROR sin registros, R-08)
  *   una IP        -> esa IP
  */
-int
-getaddrinfo(const char *node, const char *service, const struct addrinfo *hints,
-            struct addrinfo **res) {
+int getaddrinfo(const char *node, const char *service, const struct addrinfo *hints,
+                struct addrinfo **res){
     (void)hints;
     *res = NULL;
     const uint16_t port = (uint16_t)atoi(service != NULL ? service : "0");
     pthread_mutex_lock(&fk_mutex);
     fk.entered++;
     pthread_cond_broadcast(&fk_cond);
-    if(strcmp(node, "lento.test") == 0) {
-        while(fk.hold) {
+    if(strcmp(node, "lento.test") == 0){
+        while(fk.hold){
             pthread_cond_wait(&fk_cond, &fk_mutex);
         }
     }
     pthread_mutex_unlock(&fk_mutex);
 
     const char *ips[LIST_MAX] = { 0 };
-    if(strcmp(node, "nx.test") == 0) {
+    if(strcmp(node, "nx.test") == 0){
         return EAI_NONAME;
-    } else if(strcmp(node, "temporal.test") == 0) {
+    }else if(strcmp(node, "temporal.test") == 0){
         return EAI_AGAIN;
-    } else if(strcmp(node, "sindatos.test") == 0) {
+    }else if(strcmp(node, "sindatos.test") == 0){
         return EAI_NODATA;
-    } else if(strcmp(node, "eco.test") == 0 || strcmp(node, "lento.test") == 0) {
+    }else if(strcmp(node, "eco.test") == 0 || strcmp(node, "lento.test") == 0){
         ips[0] = "127.0.0.1";
-    } else if(strcmp(node, "mixta.test") == 0) {
+    }else if(strcmp(node, "mixta.test") == 0){
         ips[0] = "::1";
         ips[1] = "127.0.0.1";
-    } else {
+    }else{
         struct in6_addr probe;
-        if(inet_pton(AF_INET, node, &probe) != 1 && inet_pton(AF_INET6, node, &probe) != 1) {
+        if(inet_pton(AF_INET, node, &probe) != 1 && inet_pton(AF_INET6, node, &probe) != 1){
             return EAI_NONAME;      // ningún otro nombre existe
         }
         ips[0] = node;
     }
     struct addrinfo **tail = res;
-    for(int k = 0; k < LIST_MAX && ips[k] != NULL; k++) {
+    for(int k = 0; k < LIST_MAX && ips[k] != NULL; k++){
         *tail = fake_node(ips[k], port);
-        if(*tail == NULL) {
+        if(*tail == NULL){
             while(*res != NULL) {   // todavía no cuenta como lista viva
                 struct addrinfo *next = (*res)->ai_next;
                 free(*res);
@@ -192,12 +190,11 @@ getaddrinfo(const char *node, const char *service, const struct addrinfo *hints,
     return 0;
 }
 
-void
-freeaddrinfo(struct addrinfo *res) {
-    if(res == NULL) {
+void freeaddrinfo(struct addrinfo *res){
+    if(res == NULL){
         return;
     }
-    while(res != NULL) {
+    while(res != NULL){
         struct addrinfo *next = res->ai_next;
         free(res);
         res = next;
@@ -210,51 +207,47 @@ freeaddrinfo(struct addrinfo *res) {
 }
 
 /** ¿es un intento del proxy? (hilo principal, con la grabación activa) */
-static bool
-grabbing(void) {
+static bool grabbing(void){
     pthread_mutex_lock(&fk_mutex);
     const bool g = fk.grabbing && pthread_equal(pthread_self(), fk.main_thread);
     pthread_mutex_unlock(&fk_mutex);
     return g;
 }
 
-static void
-grab(char op, int family, int error, const struct sockaddr *addr, socklen_t len) {
+static void grab(char op, int family, int error, const struct sockaddr *addr, socklen_t len){
     pthread_mutex_lock(&fk_mutex);
-    if(fk.nattempts < GRAB_MAX) {
+    if(fk.nattempts < GRAB_MAX){
         struct attempt *a = &fk.attempts[fk.nattempts++];
         *a = (struct attempt) { .op = op, .family = family, .error = error };
-        if(addr != NULL && len <= sizeof(a->addr)) {
+        if(addr != NULL && len <= sizeof(a->addr)){
             memcpy(&a->addr, addr, len);
         }
     }
     pthread_mutex_unlock(&fk_mutex);
 }
 
-int
-socket(int domain, int type, int protocol) {
+int socket(int domain, int type, int protocol){
     const bool g = grabbing();
     pthread_mutex_lock(&fk_mutex);
     const bool fail = g && fk.no_ipv6_sockets && domain == AF_INET6;
     pthread_mutex_unlock(&fk_mutex);
     int fd;
-    if(fail) {
+    if(fail){
         errno = EAFNOSUPPORT;
         fd = -1;
-    } else {
+    }else{
         fd = (int)syscall(SYS_socket, domain, type, protocol);
     }
-    if(g) {
+    if(g){
         grab('s', domain, fd == -1 ? errno : 0, NULL, 0);
     }
     return fd;
 }
 
-int
-connect(int fd, const struct sockaddr *addr, socklen_t len) {
+int connect(int fd, const struct sockaddr *addr, socklen_t len){
     const bool g = grabbing();
     bool marked = false;
-    if(g && addr->sa_family == AF_INET6) {
+    if(g && addr->sa_family == AF_INET6){
         const struct sockaddr_in6 *in6 = (const struct sockaddr_in6 *)addr;
         pthread_mutex_lock(&fk_mutex);
         marked = fk.marked_port != 0 && ntohs(in6->sin6_port) == fk.marked_port
@@ -262,13 +255,13 @@ connect(int fd, const struct sockaddr *addr, socklen_t len) {
         pthread_mutex_unlock(&fk_mutex);
     }
     int ret;
-    if(marked) {
+    if(marked){
         errno = ECONNREFUSED;
         ret = -1;
-    } else {
+    }else{
         ret = (int)syscall(SYS_connect, fd, addr, len);
     }
-    if(g) {
+    if(g){
         const int saved = errno;
         grab('c', addr->sa_family, ret == -1 ? errno : 0, addr, len);
         errno = saved;
@@ -276,23 +269,20 @@ connect(int fd, const struct sockaddr *addr, socklen_t len) {
     return ret;
 }
 
-static void
-fk_reset(void) {
+static void fk_reset(void){
     pthread_mutex_lock(&fk_mutex);
     memset(&fk, 0, sizeof(fk));
     fk.main_thread = pthread_self();
     pthread_mutex_unlock(&fk_mutex);
 }
 
-static void
-fk_set_grabbing(bool on) {
+static void fk_set_grabbing(bool on){
     pthread_mutex_lock(&fk_mutex);
     fk.grabbing = on;
     pthread_mutex_unlock(&fk_mutex);
 }
 
-static void
-fk_release(void) {
+static void fk_release(void){
     pthread_mutex_lock(&fk_mutex);
     fk.hold = false;
     pthread_cond_broadcast(&fk_cond);
@@ -300,8 +290,7 @@ fk_release(void) {
 }
 
 /** copia de los intentos anotados */
-static unsigned
-fk_attempts(struct attempt out[GRAB_MAX]) {
+static unsigned fk_attempts(struct attempt out[GRAB_MAX]){
     pthread_mutex_lock(&fk_mutex);
     const unsigned n = fk.nattempts;
     memcpy(out, fk.attempts, sizeof(fk.attempts));
@@ -335,18 +324,17 @@ static struct {
 } echo_workers[ECHO_MAX];
 static int                echo_nworkers;
 
-static void *
-echo_conn(void *arg) {
+static void *echo_conn(void *arg){
     const int slot = (int)(intptr_t)arg;
     pthread_mutex_lock(&echo_mutex);
     const int fd = echo_workers[slot].fd;
     pthread_mutex_unlock(&echo_mutex);
     char buf[8192];
     ssize_t n;
-    while((n = recv(fd, buf, sizeof(buf), 0)) > 0) {
-        for(ssize_t off = 0; off < n; ) {
+    while((n = recv(fd, buf, sizeof(buf), 0)) > 0){
+        for(ssize_t off = 0; off < n; ){
             const ssize_t w = send(fd, buf + off, (size_t)(n - off), MSG_NOSIGNAL);
-            if(w <= 0) {
+            if(w <= 0){
                 goto done;
             }
             off += w;
@@ -361,15 +349,14 @@ done:
 }
 
 /** acepta en el socket pasivo `arg` (el de IPv4 o el de IPv6) */
-static void *
-echo_accept(void *arg) {
+static void *echo_accept(void *arg){
     const int listener = (int)(intptr_t)arg;
-    for(;;) {
+    for(;;){
         struct sockaddr_storage peer;
         socklen_t len = sizeof(peer);
         const int fd = accept(listener, (struct sockaddr *)&peer, &len);
-        if(fd == -1) {
-            if(errno == EINTR) {
+        if(fd == -1){
+            if(errno == EINTR){
                 continue;
             }
             return NULL;            // teardown hizo shutdown del socket pasivo
@@ -378,14 +365,14 @@ echo_accept(void *arg) {
         echo_last_peer = peer;
         atomic_fetch_add(&echo_accepted, 1);
         const int slot = echo_nworkers;
-        if(slot == ECHO_MAX) {
+        if(slot == ECHO_MAX){
             close(fd);
-        } else {
+        }else{
             echo_workers[slot].fd = fd;
             if(pthread_create(&echo_workers[slot].thread, NULL, echo_conn,
-                              (void *)(intptr_t)slot) == 0) {
+                              (void *)(intptr_t)slot) == 0){
                 echo_nworkers++;
-            } else {
+            }else{
                 close(fd);
             }
         }
@@ -397,43 +384,40 @@ echo_accept(void *arg) {
 static bool echo_running;
 
 /** deja de aceptar, destraba los sockets que queden y espera a todos los hilos del eco */
-static void
-echo_stop(void) {
-    if(!echo_running) {
+static void echo_stop(void){
+    if(!echo_running){
         return;
     }
     echo_running = false;
     shutdown(echo_listener, SHUT_RDWR);
     pthread_join(echo_thread, NULL);
-    if(echo6_running) {
+    if(echo6_running){
         echo6_running = false;
         shutdown(echo6_listener, SHUT_RDWR);
         pthread_join(echo6_thread, NULL);
     }
     pthread_mutex_lock(&echo_mutex);
-    for(int k = 0; k < echo_nworkers; k++) {
-        if(echo_workers[k].fd != -1) {
+    for(int k = 0; k < echo_nworkers; k++){
+        if(echo_workers[k].fd != -1){
             shutdown(echo_workers[k].fd, SHUT_RDWR);
         }
     }
     const int n = echo_nworkers;
     pthread_mutex_unlock(&echo_mutex);
-    for(int k = 0; k < n; k++) {
+    for(int k = 0; k < n; k++){
         pthread_join(echo_workers[k].thread, NULL);
     }
     echo_nworkers = 0;
 }
 
-static struct sockaddr_storage
-echo_peer_any(void) {
+static struct sockaddr_storage echo_peer_any(void){
     pthread_mutex_lock(&echo_mutex);
     const struct sockaddr_storage p = echo_last_peer;
     pthread_mutex_unlock(&echo_mutex);
     return p;
 }
 
-static struct sockaddr_in
-echo_peer(void) {
+static struct sockaddr_in echo_peer(void){
     const struct sockaddr_storage p = echo_peer_any();
     struct sockaddr_in in;
     memcpy(&in, &p, sizeof(in));
@@ -441,17 +425,16 @@ echo_peer(void) {
 }
 
 /** socket que escucha en 127.0.0.1, puerto elegido por el sistema; -1 si no se pudo */
-static int
-listen_loopback(struct sockaddr_in *addr, int backlog) {
+static int listen_loopback(struct sockaddr_in *addr, int backlog){
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if(fd == -1) {
+    if(fd == -1){
         return -1;
     }
     *addr = (struct sockaddr_in) { .sin_family = AF_INET };
     addr->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     socklen_t len = sizeof(*addr);
     if(bind(fd, (struct sockaddr *)addr, len) == -1 || listen(fd, backlog) == -1
-       || getsockname(fd, (struct sockaddr *)addr, &len) == -1) {
+       || getsockname(fd, (struct sockaddr *)addr, &len) == -1){
         close(fd);
         return -1;
     }
@@ -462,23 +445,22 @@ listen_loopback(struct sockaddr_in *addr, int backlog) {
  * Socket que escucha en [::1]. Con -1, `*stage` dice qué llamada falló y `*err`, su errno:
  * quien llama distingue la falta de IPv6 de cualquier otro error.
  */
-static int
-listen_loopback6(struct sockaddr_in6 *addr, int backlog, const char **stage, int *err) {
+static int listen_loopback6(struct sockaddr_in6 *addr, int backlog, const char **stage, int *err){
     *stage = "socket";
     const int fd = socket(AF_INET6, SOCK_STREAM, 0);
-    if(fd == -1) {
+    if(fd == -1){
         *err = errno;
         return -1;
     }
     *addr = (struct sockaddr_in6) { .sin6_family = AF_INET6, .sin6_addr = IN6ADDR_LOOPBACK_INIT };
     socklen_t len = sizeof(*addr);
-    if(bind(fd, (struct sockaddr *)addr, len) == -1) {
+    if(bind(fd, (struct sockaddr *)addr, len) == -1){
         *stage = "bind";
-    } else if(listen(fd, backlog) == -1) {
+    }else if(listen(fd, backlog) == -1){
         *stage = "listen";
-    } else if(getsockname(fd, (struct sockaddr *)addr, &len) == -1) {
+    }else if(getsockname(fd, (struct sockaddr *)addr, &len) == -1){
         *stage = "getsockname";
-    } else {
+    }else{
         return fd;
     }
     *err = errno;
@@ -506,14 +488,13 @@ static bool selector_failed;
  * Corre el selector hasta que `done` sea true o pase `timeout_ms`. No verifica nada: con un
  * cliente vivo, una aserción acá cortaría el caso sin esperarlo (R-24).
  */
-static bool
-run_until(bool (*done)(void *), void *ctx, int64_t timeout_ms) {
+static bool run_until(bool (*done)(void *), void *ctx, int64_t timeout_ms){
     const int64_t limit = clock_now_ms() + timeout_ms;
-    while(!done(ctx)) {
-        if(clock_now_ms() > limit) {
+    while(!done(ctx)){
+        if(clock_now_ms() > limit){
             return false;
         }
-        if(selector_select(selector) != SELECTOR_SUCCESS) {
+        if(selector_select(selector) != SELECTOR_SUCCESS){
             selector_failed = true;
             return false;
         }
@@ -525,17 +506,16 @@ run_until(bool (*done)(void *), void *ctx, int64_t timeout_ms) {
 /** Lo que setup() ya adquirió. release() libera exactamente eso, en orden inverso. */
 static bool selector_ready, log_ready, users_ready, resolver_ready, conn_ready;
 
-static void
-release(void) {
+static void release(void){
     fk_set_grabbing(false);
     fk_release();               // un hilo del pool en "lento.test" no puede quedar esperando
-    if(resolver_ready) {
+    if(resolver_ready){
         // Primero, como en main.c (contratos.md §9): después nadie más notifica al selector
         // y conn_destroy_all() puede dar por inválidos los jobs.
         resolver_destroy();
         resolver_ready = false;
     }
-    if(conn_ready) {
+    if(conn_ready){
         conn_stop_accepting();
         conn_destroy_all();
         conn_ready = false;
@@ -543,27 +523,27 @@ release(void) {
     echo_stop();
     int *fds[] = { &slow_filler, &slow_listener, &proxy_listener, &mng_listener, &echo_listener,
                    &echo6_listener };
-    for(size_t k = 0; k < N(fds); k++) {
-        if(*fds[k] != -1) {
+    for(size_t k = 0; k < N(fds); k++){
+        if(*fds[k] != -1){
             close(*fds[k]);
             *fds[k] = -1;
         }
     }
     policy_set_management(NULL);
-    if(users_ready) {
+    if(users_ready){
         users_destroy();
         users_ready = false;
     }
-    if(log_ready) {
+    if(log_ready){
         access_log_destroy();
         unlink(log_path);
         log_ready = false;
     }
-    if(selector != NULL) {
+    if(selector != NULL){
         selector_destroy(selector);
         selector = NULL;
     }
-    if(selector_ready) {
+    if(selector_ready){
         selector_close();
         selector_ready = false;
     }
@@ -577,8 +557,7 @@ release(void) {
         }                                           \
     } while(0)
 
-static void
-setup(void) {
+static void setup(void){
     selector_failed = false;
     selector_ready = log_ready = users_ready = resolver_ready = conn_ready = echo_running = false;
     echo6_running = false;
@@ -607,7 +586,7 @@ setup(void) {
     SETUP_CHECK(lf != -1, "mkstemp");
     close(lf);
     log_ready = access_log_init(log_path);
-    if(!log_ready) {
+    if(!log_ready){
         unlink(log_path);
     }
     SETUP_CHECK(log_ready, "access_log_init");
@@ -637,8 +616,7 @@ setup(void) {
     SETUP_CHECK(echo_running, "hilo del eco");
 }
 
-static void
-teardown(void) {
+static void teardown(void){
     release();
     ck_assert_uint_eq(conn_count(), 0);
     ck_assert_msg(!selector_failed, "selector_select falló");
@@ -646,29 +624,27 @@ teardown(void) {
 
 /* ---- Clientes ------------------------------------------------------------------ */
 
-static int
-client_connect(void) {
+static int client_connect(void){
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if(fd == -1) {
+    if(fd == -1){
         return -1;
     }
     // Ningún cliente puede colgar la prueba.
     const struct timeval tv = { .tv_sec = 5 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-    if(connect(fd, (struct sockaddr *)&proxy_addr, sizeof(proxy_addr)) == -1) {
+    if(connect(fd, (struct sockaddr *)&proxy_addr, sizeof(proxy_addr)) == -1){
         close(fd);
         return -1;
     }
     return fd;
 }
 
-static bool
-send_all(int fd, const void *data, size_t n) {
+static bool send_all(int fd, const void *data, size_t n){
     const uint8_t *p = data;
-    while(n > 0) {
+    while(n > 0){
         const ssize_t w = send(fd, p, n, MSG_NOSIGNAL);
-        if(w <= 0) {
+        if(w <= 0){
             return false;
         }
         p += w;
@@ -677,13 +653,12 @@ send_all(int fd, const void *data, size_t n) {
     return true;
 }
 
-static size_t
-recv_all(int fd, void *data, size_t n) {
+static size_t recv_all(int fd, void *data, size_t n){
     uint8_t *p = data;
     size_t got = 0;
-    while(got < n) {
+    while(got < n){
         const ssize_t r = recv(fd, p + got, n - got, 0);
-        if(r <= 0) {
+        if(r <= 0){
             break;
         }
         got += (size_t)r;
@@ -691,8 +666,7 @@ recv_all(int fd, void *data, size_t n) {
     return got;
 }
 
-static void
-pause_ms(long ms) {
+static void pause_ms(long ms){
     nanosleep(&(struct timespec) { .tv_sec = ms / 1000, .tv_nsec = (ms % 1000) * 1000000 },
               NULL);
 }
@@ -704,15 +678,14 @@ pause_ms(long ms) {
  * autentica; con `user`, ofrece solo 0x02 y manda la subnegociación (RFC 1929). Con `fqdn`,
  * el destino es ese nombre (ATYP 0x03) y el puerto de `dst`; con `dst6`, esa IPv6 (ATYP 0x04).
  */
-static size_t
-socks_request(uint8_t out[SOCKS_REQUEST_MAX], const struct sockaddr_in *dst,
-              const char *user, const char *pass, const char *fqdn,
-              const struct sockaddr_in6 *dst6) {
+static size_t socks_request(uint8_t out[SOCKS_REQUEST_MAX], const struct sockaddr_in *dst,
+                            const char *user, const char *pass, const char *fqdn,
+                            const struct sockaddr_in6 *dst6){
     size_t n = 0;
     out[n++] = 0x05;
     out[n++] = 0x01;
     out[n++] = user == NULL ? 0x00 : 0x02;
-    if(user != NULL) {
+    if(user != NULL){
         const size_t ulen = strlen(user), plen = strlen(pass);
         out[n++] = 0x01;
         out[n++] = (uint8_t)ulen;
@@ -723,20 +696,20 @@ socks_request(uint8_t out[SOCKS_REQUEST_MAX], const struct sockaddr_in *dst,
         n += plen;
     }
     out[n++] = 0x05; out[n++] = 0x01; out[n++] = 0x00;
-    if(dst6 != NULL) {
+    if(dst6 != NULL){
         out[n++] = 0x04;
         memcpy(out + n, &dst6->sin6_addr, 16);
         n += 16;
         memcpy(out + n, &dst6->sin6_port, 2);
         return n + 2;
     }
-    if(fqdn != NULL) {
+    if(fqdn != NULL){
         const size_t len = strlen(fqdn);
         out[n++] = 0x03;
         out[n++] = (uint8_t)len;
         memcpy(out + n, fqdn, len);
         n += len;
-    } else {
+    }else{
         out[n++] = 0x01;
         memcpy(out + n, &dst->sin_addr, 4);
         n += 4;
@@ -778,10 +751,9 @@ struct client {
 };
 
 /** lo llama el hilo del cliente: cierra su socket */
-static void
-client_close(struct client *cl) {
+static void client_close(struct client *cl){
     pthread_mutex_lock(&cl->fd_mutex);
-    if(cl->fd != -1) {
+    if(cl->fd != -1){
         close(cl->fd);
         cl->fd = -1;
     }
@@ -789,25 +761,22 @@ client_close(struct client *cl) {
 }
 
 /** lo llama la prueba si el cliente no termina: destraba su recv o send */
-static void
-client_abort(struct client *cl) {
+static void client_abort(struct client *cl){
     pthread_mutex_lock(&cl->fd_mutex);
-    if(cl->fd != -1) {
+    if(cl->fd != -1){
         shutdown(cl->fd, SHUT_RDWR);
     }
     pthread_mutex_unlock(&cl->fd_mutex);
 }
 
-static void
-client_start(struct client *cl) {
+static void client_start(struct client *cl){
     atomic_store(&cl->finished, false);
     cl->fd = -1;
     ck_assert_int_eq(pthread_mutex_init(&cl->fd_mutex, NULL), 0);
     ck_assert_int_eq(pthread_create(&cl->thread, NULL, cl->body, cl), 0);
 }
 
-static bool
-client_finished(void *ctx) {
+static bool client_finished(void *ctx){
     return atomic_load(&((struct client *)ctx)->finished);
 }
 
@@ -816,10 +785,9 @@ client_finished(void *ctx) {
  * Siempre lo espera con pthread_join ANTES de verificar: si la aserción cortara el caso con
  * el hilo vivo, este seguiría escribiendo en `cl`, que vive en la pila del caso (R-24).
  */
-static void
-client_wait(struct client *cl) {
+static void client_wait(struct client *cl){
     const bool finished = run_until(client_finished, cl, CLIENT_WAIT_MS);
-    if(!finished) {
+    if(!finished){
         client_abort(cl);
     }
     pthread_join(cl->thread, NULL);
@@ -828,12 +796,11 @@ client_wait(struct client *cl) {
     ck_assert_msg(finished, "el cliente no terminó en %d ms", CLIENT_WAIT_MS);
 }
 
-static void *
-socks_client(void *arg) {
+static void *socks_client(void *arg){
     struct client *cl = arg;
     uint8_t *data = NULL;
     const int fd = client_connect();
-    if(fd == -1) {
+    if(fd == -1){
         goto out;
     }
     pthread_mutex_lock(&cl->fd_mutex);
@@ -841,50 +808,50 @@ socks_client(void *arg) {
     pthread_mutex_unlock(&cl->fd_mutex);
     uint8_t req[SOCKS_REQUEST_MAX];
     const size_t n = socks_request(req, &cl->dst, cl->user, cl->pass, cl->fqdn, cl->dst6);
-    if(cl->size > 0) {
+    if(cl->size > 0){
         data = malloc(cl->size);
-        for(size_t i = 0; i < cl->size; i++) {
+        for(size_t i = 0; i < cl->size; i++){
             data[i] = (uint8_t)(i * 31 + 7);
         }
     }
     bool sent;
-    if(cl->fragment) {
+    if(cl->fragment){
         sent = true;
-        for(size_t i = 0; i < n && sent; i++) {
+        for(size_t i = 0; i < n && sent; i++){
             sent = send_all(fd, req + i, 1);
             pause_ms(5);
         }
-    } else if(cl->pipeline && data != NULL) {
+    }else if(cl->pipeline && data != NULL){
         uint8_t *all = malloc(n + cl->size);
         memcpy(all, req, n);
         memcpy(all + n, data, cl->size);
         sent = send_all(fd, all, n + cl->size);
         free(all);
-    } else {
+    }else{
         sent = send_all(fd, req, n);
     }
-    if(!sent) {
+    if(!sent){
         goto out;
     }
     cl->sent_at = clock_now_ms();
-    if(cl->leave) {
+    if(cl->leave){
         goto out;               // se va sin esperar la respuesta
     }
-    if(recv_all(fd, cl->hello_reply, 2) != 2) {
+    if(recv_all(fd, cl->hello_reply, 2) != 2){
         goto out;
     }
-    if(cl->user != NULL && recv_all(fd, cl->auth_reply, 2) != 2) {
+    if(cl->user != NULL && recv_all(fd, cl->auth_reply, 2) != 2){
         goto out;
     }
     // VER REP RSV ATYP y después BND según ATYP (RFC 1928 §6)
     cl->reply_len = recv_all(fd, cl->reply, 4);
-    if(cl->reply_len == 4) {
+    if(cl->reply_len == 4){
         cl->reply_len += recv_all(fd, cl->reply + 4, cl->reply[3] == 0x04 ? 18 : 6);
     }
     cl->reply_at  = clock_now_ms();
     const size_t full = cl->reply[3] == 0x04 ? 22 : 10;
-    if(cl->reply_len == full && cl->reply[1] == 0x00 && data != NULL) {
-        if(!cl->pipeline && !send_all(fd, data, cl->size)) {
+    if(cl->reply_len == full && cl->reply[1] == 0x00 && data != NULL){
+        if(!cl->pipeline && !send_all(fd, data, cl->size)){
             goto out;
         }
         uint8_t *back = malloc(cl->size);
@@ -907,15 +874,13 @@ out:
  * un cliente que se va enseguida termina antes de que el selector acepte su conexión, y la
  * cuenta da 0 sin que el pedido se haya procesado (R-26).
  */
-static bool
-proxy_done(void *ctx) {
+static bool proxy_done(void *ctx){
     struct metrics_snapshot m;
     metrics_get(&m);
     return m.conns_total > *(const uint64_t *)ctx && conn_count() == 0;
 }
 
-static void
-run_client(struct client *cl) {
+static void run_client(struct client *cl){
     struct metrics_snapshot m;
     metrics_get(&m);
     const uint64_t before = m.conns_total;
@@ -952,8 +917,7 @@ run_client(struct client *cl) {
  * connect() queda en curso, siempre que net.ipv4.tcp_abort_on_overflow valga 0 (el valor por
  * defecto); con 1 respondería un RST y el resultado sería 0x05. Se verifica antes de usarlo.
  */
-static void
-unresponsive_destination(struct sockaddr_in *addr) {
+static void unresponsive_destination(struct sockaddr_in *addr){
     FILE *f = fopen("/proc/sys/net/ipv4/tcp_abort_on_overflow", "r");
     ck_assert_msg(f != NULL, "no se pudo leer net.ipv4.tcp_abort_on_overflow: la prueba "
                              "necesita saber si Linux descarta el SYN con la cola llena");
@@ -970,8 +934,7 @@ unresponsive_destination(struct sockaddr_in *addr) {
     ck_assert_int_eq(connect(slow_filler, (struct sockaddr *)addr, sizeof(*addr)), 0);
 }
 
-static struct metrics_snapshot
-snapshot(void) {
+static struct metrics_snapshot snapshot(void){
     struct metrics_snapshot m;
     metrics_get(&m);
     return m;
@@ -979,26 +942,25 @@ snapshot(void) {
 
 /** cantidad de líneas de access.log con `event` en la columna 2 y, si no es NULL, `col7`
  *  en la columna 7 y `code` en la 8 */
-static int
-log_count(const char *event, const char *col7, const char *code) {
+static int log_count(const char *event, const char *col7, const char *code){
     access_log_flush();
     FILE *f = fopen(log_path, "r");
     ck_assert_ptr_nonnull(f);
     char line[1024];
     int n = 0;
-    while(fgets(line, sizeof(line), f) != NULL) {
+    while(fgets(line, sizeof(line), f) != NULL){
         char *cols[12] = { 0 };
         int k = 0;
         char *save = NULL;
         for(char *t = strtok_r(line, "\t\n", &save); t != NULL && k < 12;
-            t = strtok_r(NULL, "\t\n", &save)) {
+            t = strtok_r(NULL, "\t\n", &save)){
             cols[k++] = t;          // ninguna columna es vacía: lo que falta es "-"
         }
-        if(k < 8 || strcmp(cols[1], event) != 0) {
+        if(k < 8 || strcmp(cols[1], event) != 0){
             continue;
         }
         if((col7 == NULL || strcmp(cols[6], col7) == 0)
-           && (code == NULL || strcmp(cols[7], code) == 0)) {
+           && (code == NULL || strcmp(cols[7], code) == 0)){
             n++;
         }
     }
@@ -1007,22 +969,21 @@ log_count(const char *event, const char *col7, const char *code) {
 }
 
 /** cantidad de líneas de access.log con `event` en la columna 2 y `user` en la 4 */
-static int
-log_user_count(const char *event, const char *user) {
+static int log_user_count(const char *event, const char *user){
     access_log_flush();
     FILE *f = fopen(log_path, "r");
     ck_assert_ptr_nonnull(f);
     char line[1024];
     int n = 0;
-    while(fgets(line, sizeof(line), f) != NULL) {
+    while(fgets(line, sizeof(line), f) != NULL){
         char *cols[4] = { 0 };
         int k = 0;
         char *save = NULL;
         for(char *t = strtok_r(line, "\t\n", &save); t != NULL && k < 4;
-            t = strtok_r(NULL, "\t\n", &save)) {
+            t = strtok_r(NULL, "\t\n", &save)){
             cols[k++] = t;
         }
-        if(k == 4 && strcmp(cols[1], event) == 0 && strcmp(cols[3], user) == 0) {
+        if(k == 4 && strcmp(cols[1], event) == 0 && strcmp(cols[3], user) == 0){
             n++;
         }
     }
@@ -1030,8 +991,7 @@ log_user_count(const char *event, const char *user) {
     return n;
 }
 
-static void
-addr_str(const struct sockaddr_in *a, char *out, size_t size) {
+static void addr_str(const struct sockaddr_in *a, char *out, size_t size){
     char ip[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &a->sin_addr, ip, sizeof(ip));
     snprintf(out, size, "%s:%u", ip, ntohs(a->sin_port));
@@ -1044,7 +1004,7 @@ addr_str(const struct sockaddr_in *a, char *out, size_t size) {
  * conexión (IP y puerto), 64 KiB de ida y vuelta, y un cierre ordenado. Métricas y registro
  * cuadran: un éxito, un túnel, CONNECT = CLOSE con la IP del eco en la columna 7.
  */
-START_TEST(test_tunnel_with_real_bnd) {
+START_TEST(test_tunnel_with_real_bnd){
     struct client cl = { .dst = echo_addr, .size = 64 * 1024 };
     run_client(&cl);
 
@@ -1066,7 +1026,7 @@ START_TEST(test_tunnel_with_real_bnd) {
 END_TEST
 
 /** saludo y pedido de a un byte: el mismo resultado (E/S y fragmentación) */
-START_TEST(test_fragmented_handshake) {
+START_TEST(test_fragmented_handshake){
     struct client cl = { .dst = echo_addr, .size = 4096, .fragment = true };
     run_client(&cl);
 
@@ -1080,7 +1040,7 @@ END_TEST
  * Datos pegados al pedido, en el mismo envío: los bytes que sobran del handshake son del
  * túnel y llegan al origen (contratos.md §4, "Bytes que sobran").
  */
-START_TEST(test_pipelined_data_reaches_origin) {
+START_TEST(test_pipelined_data_reaches_origin){
     struct client cl = { .dst = echo_addr, .size = 4096, .pipeline = true };
     run_client(&cl);
 
@@ -1091,7 +1051,7 @@ START_TEST(test_pipelined_data_reaches_origin) {
 END_TEST
 
 /** puerto cerrado: 05 05 y cierre ordenado (LINGER, sin RST); registra REJECT 05 */
-START_TEST(test_closed_port) {
+START_TEST(test_closed_port){
     struct sockaddr_in closed;
     const int tmp = listen_loopback(&closed, 1);    // un puerto en el que nadie escucha
     ck_assert_int_ne(tmp, -1);
@@ -1110,7 +1070,7 @@ START_TEST(test_closed_port) {
 END_TEST
 
 /** la propia administración: 05 02, y nadie llegó a conectarse a ella (decisión 15) */
-START_TEST(test_management_denied) {
+START_TEST(test_management_denied){
     struct client cl = { .dst = mng_addr };
     run_client(&cl);
 
@@ -1130,7 +1090,7 @@ END_TEST
  * teórico es 1 s + el barrido de conn_tick() (250 ms) + la espera del selector (20 ms) +
  * planificación. La cota de 2 s deja margen para valgrind. El EOF se verifica aparte.
  */
-START_TEST(test_unresponsive_destination) {
+START_TEST(test_unresponsive_destination){
     ck_assert_int_eq(config_set("connect_attempt_timeout_ms", "1000"), CONFIG_OK);
     struct sockaddr_in slow;
     unresponsive_destination(&slow);
@@ -1153,7 +1113,7 @@ END_TEST
  * estado estaba el proxy cuando el cliente se fue (en CONNECTING no se lee al cliente:
  * contratos.md §4).
  */
-START_TEST(test_client_leaves_before_reply) {
+START_TEST(test_client_leaves_before_reply){
     ck_assert_int_eq(config_set("connect_attempt_timeout_ms", "1000"), CONFIG_OK);
     struct sockaddr_in slow;
     unresponsive_destination(&slow);
@@ -1173,7 +1133,7 @@ END_TEST
  * Varios casos seguidos en el mismo proxy: las cuentas cuadran al final (contratos.md §8):
  * CONNECT = CLOSE, una respuesta por pedido, ninguna conexión abierta.
  */
-START_TEST(test_counts_add_up) {
+START_TEST(test_counts_add_up){
     struct sockaddr_in closed;
     const int tmp = listen_loopback(&closed, 1);    // un puerto en el que nadie escucha
     ck_assert_int_ne(tmp, -1);
@@ -1204,7 +1164,7 @@ END_TEST
  * Con usuario y contraseña (RFC 1929): 05 02, 01 00 y el mismo túnel. El registro lleva el
  * usuario en CONNECT y en CLOSE; ninguna autenticación fallida.
  */
-START_TEST(test_auth_tunnel) {
+START_TEST(test_auth_tunnel){
     struct client cl = { .dst = echo_addr, .size = 4096, .user = "juan", .pass = "s3cr3t" };
     run_client(&cl);
 
@@ -1219,7 +1179,7 @@ START_TEST(test_auth_tunnel) {
 END_TEST
 
 /** la autenticación de a un byte: el mismo resultado */
-START_TEST(test_auth_fragmented) {
+START_TEST(test_auth_fragmented){
     struct client cl = { .dst = echo_addr, .size = 1024, .fragment = true,
                          .user = "juan", .pass = "s3cr3t" };
     run_client(&cl);
@@ -1235,7 +1195,7 @@ END_TEST
  * llegó pegado se descarta: nadie se conecta al eco y no hay respuesta 05 xx. Se cuenta una
  * autenticación fallida y se registra AUTH_FAIL con el nombre que se intentó.
  */
-START_TEST(test_auth_rejected) {
+START_TEST(test_auth_rejected){
     struct client cl = { .dst = echo_addr, .size = 1024, .user = "juan", .pass = "mala" };
     run_client(&cl);
 
@@ -1258,38 +1218,34 @@ END_TEST
 /* ---- Destinos por nombre (resolver) e IPv6 ------------------------------------------ */
 
 /** alguna línea de access.log contiene `needle` */
-static bool
-log_has(const char *needle) {
+static bool log_has(const char *needle){
     access_log_flush();
     FILE *f = fopen(log_path, "r");
     ck_assert_ptr_nonnull(f);
     char line[1024];
     bool found = false;
-    while(!found && fgets(line, sizeof(line), f) != NULL) {
+    while(!found && fgets(line, sizeof(line), f) != NULL){
         found = strstr(line, needle) != NULL;
     }
     fclose(f);
     return found;
 }
 
-static int
-fk_lists(void) {
+static int fk_lists(void){
     pthread_mutex_lock(&fk_mutex);
     const int v = fk.lists_alive;
     pthread_mutex_unlock(&fk_mutex);
     return v;
 }
 
-static unsigned
-fk_frees(void) {
+static unsigned fk_frees(void){
     pthread_mutex_lock(&fk_mutex);
     const unsigned v = fk.frees;
     pthread_mutex_unlock(&fk_mutex);
     return v;
 }
 
-static bool
-gai_entered(void *ctx) {
+static bool gai_entered(void *ctx){
     (void)ctx;
     pthread_mutex_lock(&fk_mutex);
     const bool v = fk.entered > 0;
@@ -1298,14 +1254,12 @@ gai_entered(void *ctx) {
 }
 
 /** el proxy volvió a no tener conexiones y la lista tardía ya se liberó */
-static bool
-late_result_released(void *ctx) {
+static bool late_result_released(void *ctx){
     (void)ctx;
     return conn_count() == 0 && fk_frees() == 1;
 }
 
-static uint16_t
-attempt_port(const struct attempt *a) {
+static uint16_t attempt_port(const struct attempt *a){
     return a->family == AF_INET6 ? ntohs(((const struct sockaddr_in6 *)&a->addr)->sin6_port)
                                  : ntohs(((const struct sockaddr_in *)&a->addr)->sin_port);
 }
@@ -1319,7 +1273,7 @@ attempt_port(const struct attempt *a) {
  * el nombre pedido (columna 6) y la IP a la que se conectó (columna 7). La lista de
  * getaddrinfo se libera una vez, al cerrar (connect_ctx_destroy).
  */
-START_TEST(test_fqdn_tunnel) {
+START_TEST(test_fqdn_tunnel){
     struct client cl = { .dst = echo_addr, .size = 4096, .fqdn = "eco.test" };
     run_client(&cl);
 
@@ -1345,8 +1299,7 @@ END_TEST
  * hay connect(); si deja, el connect() a la candidata marcada da ECONNREFUSED. En los dos
  * casos, después la IPv4 completa el túnel.
  */
-static void
-check_mixed_list(bool no_ipv6_sockets) {
+static void check_mixed_list(bool no_ipv6_sockets){
     pthread_mutex_lock(&fk_mutex);
     fk.marked_port     = ntohs(echo_addr.sin_port);
     fk.no_ipv6_sockets = no_ipv6_sockets;
@@ -1368,10 +1321,10 @@ check_mixed_list(bool no_ipv6_sockets) {
     // Informativo: qué rama recorrió este entorno.
     fprintf(stderr, "lista mixta%s: %s\n", no_ipv6_sockets ? " (sin sockets IPv6, simulado)" : "",
             a[k].error != 0 ? "falló socket(AF_INET6)" : "falló el connect() IPv6 marcado");
-    if(a[k].error != 0) {
+    if(a[k].error != 0){
         ck_assert_int_eq(a[k].error, EAFNOSUPPORT);     // sin sockets IPv6: no hay connect
         k++;
-    } else {
+    }else{
         ck_assert_msg(!no_ipv6_sockets, "socket(AF_INET6) tenía que fallar");
         k++;
         ck_assert_int_eq(a[k].op, 'c');
@@ -1395,13 +1348,13 @@ check_mixed_list(bool no_ipv6_sockets) {
     ck_assert_int_eq(fk_lists(), 0);
 }
 
-START_TEST(test_fqdn_mixed_list) {
+START_TEST(test_fqdn_mixed_list){
     check_mixed_list(false);
 }
 END_TEST
 
 /** lo mismo en un entorno sin sockets IPv6, simulado: siempre recorre esa rama */
-START_TEST(test_fqdn_mixed_list_without_ipv6_sockets) {
+START_TEST(test_fqdn_mixed_list_without_ipv6_sockets){
     check_mixed_list(true);
 }
 END_TEST
@@ -1412,11 +1365,11 @@ END_TEST
  * soporta) o bind a ::1 da EADDRNOTAVAIL (no hay ::1). Cualquier otro error es una falla
  * (R-19, R-37).
  */
-START_TEST(test_ipv6_literal) {
+START_TEST(test_ipv6_literal){
     const char *stage = NULL;
     int err = 0;
     echo6_listener = listen_loopback6(&echo6_addr, 16, &stage, &err);
-    if(echo6_listener == -1) {
+    if(echo6_listener == -1){
         const bool no_ipv6 = (strcmp(stage, "socket") == 0 && err == EAFNOSUPPORT)
                              || (strcmp(stage, "bind") == 0 && err == EADDRNOTAVAIL);
         ck_assert_msg(no_ipv6, "eco IPv6: falló %s (%s)", stage, strerror(err));
@@ -1452,14 +1405,14 @@ END_TEST
  * Errores de resolución (decisión 14, R-08): EAI_NONAME 0x04; EAI_AGAIN y EAI_NODATA 0x01.
  * Ningún intento hacia un origen; el registro lleva el nombre y "-" como IP.
  */
-START_TEST(test_dns_errors) {
+START_TEST(test_dns_errors){
     static const struct { const char *name; uint8_t code; const char *hex; } cases[] = {
         { "nx.test",       0x04, "04" },
         { "temporal.test", 0x01, "01" },
         { "sindatos.test", 0x01, "01" },
     };
     fk_set_grabbing(true);
-    for(size_t k = 0; k < N(cases); k++) {
+    for(size_t k = 0; k < N(cases); k++){
         struct client cl = { .dst = echo_addr, .fqdn = cases[k].name };
         run_client(&cl);
         ASSERT_REPLY(&cl, cases[k].code);
@@ -1487,7 +1440,7 @@ END_TEST
  * resultado; entonces conn_block lo retira y libera la lista una vez, sin conectar a nadie,
  * y el proxy vuelve a cero conexiones.
  */
-START_TEST(test_dns_late_result) {
+START_TEST(test_dns_late_result){
     ck_assert(config_set("dns_timeout_ms", "1000") == CONFIG_OK);
     pthread_mutex_lock(&fk_mutex);
     fk.hold = true;
@@ -1529,11 +1482,10 @@ END_TEST
  * en RESOLVING. Tiene que responder 0x01, liberar la lista una vez (la libera resolve_done) y
  * no intentar conectar (R-38).
  */
-static bool
-client_finished_select_only(struct client *cl, int64_t timeout_ms) {
+static bool client_finished_select_only(struct client *cl, int64_t timeout_ms){
     const int64_t limit = clock_now_ms() + timeout_ms;
-    while(!atomic_load(&cl->finished) && clock_now_ms() < limit) {
-        if(selector_select(selector) != SELECTOR_SUCCESS) {
+    while(!atomic_load(&cl->finished) && clock_now_ms() < limit){
+        if(selector_select(selector) != SELECTOR_SUCCESS){
             selector_failed = true;
             return false;
         }
@@ -1541,7 +1493,7 @@ client_finished_select_only(struct client *cl, int64_t timeout_ms) {
     return atomic_load(&cl->finished);
 }
 
-START_TEST(test_dns_result_after_deadline_before_tick) {
+START_TEST(test_dns_result_after_deadline_before_tick){
     ck_assert(config_set("dns_timeout_ms", "1000") == CONFIG_OK);
     pthread_mutex_lock(&fk_mutex);
     fk.hold = true;
@@ -1578,8 +1530,7 @@ END_TEST
 
 /* ---- suite --------------------------------------------------------------------- */
 
-static Suite *
-suite(void) {
+static Suite *suite(void){
     Suite *s = suite_create("socks");
 
     TCase *tc = tcase_create("punta a punta");
@@ -1608,8 +1559,7 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void){
     // Un cliente que se va deja al proxy escribiendo en un socket cerrado.
     signal(SIGPIPE, SIG_IGN);
     SRunner *sr = srunner_create(suite());

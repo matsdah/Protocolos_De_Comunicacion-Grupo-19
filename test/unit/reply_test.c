@@ -35,8 +35,7 @@
         ck_assert_mem_eq(ptr_, (expected), (n));                \
     } while(0)
 
-static struct sockaddr_storage
-ipv4(const char *ip, const uint16_t port) {
+static struct sockaddr_storage ipv4(const char *ip, const uint16_t port){
     struct sockaddr_storage ss;
     memset(&ss, 0, sizeof(ss));
     struct sockaddr_in *in = (struct sockaddr_in *)&ss;
@@ -46,8 +45,7 @@ ipv4(const char *ip, const uint16_t port) {
     return ss;
 }
 
-static struct sockaddr_storage
-ipv6(const char *ip, const uint16_t port) {
+static struct sockaddr_storage ipv6(const char *ip, const uint16_t port){
     struct sockaddr_storage ss;
     memset(&ss, 0, sizeof(ss));
     struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&ss;
@@ -59,36 +57,36 @@ ipv6(const char *ip, const uint16_t port) {
 
 /* ---- errno → REP -------------------------------------------------------------- */
 
-START_TEST(test_errno_connection_refused) {
+START_TEST(test_errno_connection_refused){
     ck_assert_int_eq(reply_from_errno(ECONNREFUSED), SOCKS_REPLY_CONNECTION_REFUSED);
     ck_assert_int_eq(reply_from_errno(ECONNRESET),   SOCKS_REPLY_CONNECTION_REFUSED);
 }
 END_TEST
 
-START_TEST(test_errno_network_unreachable) {
+START_TEST(test_errno_network_unreachable){
     ck_assert_int_eq(reply_from_errno(ENETUNREACH), SOCKS_REPLY_NETWORK_UNREACHABLE);
 }
 END_TEST
 
-START_TEST(test_errno_host_unreachable) {
+START_TEST(test_errno_host_unreachable){
     ck_assert_int_eq(reply_from_errno(EHOSTUNREACH), SOCKS_REPLY_HOST_UNREACHABLE);
 }
 END_TEST
 
-START_TEST(test_errno_timeout) {
+START_TEST(test_errno_timeout){
     ck_assert_int_eq(reply_from_errno(ETIMEDOUT), SOCKS_REPLY_TTL_EXPIRED);
 }
 END_TEST
 
-START_TEST(test_errno_family_not_supported) {
+START_TEST(test_errno_family_not_supported){
     ck_assert_int_eq(reply_from_errno(EAFNOSUPPORT), SOCKS_REPLY_ATYP_NOT_SUPPORTED);
 }
 END_TEST
 
 /** falta de memoria o de descriptores → 0x01 */
-START_TEST(test_errno_resources) {
+START_TEST(test_errno_resources){
     const int errs[] = { EMFILE, ENFILE, ENOMEM, ENOBUFS };
-    for(size_t i = 0; i < N(errs); i++) {
+    for(size_t i = 0; i < N(errs); i++){
         ck_assert_msg(reply_from_errno(errs[i]) == SOCKS_REPLY_GENERAL_FAILURE,
                       "errno %d", errs[i]);
     }
@@ -96,9 +94,9 @@ START_TEST(test_errno_resources) {
 END_TEST
 
 /** lo que la decisión 14 no nombra → 0x01 (R-08) */
-START_TEST(test_errno_unlisted) {
+START_TEST(test_errno_unlisted){
     const int errs[] = { 0, -1, EINVAL, EACCES, EPERM, ENETDOWN, EADDRNOTAVAIL, 99999 };
-    for(size_t i = 0; i < N(errs); i++) {
+    for(size_t i = 0; i < N(errs); i++){
         ck_assert_msg(reply_from_errno(errs[i]) == SOCKS_REPLY_GENERAL_FAILURE,
                       "errno %d", errs[i]);
     }
@@ -106,8 +104,8 @@ START_TEST(test_errno_unlisted) {
 END_TEST
 
 /** ningún error se traduce en éxito, y todo resultado es un código del RFC */
-START_TEST(test_errno_never_success) {
-    for(int err = -100; err <= 4200; err++) {
+START_TEST(test_errno_never_success){
+    for(int err = -100; err <= 4200; err++){
         const enum socks_reply r = reply_from_errno(err);
         ck_assert_msg(r != SOCKS_REPLY_SUCCEEDED && (unsigned)r < SOCKS_REPLY_COUNT,
                       "errno %d -> 0x%02X", err, r);
@@ -117,12 +115,12 @@ END_TEST
 
 /* ---- EAI_* → REP -------------------------------------------------------------- */
 
-START_TEST(test_gai_noname) {
+START_TEST(test_gai_noname){
     ck_assert_int_eq(reply_from_gai(EAI_NONAME), SOCKS_REPLY_HOST_UNREACHABLE);
 }
 END_TEST
 
-START_TEST(test_gai_family) {
+START_TEST(test_gai_family){
     ck_assert_int_eq(reply_from_gai(EAI_FAMILY), SOCKS_REPLY_ATYP_NOT_SUPPORTED);
 }
 END_TEST
@@ -131,16 +129,16 @@ END_TEST
  * Falla temporal, memoria, sistema y lo no nombrado → 0x01. -5 y -9 son EAI_NODATA y
  * EAI_ADDRFAMILY en glibc, que con _POSIX_C_SOURCE no están definidos (R-08).
  */
-START_TEST(test_gai_general_failure) {
+START_TEST(test_gai_general_failure){
     const int errs[] = { EAI_AGAIN, EAI_MEMORY, EAI_SYSTEM, EAI_FAIL, -5, -9, 0, 999 };
-    for(size_t i = 0; i < N(errs); i++) {
+    for(size_t i = 0; i < N(errs); i++){
         ck_assert_msg(reply_from_gai(errs[i]) == SOCKS_REPLY_GENERAL_FAILURE, "EAI %d", errs[i]);
     }
 }
 END_TEST
 
-START_TEST(test_gai_never_success) {
-    for(int err = -300; err <= 300; err++) {
+START_TEST(test_gai_never_success){
+    for(int err = -300; err <= 300; err++){
         const enum socks_reply r = reply_from_gai(err);
         ck_assert_msg(r != SOCKS_REPLY_SUCCEEDED && (unsigned)r < SOCKS_REPLY_COUNT,
                       "EAI %d -> 0x%02X", err, r);
@@ -151,8 +149,8 @@ END_TEST
 /* ---- respuesta: VER REP RSV ATYP BND.ADDR BND.PORT ---------------------------- */
 
 /** sin dirección: 0.0.0.0:0, con cada código REP */
-START_TEST(test_marshall_null_bound) {
-    for(unsigned code = 0; code < SOCKS_REPLY_COUNT; code++) {
+START_TEST(test_marshall_null_bound){
+    for(unsigned code = 0; code < SOCKS_REPLY_COUNT; code++){
         uint8_t raw[CAP];
         buffer b;
         buffer_init(&b, sizeof(raw), raw);
@@ -166,7 +164,7 @@ START_TEST(test_marshall_null_bound) {
 END_TEST
 
 /** el puerto 54321 = 0xD431 es asimétrico: distingue el orden de los bytes */
-START_TEST(test_marshall_ipv4) {
+START_TEST(test_marshall_ipv4){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -179,7 +177,7 @@ START_TEST(test_marshall_ipv4) {
 }
 END_TEST
 
-START_TEST(test_marshall_ipv6) {
+START_TEST(test_marshall_ipv6){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -197,7 +195,7 @@ START_TEST(test_marshall_ipv6) {
 END_TEST
 
 /** ::ffff:192.0.2.10 se informa como IPv4 (decisión 9) */
-START_TEST(test_marshall_ipv4_mapped) {
+START_TEST(test_marshall_ipv4_mapped){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -211,7 +209,7 @@ START_TEST(test_marshall_ipv4_mapped) {
 END_TEST
 
 /** una familia que no es IP se informa como 0.0.0.0:0 */
-START_TEST(test_marshall_unknown_family) {
+START_TEST(test_marshall_unknown_family){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -227,7 +225,7 @@ START_TEST(test_marshall_unknown_family) {
 END_TEST
 
 /** escribe a continuación de lo que ya hubiera, sin pisarlo */
-START_TEST(test_marshall_appends) {
+START_TEST(test_marshall_appends){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -241,13 +239,13 @@ START_TEST(test_marshall_appends) {
 END_TEST
 
 /** con el lugar justo (10 o 22 bytes) se escribe la respuesta completa */
-START_TEST(test_marshall_exact_room) {
+START_TEST(test_marshall_exact_room){
     const struct sockaddr_storage v4 = ipv4("192.0.2.10", 80);
     const struct sockaddr_storage v6 = ipv6("2001:db8::5", 80);
     const struct { const struct sockaddr_storage *sa; size_t len; } cases[] = {
         { NULL, 10 }, { &v4, 10 }, { &v6, 22 },
     };
-    for(size_t i = 0; i < N(cases); i++) {
+    for(size_t i = 0; i < N(cases); i++){
         uint8_t raw[22];
         buffer b;
         buffer_init(&b, cases[i].len, raw);
@@ -263,14 +261,14 @@ START_TEST(test_marshall_exact_room) {
 END_TEST
 
 /** sin lugar para la respuesta completa: retorna false y no escribe nada */
-START_TEST(test_marshall_no_room) {
+START_TEST(test_marshall_no_room){
     const struct sockaddr_storage v4 = ipv4("192.0.2.10", 80);
     const struct sockaddr_storage v6 = ipv6("2001:db8::5", 80);
     const struct { const struct sockaddr_storage *sa; size_t len; } cases[] = {
         { NULL, 10 }, { &v4, 10 }, { &v6, 22 },
     };
-    for(size_t i = 0; i < N(cases); i++) {
-        for(size_t cap = 0; cap < cases[i].len; cap++) {
+    for(size_t i = 0; i < N(cases); i++){
+        for(size_t cap = 0; cap < cases[i].len; cap++){
             uint8_t raw[22];
             memset(raw, 0xEE, sizeof(raw));
             buffer b;
@@ -281,7 +279,7 @@ START_TEST(test_marshall_no_room) {
             size_t avail;
             buffer_read_ptr(&b, &avail);
             ck_assert_msg(!ok && avail == 0, "caso %zu, lugar %zu", i, cap);
-            for(size_t j = 0; j < sizeof(raw); j++) {
+            for(size_t j = 0; j < sizeof(raw); j++){
                 ck_assert_msg(raw[j] == 0xEE, "caso %zu, lugar %zu: escribió el byte %zu",
                               i, cap, j);
             }
@@ -292,8 +290,7 @@ END_TEST
 
 /* ---- suite -------------------------------------------------------------------- */
 
-static Suite *
-suite(void) {
+static Suite *suite(void){
     Suite *s = suite_create("reply");
 
     TCase *err = tcase_create("errno");
@@ -328,8 +325,7 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void){
     SRunner *sr = srunner_create(suite());
     // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);

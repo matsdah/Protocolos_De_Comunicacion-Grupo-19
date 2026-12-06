@@ -15,8 +15,7 @@
 
 static char path[] = "/tmp/credentials_log_testXXXXXX";
 
-static void
-setup(void) {
+static void setup(void){
     metrics_init();
     strcpy(path, "/tmp/credentials_log_testXXXXXX");
     const int fd = mkstemp(path);
@@ -27,14 +26,12 @@ setup(void) {
     ck_assert(credentials_log_init(path));
 }
 
-static void
-teardown(void) {
+static void teardown(void){
     credentials_log_destroy();
     unlink(path);
 }
 
-static void
-read_file(char *buf, size_t size) {
+static void read_file(char *buf, size_t size){
     FILE *f = fopen(path, "r");
     ck_assert_ptr_nonnull(f);
     const size_t n = fread(buf, 1, size - 1, f);
@@ -42,25 +39,24 @@ read_file(char *buf, size_t size) {
     fclose(f);
 }
 
-static int
-split(char *line, char *cols[], int max) {
+static int split(char *line, char *cols[], int max){
     int n = 0;
     char *save = NULL;
     for(char *t = strtok_r(line, "\t\n", &save); t != NULL && n < max;
-        t = strtok_r(NULL, "\t\n", &save)) {
+        t = strtok_r(NULL, "\t\n", &save)){
         cols[n++] = t;
     }
     return n;
 }
 
-START_TEST(test_permissions) {
+START_TEST(test_permissions){
     struct stat st;
     ck_assert_int_eq(stat(path, &st), 0);
     ck_assert_int_eq(st.st_mode & 0777, 0600);
 }
 END_TEST
 
-START_TEST(test_line_format) {
+START_TEST(test_line_format){
     struct sockaddr_in client = { .sin_family = AF_INET, .sin_port = htons(5000) };
     struct sockaddr_in origin = { .sin_family = AF_INET, .sin_port = htons(110) };
     inet_pton(AF_INET, "10.0.0.2", &client.sin_addr);
@@ -102,7 +98,7 @@ START_TEST(test_line_format) {
 }
 END_TEST
 
-START_TEST(test_escapes_captured_values) {
+START_TEST(test_escapes_captured_values){
     const struct access_info conn = { .conn_id = 1 };
     credentials_log_write(&conn, "POP3", "a\tb", "x y\r\n", false);
     credentials_log_flush();
@@ -119,8 +115,7 @@ START_TEST(test_escapes_captured_values) {
 }
 END_TEST
 
-static Suite *
-suite(void) {
+static Suite *suite(void){
     Suite *s  = suite_create("credentials_log");
     TCase *tc = tcase_create("credentials_log");
     tcase_add_checked_fixture(tc, setup, teardown);
@@ -132,8 +127,7 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void){
     SRunner *sr = srunner_create(suite());
     // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);

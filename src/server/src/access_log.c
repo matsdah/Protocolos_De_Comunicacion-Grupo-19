@@ -15,9 +15,8 @@
 
 static struct log_buffer file = { .fd = -1 };
 
-static const char *
-event_name(enum access_event event) {
-    switch(event) {
+static const char *event_name(enum access_event event){
+    switch(event){
         case ACCESS_AUTH_FAIL: return "AUTH_FAIL";
         case ACCESS_REJECT:    return "REJECT";
         case ACCESS_CONNECT:   return "CONNECT";
@@ -26,18 +25,15 @@ event_name(enum access_event event) {
     return "-";
 }
 
-bool
-access_log_init(const char *path) {
+bool access_log_init(const char *path){
     return log_buffer_open(&file, path, 0644, false);
 }
 
-void
-access_log_destroy(void) {
+void access_log_destroy(void){
     log_buffer_close(&file);
 }
 
-void
-access_log_write(enum access_event event, const struct access_info *info) {
+void access_log_write(enum access_event event, const struct access_info *info){
     struct log_buffer_line l = { .len = 0 };
     char ts[LOG_TIMESTAMP_MAX];
     char client[ADDR_STR_MAX];
@@ -54,31 +50,30 @@ access_log_write(enum access_event event, const struct access_info *info) {
     // 5: origen del cliente
     log_buffer_put(&l, "\t%s\t", client);
     // 6: destino pedido por nombre, o '-' si pidió una IP
-    if(info->fqdn != NULL) {
+    if(info->fqdn != NULL){
         log_buffer_put_escaped(&l, info->fqdn);
         log_buffer_put(&l, ":%u", (unsigned)info->dst_port);
-    } else {
+    }else{
         log_buffer_put(&l, "-");
     }
     // 7: última IP de destino intentada
     log_buffer_put(&l, "\t%s", origin);
     // 8: código de respuesta
-    if(event == ACCESS_AUTH_FAIL) {
+    if(event == ACCESS_AUTH_FAIL){
         log_buffer_put(&l, "\t-");
-    } else {
+    }else{
         log_buffer_put(&l, "\t%02x", (unsigned)info->reply);
     }
     // 9-11: bytes y duración, solo al cerrar
-    if(event == ACCESS_CLOSE) {
+    if(event == ACCESS_CLOSE){
         log_buffer_put(&l, "\t%" PRIu64 "\t%" PRIu64 "\t%" PRId64,
                        info->bytes_c2o, info->bytes_o2c, info->duration_ms);
-    } else {
+    }else{
         log_buffer_put(&l, "\t-\t-\t-");
     }
     log_buffer_append_line(&file, &l);
 }
 
-void
-access_log_flush(void) {
+void access_log_flush(void){
     log_buffer_flush(&file);
 }

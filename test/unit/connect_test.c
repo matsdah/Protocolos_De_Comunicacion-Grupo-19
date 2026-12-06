@@ -43,8 +43,7 @@ static int64_t fake_now;
 /** cuánto avanza el reloj después de cada lectura */
 static int64_t fake_step;
 
-int64_t
-clock_now_ms(void) {
+int64_t clock_now_ms(void){
     const int64_t t = fake_now;
     fake_now += fake_step;
     return t;
@@ -61,11 +60,10 @@ static struct {
     bool             succeed_connected; // getpeername del origen funcionaba (D8 del 3a)
 } fk;
 
-bool
-conn_attach_origin(struct conn *c, int fd) {
+bool conn_attach_origin(struct conn *c, int fd){
     fk.attach++;
     fk.nonblocking = (fcntl(fd, F_GETFL) & O_NONBLOCK) != 0;
-    if(!fk.attach_ok || c->origin_fd != -1) {
+    if(!fk.attach_ok || c->origin_fd != -1){
         close(fd);                      // como conn.c: si falla, lo cierra
         return false;
     }
@@ -73,24 +71,21 @@ conn_attach_origin(struct conn *c, int fd) {
     return true;
 }
 
-void
-conn_detach_origin(struct conn *c) {
+void conn_detach_origin(struct conn *c){
     fk.detach++;
-    if(c->origin_fd != -1) {
+    if(c->origin_fd != -1){
         close(c->origin_fd);
         c->origin_fd = -1;
     }
 }
 
-void
-conn_set_deadline(struct conn *c, int64_t ms) {
+void conn_set_deadline(struct conn *c, int64_t ms){
     (void)c;
     fk.deadline++;
     fk.deadline_ms = ms;
 }
 
-unsigned
-handshake_succeed(struct conn *c) {
+unsigned handshake_succeed(struct conn *c){
     fk.succeed++;
     struct sockaddr_storage peer;
     socklen_t len = sizeof(peer);
@@ -99,8 +94,7 @@ handshake_succeed(struct conn *c) {
     return CONN_REPLY_WRITE;
 }
 
-unsigned
-handshake_fail(struct conn *c, enum socks_reply code) {
+unsigned handshake_fail(struct conn *c, enum socks_reply code){
     (void)c;
     fk.fail++;
     fk.fail_code = code;
@@ -109,8 +103,7 @@ handshake_fail(struct conn *c, enum socks_reply code) {
 
 /* ---- entorno ------------------------------------------------------------------ */
 
-static void
-setup(void) {
+static void setup(void){
     const struct socks5args args = { .disectors_enabled = false };
     config_init(&args, 500);
     policy_set_management(NULL);
@@ -120,13 +113,11 @@ setup(void) {
     fake_step = 0;
 }
 
-static void
-teardown(void) {
+static void teardown(void){
     policy_set_management(NULL);
 }
 
-static struct conn *
-new_conn(void) {
+static struct conn *new_conn(void){
     struct conn *c = calloc(1, sizeof(*c));
     ck_assert_ptr_nonnull(c);
     c->client_fd = -1;
@@ -135,25 +126,22 @@ new_conn(void) {
     return c;
 }
 
-static void
-free_conn(struct conn *c) {
-    if(c->origin_fd != -1) {
+static void free_conn(struct conn *c){
+    if(c->origin_fd != -1){
         close(c->origin_fd);
     }
     connect_ctx_destroy(&c->connect);
     free(c);
 }
 
-static struct sockaddr_in
-loopback(uint16_t port) {
+static struct sockaddr_in loopback(uint16_t port){
     struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(port) };
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     return a;
 }
 
 /** socket pasivo en 127.0.0.1 con puerto efímero; deja su dirección en `out` */
-static int
-listener(int backlog, struct sockaddr_in *out) {
+static int listener(int backlog, struct sockaddr_in *out){
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
     ck_assert_int_ne(fd, -1);
     *out = loopback(0);
@@ -165,16 +153,14 @@ listener(int backlog, struct sockaddr_in *out) {
 }
 
 /** un puerto de 127.0.0.1 en el que no escucha nadie */
-static struct sockaddr_in
-closed_port(void) {
+static struct sockaddr_in closed_port(void){
     struct sockaddr_in a;
     close(listener(1, &a));
     return a;
 }
 
 /** el número de fd más bajo libre: sirve para ver que no quedan descriptores abiertos */
-static int
-lowest_free_fd(void) {
+static int lowest_free_fd(void){
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
     ck_assert_int_ne(fd, -1);
     close(fd);
@@ -185,8 +171,7 @@ lowest_free_fd(void) {
  * Origen armado a mano, como lo deja connect_start: socket no bloqueante con connect() en
  * curso. Así connect_ready y connect_timeout se prueban solos, aunque connect_start falle.
  */
-static void
-pending_origin(struct conn *c, const struct sockaddr_in *a) {
+static void pending_origin(struct conn *c, const struct sockaddr_in *a){
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
     ck_assert_int_ne(fd, -1);
     ck_assert_int_ne(fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK), -1);
@@ -197,8 +182,7 @@ pending_origin(struct conn *c, const struct sockaddr_in *a) {
     c->connect.attempt_deadline = fake_now + 5000;
 }
 
-static void
-wait_writable(int fd) {
+static void wait_writable(int fd){
     struct pollfd p = { .fd = fd, .events = POLLOUT };
     ck_assert_int_eq(poll(&p, 1, 3000), 1);
 }
@@ -208,9 +192,8 @@ wait_writable(int fd) {
  * es de getaddrinfo no se entrega con connect_ctx_set_resolved (la liberaría con
  * freeaddrinfo): la prueba apunta `next` a la primera.
  */
-static void
-candidate(struct addrinfo *ai, struct sockaddr_in *sa, const struct sockaddr_in *a,
-          struct addrinfo *next) {
+static void candidate(struct addrinfo *ai, struct sockaddr_in *sa, const struct sockaddr_in *a,
+                      struct addrinfo *next){
     *sa = *a;
     *ai = (struct addrinfo) {
         .ai_family   = AF_INET,
@@ -222,16 +205,14 @@ candidate(struct addrinfo *ai, struct sockaddr_in *sa, const struct sockaddr_in 
     };
 }
 
-static void
-set_literal(struct conn *c, const struct sockaddr_in *a) {
+static void set_literal(struct conn *c, const struct sockaddr_in *a){
     connect_ctx_set_literal(&c->connect, (const struct sockaddr *)a, sizeof(*a));
 }
 
 /** como conn.c: espera escritura en el origen y llama a connect_ready, hasta salir de
  *  CONN_CONNECTING */
-static unsigned
-drive(struct conn *c, unsigned st) {
-    for(int i = 0; i < 10 && st == CONN_CONNECTING; i++) {
+static unsigned drive(struct conn *c, unsigned st){
+    for(int i = 0; i < 10 && st == CONN_CONNECTING; i++){
         struct pollfd p = { .fd = c->origin_fd, .events = POLLOUT };
         ck_assert_int_eq(poll(&p, 1, 3000), 1);
         st = connect_ready(c);
@@ -247,7 +228,7 @@ drive(struct conn *c, unsigned st) {
 /* ---- candidata única ---------------------------------------------------------- */
 
 /** la IP pedida por el cliente es la única candidata, sin lista de getaddrinfo */
-START_TEST(test_set_literal) {
+START_TEST(test_set_literal){
     struct conn *c = new_conn();
     const struct sockaddr_in a = loopback(8080);
 
@@ -269,7 +250,7 @@ START_TEST(test_set_literal) {
 END_TEST
 
 /** el intento: socket no bloqueante entregado a conn.c, plazo del intento y del total */
-START_TEST(test_start_attaches_nonblocking_socket) {
+START_TEST(test_start_attaches_nonblocking_socket){
     struct conn *c = new_conn();
     struct sockaddr_in a;
     const int l = listener(4, &a);
@@ -295,7 +276,7 @@ START_TEST(test_start_attaches_nonblocking_socket) {
 END_TEST
 
 /** conectó: handshake_succeed, con el socket ya conectado (precondición D8 del 3a) */
-START_TEST(test_ready_succeeds_when_connected) {
+START_TEST(test_ready_succeeds_when_connected){
     struct conn *c = new_conn();
     struct sockaddr_in a;
     const int l = listener(4, &a);
@@ -318,7 +299,7 @@ END_TEST
  * da ENOTCONN. Se sigue esperando, sin responder. La cola llena del socket pasivo deja el
  * SYN sin respuesta.
  */
-START_TEST(test_ready_in_progress_keeps_waiting) {
+START_TEST(test_ready_in_progress_keeps_waiting){
     struct conn *c = new_conn();
     struct sockaddr_in a;
     const int l = listener(0, &a);
@@ -337,7 +318,7 @@ START_TEST(test_ready_in_progress_keeps_waiting) {
 END_TEST
 
 /** venció el plazo del intento y no hay otra candidata: 0x06 (decisión 14) */
-START_TEST(test_timeout_replies_ttl_expired) {
+START_TEST(test_timeout_replies_ttl_expired){
     struct conn *c = new_conn();
     struct sockaddr_in a;
     const int l = listener(0, &a);
@@ -358,7 +339,7 @@ START_TEST(test_timeout_replies_ttl_expired) {
 END_TEST
 
 /** puerto cerrado: el rechazo llega por SO_ERROR; 0x05, y el socket se descarta */
-START_TEST(test_ready_refused) {
+START_TEST(test_ready_refused){
     struct conn *c = new_conn();
     const struct sockaddr_in a = closed_port();
     pending_origin(c, &a);
@@ -375,7 +356,7 @@ START_TEST(test_ready_refused) {
 END_TEST
 
 /** de punta a punta en connect.c: connect_start y después connect_ready, como conn.c */
-START_TEST(test_start_then_refused) {
+START_TEST(test_start_then_refused){
     struct conn *c = new_conn();
     const struct sockaddr_in a = closed_port();
     set_literal(c, &a);
@@ -396,7 +377,7 @@ END_TEST
  * connect() falla en el acto (una longitud de dirección inválida da EINVAL): se responde
  * por errno, sin entregar el fd, y el fd se cierra.
  */
-START_TEST(test_immediate_failure_closes_socket) {
+START_TEST(test_immediate_failure_closes_socket){
     struct conn *c = new_conn();
     const struct sockaddr_in a = loopback(80);
     connect_ctx_set_literal(&c->connect, (const struct sockaddr *)&a, sizeof(a) - 1);
@@ -413,7 +394,7 @@ START_TEST(test_immediate_failure_closes_socket) {
 END_TEST
 
 /** destino prohibido (decisión 15): 0x02 sin abrir un socket; el registro lleva la IP */
-START_TEST(test_policy_denies_management) {
+START_TEST(test_policy_denies_management){
     const struct sockaddr_in mng = loopback(1);  // puerto 1: nunca es efímero
     policy_set_management((const struct sockaddr *)&mng);
     struct conn *c = new_conn();
@@ -432,7 +413,7 @@ START_TEST(test_policy_denies_management) {
 END_TEST
 
 /** una familia que no es IP: 0x08, sin abrir un socket */
-START_TEST(test_unsupported_family) {
+START_TEST(test_unsupported_family){
     struct conn *c = new_conn();
     struct sockaddr_un un = { .sun_family = AF_UNIX };
     strcpy(un.sun_path, "/tmp/no-es-ip");
@@ -448,7 +429,7 @@ START_TEST(test_unsupported_family) {
 END_TEST
 
 /** conn.c no pudo registrar el socket (y lo cerró): 0x01 */
-START_TEST(test_attach_failure) {
+START_TEST(test_attach_failure){
     struct conn *c = new_conn();
     struct sockaddr_in a;
     const int l = listener(4, &a);
@@ -468,7 +449,7 @@ START_TEST(test_attach_failure) {
 END_TEST
 
 /** sin descriptores (EMFILE): 0x01 (decisión 14). El límite se restaura antes de verificar */
-START_TEST(test_socket_failure_emfile) {
+START_TEST(test_socket_failure_emfile){
     struct conn *c = new_conn();
     struct sockaddr_in a;
     const int l = listener(4, &a);
@@ -494,7 +475,7 @@ END_TEST
 /* ---- plazos ------------------------------------------------------------------- */
 
 /** el plazo del intento es el menor entre el del intento y lo que queda del total */
-START_TEST(test_attempt_deadline_capped_by_total) {
+START_TEST(test_attempt_deadline_capped_by_total){
     struct conn *c = new_conn();
     struct sockaddr_in a;
     const int l = listener(4, &a);
@@ -512,7 +493,7 @@ START_TEST(test_attempt_deadline_capped_by_total) {
 END_TEST
 
 /** un SET del plazo por intento vale desde el intento siguiente (decisión 11) */
-START_TEST(test_attempt_deadline_reads_config) {
+START_TEST(test_attempt_deadline_reads_config){
     struct conn *c = new_conn();
     struct sockaddr_in a;
     const int l = listener(4, &a);
@@ -529,7 +510,7 @@ START_TEST(test_attempt_deadline_reads_config) {
 END_TEST
 
 /** venció el total: no se intenta nada más y se responde el error del último intento */
-START_TEST(test_total_expired_replies_last_error) {
+START_TEST(test_total_expired_replies_last_error){
     struct conn *c = new_conn();
     struct sockaddr_in a;
     const int l = listener(4, &a);
@@ -552,7 +533,7 @@ END_TEST
  * después de los eventos): aunque el socket haya conectado, cuenta como vencimiento, 0x06.
  * Un milisegundo antes, el mismo aviso es un éxito (prueba 3).
  */
-START_TEST(test_late_ready_is_timeout) {
+START_TEST(test_late_ready_is_timeout){
     struct conn *c = new_conn();
     struct sockaddr_in a;
     const int l = listener(4, &a);
@@ -579,7 +560,7 @@ END_TEST
  * El reloj avanza 600 ms por lectura y quedan 500 ms: la primera (rechazada por la política)
  * entra; para la segunda ya venció el total, y se responde el error de la primera (0x02).
  */
-START_TEST(test_total_rechecked_per_candidate) {
+START_TEST(test_total_rechecked_per_candidate){
     const struct sockaddr_in mng = loopback(1);
     policy_set_management((const struct sockaddr *)&mng);
     struct conn *c = new_conn();
@@ -608,7 +589,7 @@ END_TEST
  * la siguiente dentro del mismo connect_start. Camino determinista: no depende del sistema
  * (R-19).
  */
-START_TEST(test_next_candidate_after_immediate_failure) {
+START_TEST(test_next_candidate_after_immediate_failure){
     const struct sockaddr_in mng = loopback(1);
     policy_set_management((const struct sockaddr *)&mng);
     struct conn *c = new_conn();
@@ -638,7 +619,7 @@ END_TEST
  * el SYN sin respuesta): así ningún connect() de connect.c apunta a un destino que no
  * responde, y la prueba no depende del sistema (R-19).
  */
-START_TEST(test_next_candidate_after_timeout) {
+START_TEST(test_next_candidate_after_timeout){
     struct conn *c = new_conn();
     struct sockaddr_in slow, good;
     const int ls = listener(0, &slow);
@@ -674,7 +655,7 @@ END_TEST
  * IPv6, connect() queda en curso y el rechazo llega por SO_ERROR. Por eso esta prueba no es
  * la evidencia de ninguno de los dos caminos: los prueban las dos anteriores (R-19).
  */
-START_TEST(test_resolved_list_is_walked_and_freed) {
+START_TEST(test_resolved_list_is_walked_and_freed){
     struct conn *c = new_conn();
     struct sockaddr_in a;
     const int l = listener(4, &a);
@@ -686,11 +667,11 @@ START_TEST(test_resolved_list_is_walked_and_freed) {
     ck_assert_int_eq(getaddrinfo(NULL, port, &hints, &list), 0);
     // deja la IPv4 al final
     struct addrinfo **pp = &list, *v4 = NULL;
-    while(*pp != NULL) {
-        if((*pp)->ai_family == AF_INET && v4 == NULL) {
+    while(*pp != NULL){
+        if((*pp)->ai_family == AF_INET && v4 == NULL){
             v4  = *pp;
             *pp = v4->ai_next;
-        } else {
+        }else{
             pp = &(*pp)->ai_next;
         }
     }
@@ -713,8 +694,7 @@ END_TEST
 
 /* ---- suite -------------------------------------------------------------------- */
 
-static Suite *
-suite(void) {
+static Suite *suite(void){
     Suite *s = suite_create("connect");
 
     TCase *one = tcase_create("candidata única");
@@ -752,8 +732,7 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void){
     SRunner *sr = srunner_create(suite());
     // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);

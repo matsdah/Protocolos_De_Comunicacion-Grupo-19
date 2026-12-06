@@ -83,45 +83,41 @@ static struct pool *current;
 
 /* ---- listas (con el mutex del pool tomado) -------------------------------------- */
 
-static void
-list_push(struct job_list *l, struct resolver_job *j) {
+static void list_push(struct job_list *l, struct resolver_job *j){
     j->next = NULL;
     j->prev = l->tail;
-    if(l->tail != NULL) {
+    if(l->tail != NULL){
         l->tail->next = j;
-    } else {
+    }else{
         l->head = j;
     }
     l->tail = j;
 }
 
-static void
-list_remove(struct job_list *l, struct resolver_job *j) {
-    if(j->prev != NULL) {
+static void list_remove(struct job_list *l, struct resolver_job *j){
+    if(j->prev != NULL){
         j->prev->next = j->next;
-    } else {
+    }else{
         l->head = j->next;
     }
-    if(j->next != NULL) {
+    if(j->next != NULL){
         j->next->prev = j->prev;
-    } else {
+    }else{
         l->tail = j->prev;
     }
     j->prev = j->next = NULL;
 }
 
-static void
-job_free(struct resolver_job *j) {
-    if(j->result != NULL) {
+static void job_free(struct resolver_job *j){
+    if(j->result != NULL){
         freeaddrinfo(j->result);
     }
     free(j);
 }
 
 /** libera todos los jobs de una lista. Con el mutex tomado */
-static void
-list_free(struct job_list *l) {
-    while(l->head != NULL) {
+static void list_free(struct job_list *l){
+    while(l->head != NULL){
         struct resolver_job *j = l->head;
         list_remove(l, j);
         job_free(j);
@@ -129,12 +125,11 @@ list_free(struct job_list *l) {
 }
 
 /** suelta una referencia; el último libera el pool. Sin el mutex tomado */
-static void
-pool_release(struct pool *p) {
+static void pool_release(struct pool *p){
     pthread_mutex_lock(&p->mutex);
     const unsigned remaining = --p->refs;
     pthread_mutex_unlock(&p->mutex);
-    if(remaining == 0) {
+    if(remaining == 0){
         pthread_cond_destroy(&p->work);
         pthread_mutex_destroy(&p->mutex);
         free(p->workers);
@@ -144,8 +139,7 @@ pool_release(struct pool *p) {
 
 /* ---- hilos ---------------------------------------------------------------------- */
 
-static void
-pause_1ms(void) {
+static void pause_1ms(void){
     nanosleep(&(struct timespec) { .tv_sec = 0, .tv_nsec = 1000 * 1000 }, NULL);
 }
 
@@ -153,29 +147,27 @@ pause_1ms(void) {
  * Publica el resultado y avisa al selector, con el mutex tomado (resolver.h: así
  * resolver_destroy() garantiza que al retornar nadie más notifica). Lo devuelve tomado.
  */
-static void
-publish(struct pool *p, struct resolver_job *j, int error, struct addrinfo *result) {
+static void publish(struct pool *p, struct resolver_job *j, int error, struct addrinfo *result){
     // Primero visible: el evento `block` puede atenderse apenas se notifica.
     j->error  = error;
     j->result = result;
     j->state  = JOB_DONE;
     list_push(&p->done, j);
 
-    while(selector_notify_block(j->s, j->fd) == SELECTOR_ENOMEM) {
+    while(selector_notify_block(j->s, j->fd) == SELECTOR_ENOMEM){
         // Si el aviso se pierde, la conexión queda retenida para siempre: se reintenta,
         // soltando el mutex para no frenar al resto mientras falta memoria.
         pthread_mutex_unlock(&p->mutex);
         pause_1ms();
         pthread_mutex_lock(&p->mutex);
-        if(p->stopping) {
+        if(p->stopping){
             // resolver_destroy() ya liberó el job (estaba en `done`) y no se notifica más.
             return;
         }
     }
 }
 
-static void *
-worker_main(void *arg) {
+static void *worker_main(void *arg){
     struct worker *w = arg;
     struct pool   *p = w->pool;
     const struct addrinfo hints = {
@@ -187,11 +179,11 @@ worker_main(void *arg) {
     };
 
     pthread_mutex_lock(&p->mutex);
-    for(;;) {
-        while(!p->stopping && p->queue.head == NULL) {
+    for(;;){
+        while(!p->stopping && p->queue.head == NULL){
             pthread_cond_wait(&p->work, &p->mutex);
         }
-        if(p->stopping) {
+        if(p->stopping){
             break;
         }
         struct resolver_job *j = p->queue.head;
@@ -203,13 +195,13 @@ worker_main(void *arg) {
 
         struct addrinfo *result = NULL;
         const int error = getaddrinfo(j->host, j->service, &hints, &result);
-        if(error != 0) {
+        if(error != 0){
             result = NULL;
         }
 
         pthread_mutex_lock(&p->mutex);
         w->busy = false;
-        if(p->stopping) {
+        if(p->stopping){
             // resolver_destroy() ya retornó o está por hacerlo: el job es de este hilo y
             // nadie lo espera.
             j->result = result;
@@ -217,7 +209,7 @@ worker_main(void *arg) {
             break;
         }
         publish(p, j, error, result);
-        if(p->stopping) {
+        if(p->stopping){
             break;
         }
     }
@@ -231,8 +223,7 @@ worker_main(void *arg) {
  * hilos ociosos y suelta a los que están en getaddrinfo. Libera la referencia de quien
  * llama (resolver_init o resolver_destroy).
  */
-static void
-pool_stop(struct pool *p, unsigned started) {
+static void pool_stop(struct pool *p, unsigned started){
     pthread_mutex_lock(&p->mutex);
     p->stopping = true;
     pthread_cond_broadcast(&p->work);
@@ -241,16 +232,16 @@ pool_stop(struct pool *p, unsigned started) {
     list_free(&p->done);
     // Se decide con el mutex tomado; los join, sin él (un hilo que termina lo necesita).
     // Un hilo ocioso no puede pasar a ocupado: la cola ya está vacía y `stopping`, puesto.
-    for(unsigned i = 0; i < started; i++) {
+    for(unsigned i = 0; i < started; i++){
         p->workers[i].join = !p->workers[i].busy;
     }
     pthread_mutex_unlock(&p->mutex);
 
     // `p` sigue vivo: quien llama conserva su referencia hasta pool_release().
-    for(unsigned i = 0; i < started; i++) {
-        if(p->workers[i].join) {
+    for(unsigned i = 0; i < started; i++){
+        if(p->workers[i].join){
             pthread_join(p->workers[i].thread, NULL);
-        } else {
+        }else{
             // Dentro de getaddrinfo, que no se puede interrumpir (resolver.h).
             pthread_detach(p->workers[i].thread);
         }
@@ -260,23 +251,22 @@ pool_stop(struct pool *p, unsigned started) {
 
 /* ---- API ------------------------------------------------------------------------ */
 
-bool
-resolver_init(unsigned workers, unsigned queue_max) {
-    if(current != NULL || workers == 0) {
+bool resolver_init(unsigned workers, unsigned queue_max){
+    if(current != NULL || workers == 0){
         return false;
     }
     struct pool *p = calloc(1, sizeof(*p));
-    if(p == NULL) {
+    if(p == NULL){
         return false;
     }
     p->workers = calloc(workers, sizeof(*p->workers));
     if(p->workers == NULL
-       || pthread_mutex_init(&p->mutex, NULL) != 0) {
+       || pthread_mutex_init(&p->mutex, NULL) != 0){
         free(p->workers);
         free(p);
         return false;
     }
-    if(pthread_cond_init(&p->work, NULL) != 0) {
+    if(pthread_cond_init(&p->work, NULL) != 0){
         pthread_mutex_destroy(&p->mutex);
         free(p->workers);
         free(p);
@@ -292,13 +282,13 @@ resolver_init(unsigned workers, unsigned queue_max) {
     sigfillset(&all);
     pthread_sigmask(SIG_SETMASK, &all, &old);
     unsigned started = 0;
-    for(; started < workers; started++) {
+    for(; started < workers; started++){
         struct worker *w = &p->workers[started];
         w->pool = p;
         pthread_mutex_lock(&p->mutex);
         p->refs++;
         pthread_mutex_unlock(&p->mutex);
-        if(pthread_create(&w->thread, NULL, worker_main, w) != 0) {
+        if(pthread_create(&w->thread, NULL, worker_main, w) != 0){
             pthread_mutex_lock(&p->mutex);
             p->refs--;
             pthread_mutex_unlock(&p->mutex);
@@ -307,7 +297,7 @@ resolver_init(unsigned workers, unsigned queue_max) {
     }
     pthread_sigmask(SIG_SETMASK, &old, NULL);
 
-    if(started < workers) {
+    if(started < workers){
         pool_stop(p, started);
         return false;
     }
@@ -315,27 +305,25 @@ resolver_init(unsigned workers, unsigned queue_max) {
     return true;
 }
 
-void
-resolver_destroy(void) {
+void resolver_destroy(void){
     struct pool *p = current;
-    if(p == NULL) {
+    if(p == NULL){
         return;
     }
     current = NULL;
     pool_stop(p, p->nworkers);
 }
 
-enum resolver_status
-resolver_submit(fd_selector s, int fd, const char *host, uint16_t port,
-                struct resolver_job **job) {
+enum resolver_status resolver_submit(fd_selector s, int fd, const char *host, uint16_t port,
+                                     struct resolver_job **job){
     *job = NULL;
     struct pool *p = current;
-    if(p == NULL || host == NULL) {
+    if(p == NULL || host == NULL){
         return RESOLVER_ERROR;
     }
     const size_t len = strlen(host);
     struct resolver_job *j = calloc(1, sizeof(*j) + len + 1);
-    if(j == NULL) {
+    if(j == NULL){
         return RESOLVER_ERROR;
     }
     j->pool  = p;
@@ -347,7 +335,7 @@ resolver_submit(fd_selector s, int fd, const char *host, uint16_t port,
     snprintf(j->service, sizeof(j->service), "%u", (unsigned)port);
 
     pthread_mutex_lock(&p->mutex);
-    if(p->queued >= p->queue_max) {
+    if(p->queued >= p->queue_max){
         pthread_mutex_unlock(&p->mutex);
         free(j);
         return RESOLVER_FULL;
@@ -361,12 +349,11 @@ resolver_submit(fd_selector s, int fd, const char *host, uint16_t port,
     return RESOLVER_OK;
 }
 
-int
-resolver_take(struct resolver_job **job, struct addrinfo **result) {
+int resolver_take(struct resolver_job **job, struct addrinfo **result){
     struct resolver_job *j = *job;
     *job    = NULL;
     *result = NULL;
-    if(j == NULL) {
+    if(j == NULL){
         return EAI_FAIL;
     }
     struct pool *p = j->pool;
@@ -382,21 +369,20 @@ resolver_take(struct resolver_job **job, struct addrinfo **result) {
     return error;
 }
 
-bool
-resolver_cancel(struct resolver_job **job) {
+bool resolver_cancel(struct resolver_job **job){
     struct resolver_job *j = *job;
-    if(j == NULL) {
+    if(j == NULL){
         return true;
     }
     struct pool *p = j->pool;
     pthread_mutex_lock(&p->mutex);
     const bool queued = j->state == JOB_QUEUED;
-    if(queued) {
+    if(queued){
         list_remove(&p->queue, j);
         p->queued--;
     }
     pthread_mutex_unlock(&p->mutex);
-    if(!queued) {
+    if(!queued){
         return false;
     }
     free(j);

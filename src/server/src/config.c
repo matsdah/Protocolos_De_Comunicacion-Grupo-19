@@ -75,8 +75,7 @@ static const struct option options[] = {
 
 static struct config current;
 
-void
-config_init(const struct socks5args *args, unsigned clients_ceiling) {
+void config_init(const struct socks5args *args, unsigned clients_ceiling){
     ceiling = clients_ceiling;
     current = (struct config) {
         .handshake_timeout_ms       = 10 * 1000,
@@ -91,15 +90,13 @@ config_init(const struct socks5args *args, unsigned clients_ceiling) {
     };
 }
 
-const struct config *
-config_get(void) {
+const struct config *config_get(void){
     return &current;
 }
 
-static const struct option *
-find_option(const char *name) {
-    for(size_t i = 0; i < OPTIONS_COUNT; i++) {
-        if(strcmp(options[i].name, name) == 0) {
+static const struct option *find_option(const char *name){
+    for(size_t i = 0; i < OPTIONS_COUNT; i++){
+        if(strcmp(options[i].name, name) == 0){
             return &options[i];
         }
     }
@@ -107,13 +104,12 @@ find_option(const char *name) {
 }
 
 /** strtoull solo aceptaría espacios, signo ("-1" da el máximo) y prefijos */
-static enum config_status
-parse_number(const char *value, unsigned long long *out) {
-    if(value[0] == '\0') {
+static enum config_status parse_number(const char *value, unsigned long long *out){
+    if(value[0] == '\0'){
         return CONFIG_INVALID;
     }
-    for(const char *p = value; *p != '\0'; p++) {
-        if(*p < '0' || *p > '9') {
+    for(const char *p = value; *p != '\0'; p++){
+        if(*p < '0' || *p > '9'){
             return CONFIG_INVALID;
         }
     }
@@ -122,38 +118,36 @@ parse_number(const char *value, unsigned long long *out) {
     return errno == ERANGE ? CONFIG_OUT_OF_RANGE : CONFIG_OK;
 }
 
-static enum config_status
-parse_bool(const char *value, bool *out) {
-    if(strcasecmp(value, "true") == 0) {
+static enum config_status parse_bool(const char *value, bool *out){
+    if(strcasecmp(value, "true") == 0){
         *out = true;
         return CONFIG_OK;
     }
-    if(strcasecmp(value, "false") == 0) {
+    if(strcasecmp(value, "false") == 0){
         *out = false;
         return CONFIG_OK;
     }
     return CONFIG_INVALID;
 }
 
-enum config_status
-config_set(const char *name, const char *value) {
-    if(name == NULL) {
+enum config_status config_set(const char *name, const char *value){
+    if(name == NULL){
         return CONFIG_UNKNOWN;
     }
     const struct option *opt = find_option(name);
-    if(opt == NULL) {
+    if(opt == NULL){
         return CONFIG_UNKNOWN;
     }
-    if(value == NULL) {
+    if(value == NULL){
         return CONFIG_INVALID;
     }
 
     uint8_t *field = (uint8_t *)&current + opt->offset;
 
-    if(opt->type == OPTION_BOOL) {
+    if(opt->type == OPTION_BOOL){
         bool b;
         const enum config_status st = parse_bool(value, &b);
-        if(st == CONFIG_OK) {
+        if(st == CONFIG_OK){
             *(bool *)field = b;
         }
         return st;
@@ -161,32 +155,31 @@ config_set(const char *name, const char *value) {
 
     unsigned long long n;
     const enum config_status st = parse_number(value, &n);
-    if(st != CONFIG_OK) {
+    if(st != CONFIG_OK){
         return st;
     }
     const unsigned long long max = opt->max_ref != NULL ? *opt->max_ref : opt->max;
-    if(n < opt->min || n > max) {
+    if(n < opt->min || n > max){
         return CONFIG_OUT_OF_RANGE;
     }
     // Los rangos entran en el tipo del campo: no trunca.
-    if(opt->type == OPTION_UINT) {
+    if(opt->type == OPTION_UINT){
         *(unsigned *)field = (unsigned)n;
-    } else {
+    }else{
         *(size_t *)field = (size_t)n;
     }
     return CONFIG_OK;
 }
 
-void
-config_foreach(config_visitor visit, void *ctx) {
+void config_foreach(config_visitor visit, void *ctx){
     char value[VALUE_STR_MAX];
     const uint8_t *base = (const uint8_t *)&current;
 
-    for(size_t i = 0; i < OPTIONS_COUNT; i++) {
+    for(size_t i = 0; i < OPTIONS_COUNT; i++){
         const struct option *opt = &options[i];
         const uint8_t *field = base + opt->offset;
 
-        switch(opt->type) {
+        switch(opt->type){
             case OPTION_UINT:
                 snprintf(value, sizeof(value), "%u", *(const unsigned *)field);
                 break;

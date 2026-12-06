@@ -20,8 +20,7 @@
 
 /* ---- auxiliares --------------------------------------------------------------- */
 
-static void
-append(buffer *b, const uint8_t *data, const size_t n) {
+static void append(buffer *b, const uint8_t *data, const size_t n){
     size_t room;
     uint8_t *ptr = buffer_write_ptr(b, &room);
     ck_assert_uint_ge(room, n);
@@ -29,8 +28,7 @@ append(buffer *b, const uint8_t *data, const size_t n) {
     buffer_write_adv(b, (ssize_t)n);
 }
 
-static size_t
-pending(buffer *b) {
+static size_t pending(buffer *b){
     size_t n;
     buffer_read_ptr(b, &n);
     return n;
@@ -54,7 +52,7 @@ static const uint8_t NEXT_MSG[]       = { 0x05, 0x01, 0x00, 0x01, 0x7F };
 
 /* ---- parseo: mensajes válidos ------------------------------------------------- */
 
-START_TEST(test_empty_buffer_needs_more) {
+START_TEST(test_empty_buffer_needs_more){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -67,7 +65,7 @@ START_TEST(test_empty_buffer_needs_more) {
 }
 END_TEST
 
-START_TEST(test_valid_whole_message) {
+START_TEST(test_valid_whole_message){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -81,9 +79,9 @@ START_TEST(test_valid_whole_message) {
 END_TEST
 
 /** el mensaje partido en dos en cada posición posible, incluida la 0 */
-START_TEST(test_split_at_every_position) {
+START_TEST(test_split_at_every_position){
     const size_t len = sizeof(HELLO_THREE);
-    for(size_t k = 0; k < len; k++) {
+    for(size_t k = 0; k < len; k++){
         uint8_t raw[CAP];
         buffer b;
         buffer_init(&b, sizeof(raw), raw);
@@ -101,7 +99,7 @@ START_TEST(test_split_at_every_position) {
 }
 END_TEST
 
-START_TEST(test_one_byte_at_a_time) {
+START_TEST(test_one_byte_at_a_time){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -109,7 +107,7 @@ START_TEST(test_one_byte_at_a_time) {
     hello_parser_init(&p);
 
     const size_t len = sizeof(HELLO_THREE);
-    for(size_t i = 0; i < len; i++) {
+    for(size_t i = 0; i < len; i++){
         append(&b, HELLO_THREE + i, 1);
         const enum parse_status expected = i + 1 < len ? PARSE_MORE : PARSE_DONE;
         ck_assert_msg(hello_parser_consume(&p, &b) == expected, "byte %zu", i);
@@ -118,7 +116,7 @@ START_TEST(test_one_byte_at_a_time) {
 END_TEST
 
 /** lo que llega pegado al saludo no se consume y queda en el mismo orden */
-START_TEST(test_leftover_bytes_untouched) {
+START_TEST(test_leftover_bytes_untouched){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -134,12 +132,12 @@ START_TEST(test_leftover_bytes_untouched) {
 END_TEST
 
 /** saludo + mensaje siguiente, partidos en cada posición */
-START_TEST(test_leftover_bytes_split_at_every_position) {
+START_TEST(test_leftover_bytes_split_at_every_position){
     uint8_t stream[sizeof(HELLO_THREE) + sizeof(NEXT_MSG)];
     memcpy(stream, HELLO_THREE, sizeof(HELLO_THREE));
     memcpy(stream + sizeof(HELLO_THREE), NEXT_MSG, sizeof(NEXT_MSG));
 
-    for(size_t k = 0; k <= sizeof(stream); k++) {
+    for(size_t k = 0; k <= sizeof(stream); k++){
         uint8_t raw[CAP];
         buffer b;
         buffer_init(&b, sizeof(raw), raw);
@@ -160,7 +158,7 @@ START_TEST(test_leftover_bytes_split_at_every_position) {
 END_TEST
 
 /** una vez terminado, llamar otra vez no consume el mensaje siguiente */
-START_TEST(test_done_is_sticky) {
+START_TEST(test_done_is_sticky){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -178,11 +176,11 @@ START_TEST(test_done_is_sticky) {
 END_TEST
 
 /** NMETHODS = 255, el máximo que entra en un byte: consume exactamente 257 bytes */
-START_TEST(test_max_methods) {
+START_TEST(test_max_methods){
     uint8_t msg[2 + 255 + 1];
     msg[0] = 0x05;
     msg[1] = 255;
-    for(size_t i = 0; i < 255; i++) {
+    for(size_t i = 0; i < 255; i++){
         msg[2 + i] = (uint8_t)i;  // 0x00..0xFE: incluye 0x00 y 0x02
     }
     msg[2 + 255] = 0xAA;          // primer byte del mensaje siguiente
@@ -204,8 +202,8 @@ END_TEST
 
 /* ---- parseo: qué métodos quedan anotados -------------------------------------- */
 
-static enum parse_status
-parse_offers(const uint8_t *msg, const size_t n, bool *no_auth, bool *userpass) {
+static enum parse_status parse_offers(const uint8_t *msg, const size_t n, bool *no_auth,
+                                      bool *userpass){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -219,7 +217,7 @@ parse_offers(const uint8_t *msg, const size_t n, bool *no_auth, bool *userpass) 
     return st;
 }
 
-START_TEST(test_offers_both_any_order) {
+START_TEST(test_offers_both_any_order){
     const uint8_t a[] = { 0x05, 0x02, 0x00, 0x02 };
     const uint8_t b[] = { 0x05, 0x02, 0x02, 0x00 };
     bool no_auth, userpass;
@@ -233,7 +231,7 @@ START_TEST(test_offers_both_any_order) {
 }
 END_TEST
 
-START_TEST(test_offers_only_no_auth) {
+START_TEST(test_offers_only_no_auth){
     const uint8_t msg[] = { 0x05, 0x01, 0x00 };
     bool no_auth, userpass;
 
@@ -245,7 +243,7 @@ START_TEST(test_offers_only_no_auth) {
 END_TEST
 
 /** GSSAPI (0x01), IANA (0x03), privado (0xFE) y 0xFF: válidos pero desconocidos */
-START_TEST(test_offers_only_unknown) {
+START_TEST(test_offers_only_unknown){
     const uint8_t msg[] = { 0x05, 0x04, 0x01, 0x03, 0xFE, 0xFF };
     bool no_auth, userpass;
 
@@ -258,9 +256,9 @@ END_TEST
 
 /* ---- parseo: mensajes inválidos ----------------------------------------------- */
 
-START_TEST(test_bad_version) {
+START_TEST(test_bad_version){
     const uint8_t versions[] = { 0x00, 0x04, 0x06, 0xFF };
-    for(size_t i = 0; i < N(versions); i++) {
+    for(size_t i = 0; i < N(versions); i++){
         uint8_t raw[CAP];
         buffer b;
         buffer_init(&b, sizeof(raw), raw);
@@ -274,7 +272,7 @@ START_TEST(test_bad_version) {
 }
 END_TEST
 
-START_TEST(test_zero_methods) {
+START_TEST(test_zero_methods){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -288,7 +286,7 @@ START_TEST(test_zero_methods) {
 END_TEST
 
 /** el error se detecta aunque el byte inválido llegue en una lectura posterior */
-START_TEST(test_zero_methods_split) {
+START_TEST(test_zero_methods_split){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -304,7 +302,7 @@ START_TEST(test_zero_methods_split) {
 END_TEST
 
 /** después de un error se sigue informando error y no se consume nada más */
-START_TEST(test_error_is_sticky) {
+START_TEST(test_error_is_sticky){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -322,8 +320,8 @@ END_TEST
 
 /* ---- elección de método (decisión 3) ------------------------------------------ */
 
-static enum socks_method
-select_with(const bool no_auth, const bool userpass, const bool allow_no_auth) {
+static enum socks_method select_with(const bool no_auth, const bool userpass,
+                                     const bool allow_no_auth){
     struct hello_parser p;
     hello_parser_init(&p);
     p.offers_no_auth  = no_auth;
@@ -331,29 +329,29 @@ select_with(const bool no_auth, const bool userpass, const bool allow_no_auth) {
     return hello_select_method(&p, allow_no_auth);
 }
 
-START_TEST(test_select_prefers_userpass) {
+START_TEST(test_select_prefers_userpass){
     ck_assert_int_eq(select_with(true, true, true),  SOCKS_METHOD_USERPASS);
     ck_assert_int_eq(select_with(true, true, false), SOCKS_METHOD_USERPASS);
 }
 END_TEST
 
-START_TEST(test_select_userpass_only) {
+START_TEST(test_select_userpass_only){
     ck_assert_int_eq(select_with(false, true, false), SOCKS_METHOD_USERPASS);
     ck_assert_int_eq(select_with(false, true, true),  SOCKS_METHOD_USERPASS);
 }
 END_TEST
 
-START_TEST(test_select_no_auth_allowed) {
+START_TEST(test_select_no_auth_allowed){
     ck_assert_int_eq(select_with(true, false, true), SOCKS_METHOD_NO_AUTH);
 }
 END_TEST
 
-START_TEST(test_select_no_auth_not_allowed) {
+START_TEST(test_select_no_auth_not_allowed){
     ck_assert_int_eq(select_with(true, false, false), SOCKS_METHOD_NO_ACCEPTABLE);
 }
 END_TEST
 
-START_TEST(test_select_nothing_acceptable) {
+START_TEST(test_select_nothing_acceptable){
     ck_assert_int_eq(select_with(false, false, true),  SOCKS_METHOD_NO_ACCEPTABLE);
     ck_assert_int_eq(select_with(false, false, false), SOCKS_METHOD_NO_ACCEPTABLE);
 }
@@ -361,11 +359,11 @@ END_TEST
 
 /* ---- respuesta: VER METHOD ---------------------------------------------------- */
 
-START_TEST(test_marshall_writes_reply) {
+START_TEST(test_marshall_writes_reply){
     const enum socks_method methods[] = {
         SOCKS_METHOD_NO_AUTH, SOCKS_METHOD_USERPASS, SOCKS_METHOD_NO_ACCEPTABLE,
     };
-    for(size_t i = 0; i < N(methods); i++) {
+    for(size_t i = 0; i < N(methods); i++){
         uint8_t raw[2];
         buffer b;
         buffer_init(&b, sizeof(raw), raw);
@@ -378,7 +376,7 @@ START_TEST(test_marshall_writes_reply) {
 END_TEST
 
 /** escribe a continuación de lo que ya hubiera, sin pisarlo */
-START_TEST(test_marshall_appends) {
+START_TEST(test_marshall_appends){
     uint8_t raw[3];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -392,8 +390,8 @@ START_TEST(test_marshall_appends) {
 END_TEST
 
 /** sin lugar para los dos bytes: retorna false y no escribe nada */
-START_TEST(test_marshall_no_room) {
-    for(size_t cap = 0; cap < 2; cap++) {
+START_TEST(test_marshall_no_room){
+    for(size_t cap = 0; cap < 2; cap++){
         uint8_t raw[2] = { 0xEE, 0xEE };
         buffer b;
         buffer_init(&b, cap, raw);
@@ -408,8 +406,7 @@ END_TEST
 
 /* ---- suite -------------------------------------------------------------------- */
 
-static Suite *
-suite(void) {
+static Suite *suite(void){
     Suite *s = suite_create("hello");
 
     TCase *valid = tcase_create("parseo valido");
@@ -453,8 +450,7 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void){
     SRunner *sr = srunner_create(suite());
     // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);

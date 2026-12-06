@@ -39,14 +39,12 @@ enum auth_state {
 #define AUTH_STATUS_SUCCESS 0x00
 #define AUTH_STATUS_FAILURE 0x01
 
-void
-auth_parser_init(struct auth_parser *p) {
+void auth_parser_init(struct auth_parser *p){
     *p = (struct auth_parser) { 0 };
 }
 
-static void
-auth_parser_feed(struct auth_parser *p, const uint8_t c) {
-    switch(p->state) {
+static void auth_parser_feed(struct auth_parser *p, const uint8_t c){
+    switch(p->state){
         case AUTH_ST_VERSION:
             p->state = c == SOCKS_AUTH_VERSION ? AUTH_ST_ULEN : AUTH_ST_ERROR;
             break;
@@ -60,7 +58,7 @@ auth_parser_feed(struct auth_parser *p, const uint8_t c) {
             // Se copia cualquier byte, incluido el cero: users_check compara con el
             // largo (users.h). El terminador es solo una comodidad.
             p->username[p->read++] = (char)c;
-            if(p->read == p->ulen) {
+            if(p->read == p->ulen){
                 p->username[p->ulen] = '\0';
                 p->state = AUTH_ST_PLEN;
             }
@@ -72,7 +70,7 @@ auth_parser_feed(struct auth_parser *p, const uint8_t c) {
             break;
         case AUTH_ST_PASSWD:
             p->password[p->read++] = (char)c;
-            if(p->read == p->plen) {
+            if(p->read == p->plen){
                 p->password[p->plen] = '\0';
                 p->state = AUTH_ST_DONE;
             }
@@ -84,15 +82,14 @@ auth_parser_feed(struct auth_parser *p, const uint8_t c) {
     }
 }
 
-enum parse_status
-auth_parser_consume(struct auth_parser *p, buffer *b) {
+enum parse_status auth_parser_consume(struct auth_parser *p, buffer *b){
     // Al terminar (bien o mal) no se consume nada más: lo que quede en el buffer
     // es del estado siguiente.
-    while(p->state != AUTH_ST_DONE && p->state != AUTH_ST_ERROR && buffer_can_read(b)) {
+    while(p->state != AUTH_ST_DONE && p->state != AUTH_ST_ERROR && buffer_can_read(b)){
         auth_parser_feed(p, buffer_read(b));
     }
 
-    switch(p->state) {
+    switch(p->state){
         case AUTH_ST_DONE:
             return PARSE_DONE;
         case AUTH_ST_ERROR:
@@ -102,11 +99,10 @@ auth_parser_consume(struct auth_parser *p, buffer *b) {
     }
 }
 
-bool
-auth_marshall(buffer *b, bool success) {
+bool auth_marshall(buffer *b, bool success){
     size_t n;
     uint8_t *ptr = buffer_write_ptr(b, &n);
-    if(n < 2) {
+    if(n < 2){
         return false;
     }
     ptr[0] = SOCKS_AUTH_VERSION;

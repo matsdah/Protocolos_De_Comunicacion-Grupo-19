@@ -99,8 +99,7 @@ static struct {
     unsigned notify_after_stop;
 } fk;
 
-static void
-fk_reset(void) {
+static void fk_reset(void){
     pthread_mutex_lock(&fk_mutex);
     memset(&fk, 0, sizeof(fk));
     pthread_mutex_unlock(&fk_mutex);
@@ -112,23 +111,22 @@ struct fake_node {
     struct sockaddr_storage ss;
 };
 
-static struct addrinfo *
-fake_node(int family, const char *ip, uint16_t port) {
+static struct addrinfo *fake_node(int family, const char *ip, uint16_t port){
     struct fake_node *n = calloc(1, sizeof(*n));
-    if(n == NULL) {
+    if(n == NULL){
         return NULL;
     }
     n->ai.ai_family   = family;
     n->ai.ai_socktype = SOCK_STREAM;
     n->ai.ai_protocol = IPPROTO_TCP;
     n->ai.ai_addr     = (struct sockaddr *)&n->ss;
-    if(family == AF_INET6) {
+    if(family == AF_INET6){
         struct sockaddr_in6 *a = (struct sockaddr_in6 *)&n->ss;
         a->sin6_family = AF_INET6;
         a->sin6_port   = htons(port);
         inet_pton(AF_INET6, ip, &a->sin6_addr);
         n->ai.ai_addrlen = sizeof(*a);
-    } else {
+    }else{
         struct sockaddr_in *a = (struct sockaddr_in *)&n->ss;
         a->sin_family = AF_INET;
         a->sin_port   = htons(port);
@@ -138,13 +136,12 @@ fake_node(int family, const char *ip, uint16_t port) {
     return &n->ai;
 }
 
-static bool
-all_signals_blocked(void) {
+static bool all_signals_blocked(void){
     sigset_t cur;
     pthread_sigmask(SIG_SETMASK, NULL, &cur);
     const int sigs[] = { SIGTERM, SIGINT, SIGALRM, SIGUSR1, SIGHUP, SIGPIPE };
-    for(size_t i = 0; i < N(sigs); i++) {
-        if(sigismember(&cur, sigs[i]) != 1) {
+    for(size_t i = 0; i < N(sigs); i++){
+        if(sigismember(&cur, sigs[i]) != 1){
             return false;
         }
     }
@@ -154,23 +151,22 @@ all_signals_blocked(void) {
 /**
  * "falla" -> EAI_NONAME. "doble" -> ::1 y después 127.0.0.1. Cualquier otro -> 127.0.0.1.
  */
-int
-fake_getaddrinfo(const char *node, const char *service, const struct addrinfo *hints,
-                 struct addrinfo **res) {
+int fake_getaddrinfo(const char *node, const char *service, const struct addrinfo *hints,
+                     struct addrinfo **res){
     const bool blocked = all_signals_blocked();
     pthread_mutex_lock(&fk_mutex);
-    if(fk.entered < N(fk.hosts)) {
+    if(fk.entered < N(fk.hosts)){
         snprintf(fk.hosts[fk.entered], sizeof(fk.hosts[0]), "%s", node);
     }
     snprintf(fk.service, sizeof(fk.service), "%s", service != NULL ? service : "(null)");
     fk.hints_null = hints == NULL;
-    if(hints != NULL) {
+    if(hints != NULL){
         fk.hints = *hints;
     }
     fk.signals_blocked = (fk.entered == 0 || fk.signals_blocked) && blocked;
     fk.entered++;
     pthread_cond_broadcast(&fk_cond);
-    while(fk.hold) {
+    while(fk.hold){
         pthread_cond_wait(&fk_cond, &fk_mutex);
     }
     pthread_mutex_unlock(&fk_mutex);
@@ -178,22 +174,22 @@ fake_getaddrinfo(const char *node, const char *service, const struct addrinfo *h
     int ret = 0;
     *res = NULL;
     const uint16_t port = (uint16_t)atoi(service != NULL ? service : "0");
-    if(strcmp(node, "falla") == 0) {
+    if(strcmp(node, "falla") == 0){
         ret = EAI_NONAME;
-    } else if(strcmp(node, "doble") == 0) {
+    }else if(strcmp(node, "doble") == 0){
         *res = fake_node(AF_INET6, "::1", port);
-        if(*res != NULL) {
+        if(*res != NULL){
             (*res)->ai_next = fake_node(AF_INET, "127.0.0.1", port);
         }
-    } else {
+    }else{
         *res = fake_node(AF_INET, "127.0.0.1", port);
     }
-    if(ret == 0 && *res == NULL) {
+    if(ret == 0 && *res == NULL){
         ret = EAI_MEMORY;
     }
 
     pthread_mutex_lock(&fk_mutex);
-    if(ret == 0) {
+    if(ret == 0){
         fk.lists_alive++;
     }
     fk.returned++;
@@ -202,12 +198,11 @@ fake_getaddrinfo(const char *node, const char *service, const struct addrinfo *h
     return ret;
 }
 
-void
-fake_freeaddrinfo(struct addrinfo *res) {
-    if(res == NULL) {
+void fake_freeaddrinfo(struct addrinfo *res){
+    if(res == NULL){
         return;
     }
-    while(res != NULL) {
+    while(res != NULL){
         struct addrinfo *next = res->ai_next;
         free(res);      // el addrinfo es el primer campo del nodo
         res = next;
@@ -219,23 +214,22 @@ fake_freeaddrinfo(struct addrinfo *res) {
 }
 
 /** lo llama un hilo del pool, con el mutex del pool tomado */
-selector_status
-fake_notify_block(fd_selector s, int fd) {
+selector_status fake_notify_block(fd_selector s, int fd){
     pthread_mutex_lock(&fk_mutex);
     fk.notify_calls++;
     pthread_cond_broadcast(&fk_cond);       // también cuando responde ENOMEM (R-34)
-    if(fk.armed && fk.joins + fk.detaches > fk.stop_mark) {
+    if(fk.armed && fk.joins + fk.detaches > fk.stop_mark){
         fk.notify_after_stop++;
         pthread_cond_broadcast(&fk_cond);
         pthread_mutex_unlock(&fk_mutex);
         return SELECTOR_SUCCESS;
     }
     const bool fail = fk.enomem_left > 0;
-    if(fail) {
+    if(fail){
         fk.enomem_left--;
     }
     pthread_mutex_unlock(&fk_mutex);
-    if(fail) {
+    if(fail){
         return SELECTOR_ENOMEM;
     }
     const selector_status st = selector_notify_block(s, fd);
@@ -246,21 +240,19 @@ fake_notify_block(fd_selector s, int fd) {
     return st;
 }
 
-int
-fake_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+int fake_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg){
     pthread_mutex_lock(&fk_mutex);
     const unsigned call = ++fk.create_calls;
     const bool fail = fk.create_fail_at != 0 && call == fk.create_fail_at;
     pthread_cond_broadcast(&fk_cond);
     pthread_mutex_unlock(&fk_mutex);
-    if(fail) {
+    if(fail){
         return EAGAIN;
     }
     return pthread_create(t, attr, fn, arg);
 }
 
-int
-fake_pthread_join(pthread_t t, void **ret) {
+int fake_pthread_join(pthread_t t, void **ret){
     pthread_mutex_lock(&fk_mutex);
     fk.joins++;
     pthread_cond_broadcast(&fk_cond);
@@ -268,8 +260,7 @@ fake_pthread_join(pthread_t t, void **ret) {
     return pthread_join(t, ret);
 }
 
-int
-fake_pthread_detach(pthread_t t) {
+int fake_pthread_detach(pthread_t t){
     pthread_mutex_lock(&fk_mutex);
     fk.detaches++;
     pthread_cond_broadcast(&fk_cond);
@@ -279,8 +270,7 @@ fake_pthread_detach(pthread_t t) {
 
 /* ---- esperas -------------------------------------------------------------------- */
 
-static int64_t
-now_ms(void) {
+static int64_t now_ms(void){
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
@@ -307,23 +297,20 @@ now_ms(void) {
                       ok_ ? "se cumplió sin aviso" : "no se cumplió");          \
     } while(0)
 
-static void
-fk_release(void) {
+static void fk_release(void){
     pthread_mutex_lock(&fk_mutex);
     fk.hold = false;
     pthread_cond_broadcast(&fk_cond);
     pthread_mutex_unlock(&fk_mutex);
 }
 
-static void
-fk_hold(void) {
+static void fk_hold(void){
     pthread_mutex_lock(&fk_mutex);
     fk.hold = true;
     pthread_mutex_unlock(&fk_mutex);
 }
 
-static unsigned
-fk_get(const unsigned *field) {
+static unsigned fk_get(const unsigned *field){
     pthread_mutex_lock(&fk_mutex);
     const unsigned v = *field;
     pthread_mutex_unlock(&fk_mutex);
@@ -331,16 +318,14 @@ fk_get(const unsigned *field) {
 }
 
 /** vigila el cierre del pool en uso (ver `armed`) */
-static void
-fk_arm(bool on) {
+static void fk_arm(bool on){
     pthread_mutex_lock(&fk_mutex);
     fk.armed     = on;
     fk.stop_mark = fk.joins + fk.detaches;
     pthread_mutex_unlock(&fk_mutex);
 }
 
-static int
-fk_lists(void) {
+static int fk_lists(void){
     pthread_mutex_lock(&fk_mutex);
     const int v = fk.lists_alive;
     pthread_mutex_unlock(&fk_mutex);
@@ -348,14 +333,13 @@ fk_lists(void) {
 }
 
 /** hilos del proceso */
-static int
-threads_now(void) {
+static int threads_now(void){
     DIR *d = opendir("/proc/self/task");
-    if(d == NULL) {
+    if(d == NULL){
         return -1;
     }
     int n = 0;
-    for(struct dirent *e = readdir(d); e != NULL; e = readdir(d)) {
+    for(struct dirent *e = readdir(d); e != NULL; e = readdir(d)){
         n += e->d_name[0] != '.';
     }
     closedir(d);
@@ -363,10 +347,9 @@ threads_now(void) {
 }
 
 /** espera a que el proceso tenga `n` hilos */
-static bool
-wait_threads(int n) {
+static bool wait_threads(int n){
     const int64_t end = now_ms() + WAIT_MS;
-    while(threads_now() != n && now_ms() < end) {
+    while(threads_now() != n && now_ms() < end){
         nanosleep(&(struct timespec) { .tv_sec = 0, .tv_nsec = 2 * 1000 * 1000 }, NULL);
     }
     return threads_now() == n;
@@ -382,8 +365,7 @@ static int         fds[NFDS][2];
 static unsigned    events[NFDS];        /* eventos `block` recibidos por fd */
 static int         base_threads;
 
-static void
-count_block(struct selector_key *key) {
+static void count_block(struct selector_key *key){
     (*(unsigned *)key->data)++;
 }
 
@@ -392,14 +374,13 @@ static const struct fd_handler block_handler = { .handle_block = count_block };
 /** fds[i][0] es el "cliente" i: el aviso viaja por su número */
 #define FD(i) (fds[(i)][0])
 
-static fd_selector
-new_selector(void) {
+static fd_selector new_selector(void){
     fd_selector s = selector_new(64);
-    if(s == NULL) {
+    if(s == NULL){
         return NULL;
     }
-    for(int i = 0; i < NFDS; i++) {
-        if(selector_register(s, FD(i), &block_handler, OP_NOOP, &events[i]) != SELECTOR_SUCCESS) {
+    for(int i = 0; i < NFDS; i++){
+        if(selector_register(s, FD(i), &block_handler, OP_NOOP, &events[i]) != SELECTOR_SUCCESS){
             selector_destroy(s);
             return NULL;
         }
@@ -408,11 +389,10 @@ new_selector(void) {
 }
 
 /** corre el selector hasta que el fd `i` tenga `n` eventos */
-static bool
-wait_events(int i, unsigned n) {
+static bool wait_events(int i, unsigned n){
     const int64_t end = now_ms() + WAIT_MS;
-    while(events[i] < n && now_ms() < end) {
-        if(selector_select(sel) != SELECTOR_SUCCESS) {
+    while(events[i] < n && now_ms() < end){
+        if(selector_select(sel) != SELECTOR_SUCCESS){
             return false;
         }
     }
@@ -420,28 +400,26 @@ wait_events(int i, unsigned n) {
 }
 
 /** unas vueltas más del selector: para ver que no llega otro evento */
-static void
-spin(int rounds) {
-    for(int k = 0; k < rounds; k++) {
+static void spin(int rounds){
+    for(int k = 0; k < rounds; k++){
         selector_select(sel);
     }
 }
 
-static void
-release(void) {
+static void release(void){
     fk_release();
     resolver_destroy();
-    if(sel != NULL) {
+    if(sel != NULL){
         selector_destroy(sel);
         sel = NULL;
     }
-    if(sel_lib) {
+    if(sel_lib){
         selector_close();
         sel_lib = false;
     }
-    for(int i = 0; i < NFDS; i++) {
-        for(int k = 0; k < 2; k++) {
-            if(fds[i][k] != -1) {
+    for(int i = 0; i < NFDS; i++){
+        for(int k = 0; k < 2; k++){
+            if(fds[i][k] != -1){
                 close(fds[i][k]);
                 fds[i][k] = -1;
             }
@@ -456,13 +434,12 @@ release(void) {
         }                                           \
     } while(0)
 
-static void
-setup(void) {
+static void setup(void){
     fk_reset();
     sel = NULL;
     sel_lib = false;
     memset(events, 0, sizeof(events));
-    for(int i = 0; i < NFDS; i++) {
+    for(int i = 0; i < NFDS; i++){
         fds[i][0] = fds[i][1] = -1;
     }
     base_threads = threads_now();
@@ -473,27 +450,25 @@ setup(void) {
     };
     sel_lib = selector_init(&conf) == SELECTOR_SUCCESS;
     SETUP_CHECK(sel_lib, "selector_init");
-    for(int i = 0; i < NFDS; i++) {
+    for(int i = 0; i < NFDS; i++){
         SETUP_CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, fds[i]) == 0, "socketpair");
     }
     sel = new_selector();
     SETUP_CHECK(sel != NULL, "selector");
 }
 
-static void
-teardown(void) {
+static void teardown(void){
     release();
 }
 
 /** retira el job y verifica que no quede nada: lista liberada */
-static void
-take_and_free(struct resolver_job **job, int expected_error) {
+static void take_and_free(struct resolver_job **job, int expected_error){
     struct addrinfo *res = NULL;
     ck_assert_int_eq(resolver_take(job, &res), expected_error);
     ck_assert_ptr_null(*job);
-    if(expected_error == 0) {
+    if(expected_error == 0){
         ck_assert_ptr_nonnull(res);
-    } else {
+    }else{
         ck_assert_ptr_null(res);
     }
     fake_freeaddrinfo(res);
@@ -502,7 +477,7 @@ take_and_free(struct resolver_job **job, int expected_error) {
 /* ---- pruebas -------------------------------------------------------------------- */
 
 /** sin pool: RESOLVER_ERROR, *job en NULL y nadie resuelve */
-START_TEST(test_submit_without_pool) {
+START_TEST(test_submit_without_pool){
     struct resolver_job *job = (struct resolver_job *)1;
     ck_assert_int_eq(resolver_submit(sel, FD(0), "x", 80, &job), RESOLVER_ERROR);
     ck_assert_ptr_null(job);
@@ -517,7 +492,7 @@ END_TEST
  * solo AI_NUMERICSERV, puerto en decimal), un único evento en el fd del pedido y la lista
  * en el orden recibido.
  */
-START_TEST(test_resolves_once) {
+START_TEST(test_resolves_once){
     ck_assert(resolver_init(1, 4));
     struct resolver_job *job = NULL;
     ck_assert_int_eq(resolver_submit(sel, FD(1), "doble", 8080, &job), RESOLVER_OK);
@@ -555,11 +530,11 @@ START_TEST(test_resolves_once) {
 END_TEST
 
 /** el puerto va en decimal también en los extremos */
-START_TEST(test_port_limits) {
+START_TEST(test_port_limits){
     ck_assert(resolver_init(1, 4));
     const uint16_t ports[] = { 0, 1, 65535 };
     const char *expected[] = { "0", "1", "65535" };
-    for(size_t k = 0; k < N(ports); k++) {
+    for(size_t k = 0; k < N(ports); k++){
         struct resolver_job *job = NULL;
         ck_assert_int_eq(resolver_submit(sel, FD(0), "h", ports[k], &job), RESOLVER_OK);
         ck_assert(wait_events(0, (unsigned)k + 1));
@@ -574,7 +549,7 @@ START_TEST(test_port_limits) {
 END_TEST
 
 /** un error de getaddrinfo llega como código EAI_*, sin lista */
-START_TEST(test_error_code) {
+START_TEST(test_error_code){
     ck_assert(resolver_init(1, 4));
     struct resolver_job *job = NULL;
     ck_assert_int_eq(resolver_submit(sel, FD(0), "falla", 80, &job), RESOLVER_OK);
@@ -586,7 +561,7 @@ START_TEST(test_error_code) {
 END_TEST
 
 /** el host se copia: cambiar el buffer de quien llama no cambia lo que se resuelve */
-START_TEST(test_host_is_copied) {
+START_TEST(test_host_is_copied){
     ck_assert(resolver_init(1, 4));
     fk_hold();
     struct resolver_job *first = NULL, *job = NULL;
@@ -610,7 +585,7 @@ START_TEST(test_host_is_copied) {
 END_TEST
 
 /** queue_max cuenta los que esperan: con el hilo ocupado entran 2, el tercero no */
-START_TEST(test_queue_full) {
+START_TEST(test_queue_full){
     ck_assert(resolver_init(1, 2));
     fk_hold();
     struct resolver_job *a = NULL, *b = NULL, *c = NULL, *d = (struct resolver_job *)1;
@@ -634,7 +609,7 @@ START_TEST(test_queue_full) {
 END_TEST
 
 /** cancelar uno que espera: true, *job en NULL, nunca se resuelve ni avisa */
-START_TEST(test_cancel_queued) {
+START_TEST(test_cancel_queued){
     ck_assert(resolver_init(1, 4));
     fk_hold();
     struct resolver_job *a = NULL, *b = NULL;
@@ -654,7 +629,7 @@ START_TEST(test_cancel_queued) {
 END_TEST
 
 /** cancelar uno en vuelo: false, *job sigue válido, y el evento llega igual */
-START_TEST(test_cancel_running) {
+START_TEST(test_cancel_running){
     ck_assert(resolver_init(1, 4));
     fk_hold();
     struct resolver_job *a = NULL;
@@ -670,7 +645,7 @@ START_TEST(test_cancel_running) {
 END_TEST
 
 /** cancelar uno que ya terminó: false, y se retira con take */
-START_TEST(test_cancel_done) {
+START_TEST(test_cancel_done){
     ck_assert(resolver_init(1, 4));
     struct resolver_job *a = NULL;
     ck_assert_int_eq(resolver_submit(sel, FD(0), "a", 80, &a), RESOLVER_OK);
@@ -682,7 +657,7 @@ START_TEST(test_cancel_done) {
 END_TEST
 
 /** SELECTOR_ENOMEM tres veces: se reintenta y llega un solo aviso */
-START_TEST(test_notify_enomem_retries) {
+START_TEST(test_notify_enomem_retries){
     ck_assert(resolver_init(1, 4));
     pthread_mutex_lock(&fk_mutex);
     fk.enomem_left = 3;
@@ -704,7 +679,7 @@ END_TEST
  * mutex, el hilo ve el cierre y no vuelve a tocar el selector; destroy lo espera (estaba
  * fuera de getaddrinfo) y libera el job publicado con su lista.
  */
-START_TEST(test_destroy_during_notify_retry) {
+START_TEST(test_destroy_during_notify_retry){
     ck_assert(resolver_init(1, 4));
     fk_arm(true);
     pthread_mutex_lock(&fk_mutex);
@@ -728,7 +703,7 @@ START_TEST(test_destroy_during_notify_retry) {
 END_TEST
 
 /** el pool usa `workers` hilos; destroy espera (join) a los ociosos y no suelta ninguno */
-START_TEST(test_workers_and_destroy_joins_idle) {
+START_TEST(test_workers_and_destroy_joins_idle){
     ck_assert(resolver_init(3, 4));
     ck_assert(wait_threads(base_threads + 3));
     resolver_destroy();
@@ -741,7 +716,7 @@ START_TEST(test_workers_and_destroy_joins_idle) {
 END_TEST
 
 /** dos init seguidos: el segundo falla y no crea hilos; con 0 hilos, tampoco */
-START_TEST(test_init_twice_fails) {
+START_TEST(test_init_twice_fails){
     ck_assert(resolver_init(1, 4));
     ck_assert(wait_threads(base_threads + 1));
     ck_assert(!resolver_init(2, 4));
@@ -757,12 +732,12 @@ END_TEST
  * Los hilos tienen todas las señales bloqueadas (SIGTERM, SIGINT y la del selector son
  * del principal), y la máscara del principal queda como estaba.
  */
-START_TEST(test_signals_blocked_in_workers) {
+START_TEST(test_signals_blocked_in_workers){
     sigset_t before, after;
     pthread_sigmask(SIG_SETMASK, NULL, &before);
     ck_assert(resolver_init(2, 4));
     pthread_sigmask(SIG_SETMASK, NULL, &after);
-    for(int sig = 1; sig < SIGRTMIN; sig++) {
+    for(int sig = 1; sig < SIGRTMIN; sig++){
         ck_assert_msg(sigismember(&before, sig) == sigismember(&after, sig),
                       "la máscara del principal cambió en la señal %d", sig);
     }
@@ -788,7 +763,7 @@ END_TEST
  * Falla la tercera creación de 4: init da false, no queda ningún hilo, la máscara del
  * principal se restaura y después se puede iniciar otro pool.
  */
-START_TEST(test_partial_create_failure) {
+START_TEST(test_partial_create_failure){
     sigset_t before, after;
     pthread_sigmask(SIG_SETMASK, NULL, &before);
     pthread_mutex_lock(&fk_mutex);
@@ -801,7 +776,7 @@ START_TEST(test_partial_create_failure) {
     ck_assert_uint_eq(fk_get(&fk.detaches), 0);
     ck_assert(wait_threads(base_threads));
     pthread_sigmask(SIG_SETMASK, NULL, &after);
-    for(int sig = 1; sig < SIGRTMIN; sig++) {
+    for(int sig = 1; sig < SIGRTMIN; sig++){
         ck_assert_msg(sigismember(&before, sig) == sigismember(&after, sig),
                       "la máscara del principal cambió en la señal %d", sig);
     }
@@ -824,7 +799,7 @@ END_TEST
  * lista) y uno en la cola. El que está en getaddrinfo es de su hilo: destroy lo suelta y,
  * cuando vuelve, el hilo libera la lista sin avisar.
  */
-START_TEST(test_destroy_frees_pending) {
+START_TEST(test_destroy_frees_pending){
     ck_assert(resolver_init(1, 4));
     struct resolver_job *done = NULL, *a = NULL, *queued = NULL;
     ck_assert_int_eq(resolver_submit(sel, FD(0), "terminado", 80, &done), RESOLVER_OK);
@@ -856,7 +831,7 @@ END_TEST
  * Tiene que liberar su lista con el pool viejo, sin avisar a nadie, y terminar. El pool
  * nuevo funciona en todo momento.
  */
-START_TEST(test_destroy_crossing) {
+START_TEST(test_destroy_crossing){
     ck_assert(resolver_init(1, 4));
     fk_arm(true);
     fk_hold();
@@ -891,8 +866,8 @@ START_TEST(test_destroy_crossing) {
 END_TEST
 
 /** iniciar y detener varias veces, resolviendo cada vez */
-START_TEST(test_reinit) {
-    for(unsigned k = 0; k < 3; k++) {
+START_TEST(test_reinit){
+    for(unsigned k = 0; k < 3; k++){
         ck_assert(resolver_init(2, 4));
         struct resolver_job *job = NULL;
         ck_assert_int_eq(resolver_submit(sel, FD(0), "a", 80, &job), RESOLVER_OK);
@@ -909,8 +884,7 @@ END_TEST
 
 /* ---- suite ---------------------------------------------------------------------- */
 
-static Suite *
-suite(void) {
+static Suite *suite(void){
     Suite *s = suite_create("resolver");
     TCase *tc = tcase_create("pool");
     tcase_add_checked_fixture(tc, setup, teardown);
@@ -937,8 +911,7 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void){
     SRunner *sr = srunner_create(suite());
     // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);

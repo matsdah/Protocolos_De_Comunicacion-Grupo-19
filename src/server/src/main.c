@@ -31,14 +31,12 @@
 /** cuántas veces pidieron terminar */
 static volatile sig_atomic_t stop_requests = 0;
 
-static void
-on_stop_signal(int signum) {
+static void on_stop_signal(int signum){
     (void)signum;
     stop_requests++;
 }
 
-static bool
-install_signals(void) {
+static bool install_signals(void){
     struct sigaction stop = { .sa_handler = on_stop_signal };
     struct sigaction ignore = { .sa_handler = SIG_IGN };
     sigemptyset(&stop.sa_mask);
@@ -50,11 +48,10 @@ install_signals(void) {
 }
 
 /** carga los usuarios de la línea de comandos */
-static bool
-load_users(const struct socks5args *args) {
-    for(size_t i = 0; i < MAX_USERS && args->users[i].name != NULL; i++) {
+static bool load_users(const struct socks5args *args){
+    for(size_t i = 0; i < MAX_USERS && args->users[i].name != NULL; i++){
         const enum users_status st = users_add(args->users[i].name, args->users[i].pass);
-        if(st != USERS_OK) {
+        if(st != USERS_OK){
             fprintf(stderr, "usuario %s: %s\n", args->users[i].name, users_strerror(st));
             return false;
         }
@@ -63,13 +60,12 @@ load_users(const struct socks5args *args) {
 }
 
 /** atiende hasta que pidan terminar. Retorna false si falla el selector */
-static bool
-serve(fd_selector s) {
+static bool serve(fd_selector s){
     int64_t deadline = 0;
 
-    for(;;) {
+    for(;;){
         const selector_status st = selector_select(s);
-        if(st != SELECTOR_SUCCESS) {
+        if(st != SELECTOR_SUCCESS){
             fprintf(stderr, "selector: %s\n",
                     st == SELECTOR_IO ? strerror(errno) : selector_error(st));
             return false;
@@ -81,19 +77,18 @@ serve(fd_selector s) {
         access_log_flush();
         credentials_log_flush();
 
-        if(stop_requests > 0 && deadline == 0) {
+        if(stop_requests > 0 && deadline == 0){
             conn_stop_accepting();
             mng_stop_accepting();
             deadline = now + CONFIG_SHUTDOWN_GRACE_MS;
         }
-        if(deadline != 0 && (conn_count() == 0 || now >= deadline || stop_requests > 1)) {
+        if(deadline != 0 && (conn_count() == 0 || now >= deadline || stop_requests > 1)){
             return true;
         }
     }
 }
 
-int
-main(int argc, char **argv) {
+int main(int argc, char **argv){
     int         ret      = EXIT_FAILURE;
     int         socks_fd = -1;
     int         mng_fd   = -1;
@@ -105,7 +100,7 @@ main(int argc, char **argv) {
     // No se lee de la entrada estándar.
     close(STDIN_FILENO);
 
-    if(!install_signals()) {
+    if(!install_signals()){
         perror("señales");
         return EXIT_FAILURE;
     }
@@ -113,14 +108,14 @@ main(int argc, char **argv) {
     config_init(&args, fd_limits_init());
     metrics_init();
 
-    if(!users_init() || !load_users(&args)) {
+    if(!users_init() || !load_users(&args)){
         goto finally;
     }
-    if(!access_log_init(CONFIG_ACCESS_LOG_PATH)) {
+    if(!access_log_init(CONFIG_ACCESS_LOG_PATH)){
         perror(CONFIG_ACCESS_LOG_PATH);
         goto finally;
     }
-    if(!credentials_log_init(CONFIG_CREDENTIALS_LOG_PATH)) {
+    if(!credentials_log_init(CONFIG_CREDENTIALS_LOG_PATH)){
         perror(CONFIG_CREDENTIALS_LOG_PATH);
         goto finally;
     }
@@ -128,11 +123,11 @@ main(int argc, char **argv) {
     struct sockaddr_storage socks_addr, mng_addr;
     char str[ADDR_STR_MAX];
 
-    if((socks_fd = listener_open(args.socks_addr, args.socks_port, &socks_addr)) == -1) {
+    if((socks_fd = listener_open(args.socks_addr, args.socks_port, &socks_addr)) == -1){
         fprintf(stderr, "proxy %s:%hu: %s\n", args.socks_addr, args.socks_port, strerror(errno));
         goto finally;
     }
-    if((mng_fd = listener_open(args.mng_addr, args.mng_port, &mng_addr)) == -1) {
+    if((mng_fd = listener_open(args.mng_addr, args.mng_port, &mng_addr)) == -1){
         fprintf(stderr, "administración %s:%hu: %s\n", args.mng_addr, args.mng_port,
                 strerror(errno));
         goto finally;
@@ -144,21 +139,21 @@ main(int argc, char **argv) {
         .select_timeout = { .tv_sec = CONFIG_TICK_MS / 1000 },
     };
     if(selector_init(&conf) != SELECTOR_SUCCESS
-       || (selector = selector_new(1024)) == NULL) {
+       || (selector = selector_new(1024)) == NULL){
         fprintf(stderr, "no se pudo crear el selector\n");
         goto finally;
     }
 
     // Después de selector_init(), para que los hilos hereden la máscara de señales.
-    if(!resolver_init(CONFIG_RESOLVER_WORKERS, CONFIG_RESOLVER_QUEUE_MAX)) {
+    if(!resolver_init(CONFIG_RESOLVER_WORKERS, CONFIG_RESOLVER_QUEUE_MAX)){
         fprintf(stderr, "no se pudo iniciar el resolver\n");
         goto finally;
     }
-    if(!conn_init(selector, socks_fd)) {
+    if(!conn_init(selector, socks_fd)){
         fprintf(stderr, "no se pudo registrar el proxy\n");
         goto finally;
     }
-    if(!mng_init(selector, mng_fd)) {
+    if(!mng_init(selector, mng_fd)){
         goto finally;
     }
 
@@ -167,12 +162,12 @@ main(int argc, char **argv) {
     fprintf(stderr, "administración en %s\n",
             addr_to_str((struct sockaddr *)&mng_addr, str, sizeof(str)));
 
-    if(serve(selector)) {
+    if(serve(selector)){
         ret = EXIT_SUCCESS;
     }
 
 finally:
-    if(selector != NULL) {
+    if(selector != NULL){
         // 1. Nadie más notifica. 2. Se cierra todo lo que usa el selector. 3. El selector.
         resolver_destroy();
         conn_stop_accepting();
@@ -182,10 +177,10 @@ finally:
         selector_destroy(selector);
         selector_close();
     }
-    if(socks_fd != -1) {
+    if(socks_fd != -1){
         close(socks_fd);
     }
-    if(mng_fd != -1) {
+    if(mng_fd != -1){
         close(mng_fd);
     }
     // Al final: el cierre de las conexiones todavía escribe en el registro.

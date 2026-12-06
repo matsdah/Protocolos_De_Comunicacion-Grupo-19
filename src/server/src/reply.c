@@ -28,9 +28,8 @@
 #define REPLY_IPV4_LEN (4 + 4 + 2)
 #define REPLY_IPV6_LEN (4 + 16 + 2)
 
-enum socks_reply
-reply_from_errno(int err) {
-    switch(err) {
+enum socks_reply reply_from_errno(int err){
+    switch(err){
         case ECONNREFUSED:
         case ECONNRESET:
             return SOCKS_REPLY_CONNECTION_REFUSED;
@@ -53,9 +52,8 @@ reply_from_errno(int err) {
     }
 }
 
-enum socks_reply
-reply_from_gai(int err) {
-    switch(err) {
+enum socks_reply reply_from_gai(int err){
+    switch(err){
         case EAI_NONAME:
             // el nombre no existe
             return SOCKS_REPLY_HOST_UNREACHABLE;
@@ -73,38 +71,37 @@ reply_from_gai(int err) {
     }
 }
 
-bool
-reply_marshall(buffer *b, enum socks_reply code, const struct sockaddr *bound) {
+bool reply_marshall(buffer *b, enum socks_reply code, const struct sockaddr *bound){
     // Las IPv4 mapeadas (::ffff:a.b.c.d) se informan como IPv4. Sin dirección, o
     // con una familia que no es IP, se informa 0.0.0.0:0, como ante un error.
     struct sockaddr_storage ss;
     sa_family_t family = AF_UNSPEC;
-    if(bound != NULL && addr_normalize(bound, &ss) != 0) {
+    if(bound != NULL && addr_normalize(bound, &ss) != 0){
         family = ss.ss_family;
     }
 
     const size_t len = family == AF_INET6 ? REPLY_IPV6_LEN : REPLY_IPV4_LEN;
     size_t room;
     uint8_t *ptr = buffer_write_ptr(b, &room);
-    if(room < len) {
+    if(room < len){
         return false;
     }
 
     ptr[0] = SOCKS_VERSION;
     ptr[1] = (uint8_t)code;
     ptr[2] = 0x00;
-    if(family == AF_INET6) {
+    if(family == AF_INET6){
         const struct sockaddr_in6 *in6 = (const struct sockaddr_in6 *)&ss;
         ptr[3] = SOCKS_ATYP_IPV6;
         memcpy(ptr + 4, &in6->sin6_addr, 16);
         // sin6_port ya está en orden de red, que es el que pide el RFC
         memcpy(ptr + 4 + 16, &in6->sin6_port, 2);
-    } else if(family == AF_INET) {
+    }else if(family == AF_INET){
         const struct sockaddr_in *in4 = (const struct sockaddr_in *)&ss;
         ptr[3] = SOCKS_ATYP_IPV4;
         memcpy(ptr + 4, &in4->sin_addr, 4);
         memcpy(ptr + 4 + 4, &in4->sin_port, 2);
-    } else {
+    }else{
         ptr[3] = SOCKS_ATYP_IPV4;
         memset(ptr + 4, 0, 4 + 2);
     }

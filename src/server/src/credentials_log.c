@@ -16,19 +16,16 @@
 
 static struct log_buffer file = { .fd = -1 };
 
-bool
-credentials_log_init(const char *path) {
+bool credentials_log_init(const char *path){
     return log_buffer_open(&file, path, 0600, true);
 }
 
-void
-credentials_log_destroy(void) {
+void credentials_log_destroy(void){
     log_buffer_close(&file);
 }
 
-void
-credentials_log_write(const struct access_info *conn, const char *protocol,
-                      const char *user, const char *pass, bool accepted) {
+void credentials_log_write(const struct access_info *conn, const char *protocol, const char *user,
+                           const char *pass, bool accepted){
     struct log_buffer_line l = { .len = 0 };
     char ts[LOG_TIMESTAMP_MAX];
     char client[ADDR_STR_MAX];
@@ -45,10 +42,10 @@ credentials_log_write(const struct access_info *conn, const char *protocol,
     // 4: origen del cliente
     log_buffer_put(&l, "\t%s\t", client);
     // 5: destino pedido por nombre, o '-' si pidió una IP
-    if(conn->fqdn != NULL) {
+    if(conn->fqdn != NULL){
         log_buffer_put_escaped(&l, conn->fqdn);
         log_buffer_put(&l, ":%u", (unsigned)conn->dst_port);
-    } else {
+    }else{
         log_buffer_put(&l, "-");
     }
     // 6: IP de destino
@@ -64,7 +61,6 @@ credentials_log_write(const struct access_info *conn, const char *protocol,
     log_buffer_append_line(&file, &l);
 }
 
-void
-credentials_log_flush(void) {
+void credentials_log_flush(void){
     log_buffer_flush(&file);
 }
