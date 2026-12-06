@@ -110,7 +110,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
   - [x] Origen y scripts de los escenarios 5 (backpressure) y 6 (DNS lento): `test/stress/origen.py`, `escenarios.py` y `escenarios.sh`
   - [ ] Correr los escenarios (el proxy ya hace túneles) y registrar lo del §6 del plan:
     - [x] Escenarios 5 y 6 con fases de 30 s (validan el arnés; evidencia en las auditorías del paso 6a)
-    - [ ] Escenarios 5 y 6: las cinco corridas finales de 2 a 3 minutos, con calentamiento (regla 7 del plan)
+    - [ ] Escenarios 5 y 6: las cinco corridas finales de 2 a 3 minutos, con calentamiento (regla 7 del plan): `test/stress/corridas-finales.sh`
     - [ ] Escenarios 1 a 4 y 7 con JMeter
   - [ ] Acordar con Santi la herramienta del escenario 6: el plan (§5 de `pruebas-de-carga.md`) dice "JMeter + script" y `test/stress/README.md` dice que el 5 y el 6 van solo con scripts
 - [ ] Preparar casos de prueba propios para la demo (§3)

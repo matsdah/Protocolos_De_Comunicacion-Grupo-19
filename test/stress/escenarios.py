@@ -31,6 +31,18 @@ escenario solo puede dar OK si la carga que declara se ejerció de verdad (R-52)
     anticipada en el diseño.
   Además, socks5d tiene que terminar con código 0 al final (R-54).
 
+Cada fase informa n, errores, p50, p95, p99 y máximo; el criterio usa el p99. Antes y después de
+cada escenario se registra lo del §6 de pruebas-de-carga.md: CPU (utime + stime) y VmRSS de cada
+proceso (proxy, generador, origen y DNS), descriptores del proxy, métricas de la administración,
+`ss -s` y los contadores de `nstat` de la cola de accept (si las herramientas existen; si no, "no
+disponible"). Alcance: la CPU es la del escenario completo, incluida su línea base directa (R-58).
+
+Con --calentamiento S, antes de cada escenario se hacen S segundos de ecos directos y S por el proxy
+que se descartan, y se espera que el proxy vuelva a 0 conexiones: calienta los procesos que se van a
+medir, que son propios de esta corrida (R-58). Si el calentamiento tiene errores o el proxy no vuelve
+a 0 conexiones en 30 s, ese escenario no se mide (su línea base estaría corrida) y da FALLA, con el
+diagnóstico en el JSON (R-59).
+
 Salida: los criterios, una línea por medición, "RESULTADO <escenario>: OK|FALLA" y un JSON con
 todo en --out. Código 0 si todos los escenarios pedidos pasan; 1 si alguno falla; 2 si no se pudo
 empezar.
@@ -121,11 +133,16 @@ def dns_server(ready_path, delay):
 
 # ---- Medición --------------------------------------------------------------------------
 
-def p99(samples):
+def percentile(samples, q):
+    """Percentil q (0..1) por rango: el valor en la posición int(q * n) de las muestras ordenadas."""
     if not samples:
         return None
     s = sorted(samples)
-    return s[min(len(s) - 1, int(0.99 * len(s)))]
+    return s[min(len(s) - 1, int(q * len(s)))]
+
+
+def p99(samples):
+    return percentile(samples, 0.99)
 
 
 def summary(samples, errors, expected=None):
@@ -136,8 +153,96 @@ def summary(samples, errors, expected=None):
         out["tasa_ok"] = len(samples) >= RATE_MIN * expected
     if samples:
         out.update({"p50_ms": round(statistics.median(samples), 2),
+                    "p95_ms": round(percentile(samples, 0.95), 2),
                     "p99_ms": round(p99(samples), 2), "max_ms": round(max(samples), 2)})
     return out
+
+
+# ---- Lo que pide registrar el §6 de pruebas-de-carga.md, antes y después de cada escenario -----
+
+def cpu_seconds(pid):
+    """utime + stime del proceso, en segundos (lo mismo que mide pidstat)."""
+    with open("/proc/%d/stat" % pid) as f:
+        fields = f.read().rsplit(")", 1)[1].split()
+    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+
+
+def tool_output(cmd):
+    """Salida de una herramienta del sistema, o "no disponible" si no está o falla."""
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return "no disponible"
+    return r.stdout.strip() if r.returncode == 0 else "no disponible (código %d)" % r.returncode
+
+
+def nstat_counters():
+    """TcpExtListenOverflows y TcpExtListenDrops del espacio de red (nstat -az), si nstat existe."""
+    out = tool_output(["nstat", "-az", "TcpExtListenOverflows", "TcpExtListenDrops"])
+    if out.startswith("no disponible"):
+        return out
+    vals = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].startswith("TcpExt"):
+            vals[parts[0]] = int(parts[1])
+    return vals
+
+
+def process_usage(pid):
+    """CPU (s) y VmRSS (B) de un proceso; None si ya no existe."""
+    try:
+        return {"cpu_s": cpu_seconds(pid), "vmrss_B": rss_bytes(pid)}
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def system_snapshot(proxy, pids):
+    """§6: CPU y memoria de cada proceso (proxy, generador, origen, DNS), descriptores del proxy,
+    métricas, sockets y cola de accept. El generador es este proceso: sus clientes son corutinas."""
+    procs = {"proxy": proxy.proc.pid, "generador": os.getpid()}
+    procs.update(pids)
+    return {"t": time.monotonic(), "procesos": {k: process_usage(v) for k, v in procs.items()},
+            "descriptores": proxy.fds(), "metricas": proxy.metrics(),
+            "ss_s": tool_output(["ss", "-s"]), "nstat": nstat_counters()}
+
+
+def system_record(before, after):
+    wall = after["t"] - before["t"]
+    cpu = {}
+    for name, b in before["procesos"].items():
+        a = after["procesos"].get(name)
+        if b is None or a is None:
+            cpu[name] = None
+            continue
+        used = a["cpu_s"] - b["cpu_s"]
+        cpu[name] = {"cpu_s": round(used, 2), "cpu_pct": round(100 * used / wall, 1) if wall > 0 else None,
+                     "vmrss_max_B": max(a["vmrss_B"], b["vmrss_B"])}
+    return {"alcance": "escenario completo, incluida la línea base directa", "duracion_s": round(wall, 1),
+            "cpu_por_proceso": cpu,
+            "antes": {k: v for k, v in before.items() if k != "t"},
+            "despues": {k: v for k, v in after.items() if k != "t"}}
+
+
+async def warm_up(a, proxy, ports):
+    """Ecos que se descartan (R-58): calientan el proxy, el origen y el generador de esta corrida."""
+    if not a.calentamiento:
+        return None
+    d = await echo_phase(False, proxy.port, ports["eco"], a.ecos, a.calentamiento, a.periodo)
+    v = await echo_phase(True, proxy.port, ports["eco"], a.ecos, a.calentamiento, a.periodo)
+    base = await asyncio.get_running_loop().run_in_executor(None, lambda: sc.wait_for(
+        lambda: proxy.metrics()["conns_current"] == 0, 30))
+    warm = {"segundos_por_fase": a.calentamiento, "directo": summary(d["lat"], d["errores"]),
+            "por_el_proxy": summary(v["lat"], v["errores"]), "volvio_a_0_conexiones": base}
+    why = []
+    if not base:
+        why.append("el proxy no volvió a 0 conexiones en 30 s (conns_current %s)"
+                   % proxy.metrics()["conns_current"])
+    for k in ("directo", "por_el_proxy"):
+        if warm[k]["errores"] or not warm[k]["n"]:
+            why.append("ecos %s: %d, con %d errores" % (k, warm[k]["n"], warm[k]["errores"]))
+    warm["valido"], warm["motivos"] = not why, why
+    return warm
 
 
 def phase_ok(s):
@@ -508,14 +613,36 @@ def environment(server, root):
     return info
 
 
-async def run(a, proxy, ports, buf_size):
+def print_cpu(rec):
+    parts = ["%s %s" % (k, "-" if v is None else "%.1f %%" % v["cpu_pct"]) for k, v in rec["cpu_por_proceso"].items()]
+    print("  sistema (%s, %.0f s): CPU %s" % (rec["alcance"], rec["duracion_s"], ", ".join(parts)))
+
+
+async def run(a, proxy, ports, buf_size, pids):
     results, ok = {}, True
-    if a.escenario in ("5", "todo"):
-        o, r = await scenario5(a, proxy, ports, buf_size)
-        ok, results["escenario_5"] = ok and o, r
-    if a.escenario in ("6", "todo"):
-        o, r = await scenario6(a, proxy, ports)
-        ok, results["escenario_6"] = ok and o, r
+    for esc in ("5", "6"):
+        if a.escenario not in (esc, "todo"):
+            continue
+        warm = await warm_up(a, proxy, ports)
+        if warm is not None:
+            print("  calentamiento (%s s por fase, se descarta): directo %d ecos, por el proxy %d ecos"
+                  % (a.calentamiento, warm["directo"]["n"], warm["por_el_proxy"]["n"]), flush=True)
+            if not warm["valido"]:
+                # Medir sobre esta base daría una referencia corrida (el escenario 5 compara el cierre
+                # con las conexiones del principio): el escenario no se mide y falla (R-59).
+                print("  calentamiento FALLA: %s; el escenario %s no se mide" % ("; ".join(warm["motivos"]), esc))
+                print("RESULTADO %s: FALLA" % esc, flush=True)
+                ok, results["escenario_" + esc] = False, {"medido": False, "calentamiento": warm}
+                continue
+        before = system_snapshot(proxy, pids)
+        if esc == "5":
+            o, r = await scenario5(a, proxy, ports, buf_size)
+        else:
+            o, r = await scenario6(a, proxy, ports)
+        r["sistema"] = system_record(before, system_snapshot(proxy, pids))
+        r["calentamiento"] = warm
+        print_cpu(r["sistema"])
+        ok, results["escenario_" + esc] = ok and o, r
     return ok, results
 
 
@@ -530,6 +657,8 @@ def main():
     ap.add_argument("--no-leen", type=int, default=50, help="escenario 5: clientes que no leen")
     ap.add_argument("--consultas", type=int, default=64, help="escenario 6: nombres en vuelo")
     ap.add_argument("--demora", type=float, default=3.0, help="escenario 6: demora del DNS (s)")
+    ap.add_argument("--calentamiento", type=float, default=0,
+                    help="segundos de ecos que se descartan antes de cada escenario (R-58)")
     ap.add_argument("--out", help="carpeta para el JSON, access.log y la salida de socks5d")
     ap.add_argument("--dns-server", help=argparse.SUPPRESS)
     a = ap.parse_args()
@@ -578,7 +707,8 @@ def main():
             for line in proxy.admin("CONFIG").splitlines():
                 if line.startswith("buffer_size"):
                     buf_size = int(line.split()[1])
-            ok, results = asyncio.run(run(a, proxy, ports, buf_size))
+            ok, results = asyncio.run(run(a, proxy, ports, buf_size,
+                                          {"origen": origin.pid, "dns": procs[0].pid}))
         finally:
             code = proxy.stop()
         results["entorno"] = env

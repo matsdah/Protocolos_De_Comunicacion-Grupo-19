@@ -882,3 +882,48 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | `socks_open()` cierra el writer ante cualquier excepción del handshake, también la cancelación, antes de propagarla. |
 | Prueba que lo verifica | `control-cierre.py`: con la v7, "transportes sin cerrar: 1; el servidor vio el cierre: no"; con la v8, "0; sí". |
 | Estado | Resuelto. |
+
+## R-57 · El lote de corridas finales podía mezclar resultados de otros lotes y aprobar sin datos
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6b-3 v1 (sin publicar); lo corrige la v2, en `tony/paso6b/docs` |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6b-3 v1 |
+| Base y entorno | `1d2234c` + 6b-3 v1. No depende del entorno. |
+| Caso reproducible | (1) Volver a usar el mismo `--out`: la v1 conservaba las carpetas `corrida-*` del lote anterior y el resumen las leía todas (el auditor vio una corrida nueva de p95 12 ms y una vieja de 8 ms resumidas como "OK, 2 corridas, 10 ms"); si una corrida fallaba antes de escribir su JSON, el JSON anterior seguía contando. (2) Un `escenarios.json` con código 0 y `socks5d_salida: 0`, pero sin fases ni metadatos. |
+| Resultado esperado | Que un lote resuma exactamente sus corridas, y que una corrida sin las cinco fases medidas, o de otro commit o con otra carga, no pueda aprobar. |
+| Resultado obtenido | La v1 daba `RESULTADO: OK` en los dos casos. |
+| Decisión | `corridas-finales.sh` exige que `--out` no exista o esté vacío y escribe `lote.json` (commit, fecha, cantidad de corridas y parámetros, que pasa explícitos a cada corrida). `resumen-corridas.py` resume `corrida-1` … `corrida-N` del lote (otra carpeta no cuenta; una que falta es fallida) y valida cada una: código 0, `socks5d` con 0, las cinco fases con n, previstos, errores, p50, p95 y p99, y commit y parámetros iguales a los del lote. Las medianas usan solo las corridas válidas. |
+| Prueba que lo verifica | `paso6b3-controles.sh` r2: reutilizar el directorio da código 2; con la v1 del resumen, un JSON sin fases, una corrida de otro commit o con otra carga y una carpeta de otro lote dan `OK`; con la v2, `FALLA` y el motivo. |
+| Estado | Resuelto. |
+
+## R-58 · El resumen de las corridas perdía el p50, y la CPU y el calentamiento no medían lo que parecían
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6b-3 v1 (sin publicar); lo corrige la v2 |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6b-3 v1 |
+| Base y entorno | `1d2234c` + 6b-3 v1. |
+| Caso reproducible | El `resumen.md` de la v1; el registro del §6 en `escenarios.json`; la corrida de calentamiento de `corridas-finales.sh`. |
+| Resultado esperado | El p50 en el resumen (la regla 7 pide mediana); la CPU y la memoria de cada proceso que pide el §6 del diseño, con su alcance explícito; un calentamiento que caliente los procesos que se miden. |
+| Resultado obtenido | La tabla y el agregado solo tenían p95 y p99. La CPU era solo la del proxy, de todo el escenario (incluida la línea base directa), sin decirlo. El calentamiento era una corrida aparte: cada corrida arranca su propio proxy, origen y DNS, así que no calentaba nada de lo medido. |
+| Decisión | El resumen lleva p50, p95 y p99 por corrida y la mediana de los tres por fase. `escenarios.py` registra CPU y `VmRSS` del proxy, el generador (su propio proceso), el origen y el DNS, con `alcance: escenario completo, incluida la línea base directa`. `--calentamiento S` hace, antes de cada escenario, S segundos de ecos directos y S por el proxy que se descartan, y espera que el proxy vuelva a 0 conexiones; `corridas-finales.sh` lo usa en cada corrida (15 s por defecto) y ya no hace una corrida aparte. |
+| Prueba que lo verifica | `paso6b3-controles.sh` r2: en el JSON de una corrida, `calentamiento` con sus ecos, `cpu_por_proceso` con los cuatro procesos y `alcance`; en `resumen.md`, la columna p50 y la mediana de p50. |
+| Estado | Resuelto. |
+
+## R-59 · El resumen todavía aprobaba corridas vacías, el calentamiento fallido no frenaba la medición y dos lanzadores podían tomar el mismo directorio
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6b-3 v2 (sin publicar); lo corrige la v3, en `tony/paso6b/docs` |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6b-3 v2 |
+| Base y entorno | `1d2234c` + 6b-3 v2. No depende del entorno. |
+| Caso reproducible | (1) Una corrida con `codigo` 0 y `escenarios.json` igual a `{}`; un `lote.json` con `corridas: 0`; un p95 `Infinity`. (2) Un calentamiento que termina con el proxy sin volver a 0 conexiones. (3) Dos lanzadores con el mismo `--out` vacío al mismo tiempo. |
+| Resultado esperado | (1) Que esas corridas no sean válidas y que un lote pida un entero positivo de corridas. (2) Que el escenario no se mida sobre una base corrida y la corrida falle. (3) Que solo uno de los dos lanzadores use el directorio. |
+| Resultado obtenido | (1) La v2 contaba `{}` como válida (sus comprobaciones dependían de que el JSON no estuviera vacío), daba `OK` con `corridas: 0` y llevaba `Infinity` a la mediana. (2) La v2 medía los dos escenarios y daba éxito; en el 5, el cierre se compara con las conexiones del principio. (3) Los dos podían ver el directorio vacío antes de que alguno escribiera `lote.json`. |
+| Decisión | (1) El resumen corre todas las comprobaciones siempre; un JSON vacío o que no es un objeto no es una corrida; cada fase exige n, previstos y errores enteros (n > 0, errores 0) y p50, p95 y p99 numéricos y finitos; `lote.json` tiene que pedir un entero positivo (si no, código 2). (2) Si el calentamiento tiene errores o el proxy no vuelve a 0 conexiones en 30 s, el escenario no se mide, da FALLA y el diagnóstico queda en el JSON. (3) El lanzador reserva el directorio con `mkdir DIR/.reserva`, que es atómico, antes de escribir nada. |
+| Prueba que lo verifica | `paso6b3-controles.sh` r3: corrida `{}`, lote con 0 corridas y p95 `Infinity`: la v2 da `OK` y la v3 no; con un proxy que no descuenta las conexiones cerradas, la v2 mide y da `OK` y la v3 no mide y da `FALLA`; seis lanzadores en paralelo sobre el mismo directorio: uno sigue y cinco salen con 2. |
+| Estado | Resuelto. |

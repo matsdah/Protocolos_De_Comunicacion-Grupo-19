@@ -123,8 +123,35 @@ tener 0 errores y al menos el 90 % de los ecos previstos (clientes × duración 
 | 6 · DNS lento | los mismos ecos, 30 s sin DNS (fase A) y 30 s con 64 pedidos por nombre de 3 s en vuelo (fase B) | Carga: en cada muestra de la fase B, al menos una consulta lenta en vuelo en el DNS y al menos la mitad de los pedidos por nombre esperando; pedidos por nombre sin errores, al menos uno completado y ninguno pendiente al vencer el drenaje (3 × demora + 30 s). p99 de B ≤ p99 de A + 100 ms y ≤ p99 directo + 100 ms. Informativo: cuánto espera un nombre con el pool lleno |
 
 Las corridas de 30 s por fase sirven para verificar el arnés. Para el informe, el diseño pide
-calentamiento y cinco corridas de 2 a 3 minutos (`--duracion 150`, por ejemplo), informando mediana,
-p95, p99 y errores ([pruebas-de-carga.md](../../docs/pruebas-de-carga.md), §2, regla 7).
+calentamiento y cinco corridas de 2 a 3 minutos, informando mediana, p95, p99 y errores
+([pruebas-de-carga.md](../../docs/pruebas-de-carga.md), §2, regla 7):
+
+```sh
+make clean && make CFLAGS="-O2 -g"
+test/stress/corridas-finales.sh --out resultados/lote-1     # ~95 min: 5 corridas de 150 s por fase
+```
+
+- **Un directorio por lote** (R-57): `--out` tiene que no existir o estar vacío, y se reserva de forma
+  atómica (`mkdir --out/.reserva`): si dos lanzadores usan el mismo, uno sale con 2 (R-59). Ahí quedan
+  `lote.json` (commit, fecha y parámetros) y `corrida-1` … `corrida-5`, cada una con su `escenarios.json`.
+- **Calentamiento dentro de cada corrida** (R-58): antes de cada escenario, 15 s de ecos directos y 15 s
+  por el proxy que se descartan, y se espera que el proxy vuelva a 0 conexiones. Cada corrida arranca
+  sus procesos, así que un calentamiento aparte no los calentaría. Si el calentamiento tiene errores o
+  el proxy no vuelve a 0 conexiones en 30 s, ese escenario no se mide y la corrida falla (R-59).
+- **Resumen** (`resumen-corridas.py`, `resumen.md` y `resumen.json`): exactamente las corridas del lote.
+  Una corrida es válida si terminó con código 0, `socks5d` con 0, tiene las cinco fases con n,
+  previstos y errores enteros (n > 0, 0 errores) y p50, p95 y p99 numéricos y finitos, y su commit y su
+  carga son los del lote; si no, queda marcada con el motivo y el código de salida es 1. Un
+  `lote.json` que no pide un entero positivo de corridas no es un lote (código 2, R-59). Una fila por corrida y fase, y la mediana de p50, p95 y p99 por
+  fase sobre las corridas válidas. El criterio de aprobación sigue siendo el p99.
+
+Lo que pide el §6 del diseño se registra antes y después de cada escenario: CPU (`utime` + `stime` de
+`/proc/<pid>/stat`, lo mismo que mide `pidstat`) y `VmRSS` de cada proceso (proxy, generador, origen y
+DNS), descriptores del proxy, las métricas de la administración, `ss -s` y los contadores
+`TcpExtListenOverflows` y `TcpExtListenDrops` de `nstat`. **Alcance de la CPU:** es la del escenario
+completo, incluida su línea base directa; sirve para ver quién trabaja (proxy, generador u origen), no
+para medir el proxy en una sola fase. `ss` y `nstat` vienen con `iproute2`; si no están, el JSON dice
+"no disponible".
 
 A diferencia de los planes de JMeter, generador, proxy y origen comparten un espacio de red y no hay
 `netem` (R-47): estos dos escenarios miden el aislamiento entre túneles dentro del proxy, no la red,
