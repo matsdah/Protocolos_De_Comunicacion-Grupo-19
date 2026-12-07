@@ -11,7 +11,7 @@
 #define CEILING 600
 
 static void setup(void){
-    const struct socks5args args = { .disectors_enabled = true };
+    const struct socks5args args = { 0 };
     config_init(&args, CEILING);
 }
 
@@ -52,7 +52,6 @@ START_TEST(test_defaults){
     ck_assert_uint_eq(c->buffer_size, 16 * 1024);
     ck_assert_uint_eq(c->max_clients, CEILING);
     ck_assert(!c->allow_no_auth);
-    ck_assert(c->dissectors_enabled);
 }
 END_TEST
 
@@ -63,7 +62,7 @@ START_TEST(test_foreach_lists_every_option){
     const char *expected[] = {
         "handshake_timeout_ms", "dns_timeout_ms", "connect_attempt_timeout_ms",
         "connect_total_timeout_ms", "idle_timeout_ms", "buffer_size", "max_clients",
-        "allow_no_auth", "dissectors_enabled",
+        "allow_no_auth",
     };
     const size_t n = sizeof(expected) / sizeof(expected[0]);
     ck_assert_uint_eq(s.n, n);
@@ -78,7 +77,6 @@ START_TEST(test_foreach_formats_values){
     ck_assert_str_eq(shown("buffer_size"), "16384");
     ck_assert_str_eq(shown("max_clients"), "600");
     ck_assert_str_eq(shown("allow_no_auth"), "false");
-    ck_assert_str_eq(shown("dissectors_enabled"), "true");
 }
 END_TEST
 
@@ -184,11 +182,10 @@ END_TEST
 
 START_TEST(test_init_resets){
     ck_assert_int_eq(config_set("buffer_size", "4096"), CONFIG_OK);
-    const struct socks5args args = { .disectors_enabled = false };
+    const struct socks5args args = { 0 };
     config_init(&args, 100);
     ck_assert_uint_eq(config_get()->buffer_size, 16 * 1024);
     ck_assert_uint_eq(config_get()->max_clients, 100);
-    ck_assert(!config_get()->dissectors_enabled);
     // El tope nuevo se aplica a SET.
     ck_assert_int_eq(config_set("max_clients", "101"), CONFIG_OUT_OF_RANGE);
 }

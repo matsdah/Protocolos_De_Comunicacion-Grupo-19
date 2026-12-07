@@ -82,18 +82,13 @@ export SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto
 | `-L <dir>` | Dirección de la administración: una IP concreta, no `0.0.0.0` ni `::` | `127.0.0.1` |
 | `-P <puerto>` | Puerto de la administración | `8080` |
 | `-u <user>:<pass>` | Usuario del proxy (hasta 10) | – |
-| `-N` | Deshabilita los disectores de credenciales | habilitados |
 | `-h`, `-v` | Ayuda y versión | – |
 
 Las credenciales del administrador se leen de `SOCKS5_ADMIN_USER` y `SOCKS5_ADMIN_PASS` (no de la
 línea de comandos, donde quedarían visibles en `ps`). Si faltan, el servidor no arranca.
 
-Archivos que escribe en el directorio actual:
-
-| Archivo | Contenido | Formato |
-|---------|-----------|---------|
-| `access.log` | Un registro por acceso: quién se conectó a dónde y cuándo | `docs/contratos.md` §8 |
-| `credentials.log` | Credenciales POP3 capturadas (permisos `0600`) | `docs/contratos.md` §8 |
+Escribe `access.log` en el directorio actual: un registro por acceso, con quién se conectó a dónde y
+cuándo. El formato está en `docs/contratos.md` §8.
 
 ### Cliente de administración
 

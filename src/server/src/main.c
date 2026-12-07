@@ -18,7 +18,6 @@
 #include "clock.h"
 #include "config.h"
 #include "conn.h"
-#include "credentials_log.h"
 #include "fd_limits.h"
 #include "listener.h"
 #include "metrics.h"
@@ -89,7 +88,6 @@ static bool serve(fd_selector s, int *socks_fd, int *mng_fd){
         conn_tick(now);
         mng_tick(now);
         access_log_flush();
-        credentials_log_flush();
 
         if(stop_requests > 0 && !stopping){
             // Primero se desregistran (los módulos), después se cierran (main es el dueño).
@@ -138,11 +136,6 @@ int main(int argc, char **argv){
 
     if(!access_log_init(CONFIG_ACCESS_LOG_PATH)){
         perror(CONFIG_ACCESS_LOG_PATH);
-        goto finally;
-    }
-
-    if(!credentials_log_init(CONFIG_CREDENTIALS_LOG_PATH)){
-        perror(CONFIG_CREDENTIALS_LOG_PATH);
         goto finally;
     }
 
@@ -229,7 +222,6 @@ finally:
     }
 
     // Al final: el cierre de las conexiones todavía escribe en el registro.
-    credentials_log_destroy();
     access_log_destroy();
     users_destroy();
 

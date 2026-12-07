@@ -26,7 +26,6 @@ Cada decisión se puede revisar: si cambia, se edita acá en el mismo commit que
 | 16 | Métricas | Definiciones propias; JMeter para medir desde afuera |
 | 17 | Registro de acceso | `access.log`, una línea al conectar y otra al cerrar |
 | 18 | Usuarios | ASCII imprimible; en memoria |
-| 19 | Detección de POP3 (segunda entrega) | Por puerto de destino: 110 |
 | 20 | Máximo de clientes | (límite de descriptores − 128) / 2; 5056 con 10240 |
 | 21 | Umbral de p99 en pruebas de carga | 0 errores y p99 ≤ línea base + 100 ms |
 | 22 | Cierre tras un error | Estado `LINGER`: cerrar escritura y descartar lo que llegue |
@@ -286,14 +285,6 @@ las líneas perdidas.
   todo el proxy. Con un disco local no se nota; en el disco de Windows desde WSL llegó a ~1 s
   (R-61).
 
-**POP3 (19, segunda entrega).** Se analizan solo las conexiones cuyo puerto de destino es el 110. En
-ellas se buscan `USER` y `PASS` y se mira si el servidor respondió `+OK` o `-ERR`, para registrar si
-las credenciales eran válidas. Un comando puede llegar partido en varias lecturas. `-N` lo desactiva.
-- *Motivo:* costo casi nulo para el resto del tráfico y menor complejidad.
-- *Descartado:* detectar por contenido (saludo `+OK`). Ve otros puertos, pero inspecciona el inicio de
-  todas las conexiones y puede confundirse con protocolos que saludan igual.
-- *Limitación:* no se detecta POP3 en otro puerto. Tampoco STLS ni POP3S, que van cifrados.
-
 **Umbral de p99 (21).** El p99 es el tiempo dentro del cual se respondió el 99 % de los pedidos. Un
 escalón se aprueba con 0 errores y p99 ≤ línea base + 100 ms. Detalle en
 [pruebas-de-carga.md](pruebas-de-carga.md), §5.
@@ -306,7 +297,6 @@ No bloquean la estructura.
 [protocolo-mng.txt](protocolo-mng.txt), y el plazo y la cola del DNS se confirmaron (decisión 5).
 
 **Para consultar a la cátedra**
-- Fecha límite y significado de "segunda entrega" (¿recuperatorio u obligatoria?).
 - Si falta el parche `0002`.
 - Plataforma donde se corrige.
 - Si `check` requiere aprobación.

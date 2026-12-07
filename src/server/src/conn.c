@@ -519,7 +519,6 @@ static void conn_free(struct conn *c){
     count--;
 
     connect_ctx_destroy(&c->connect);
-    dissector_destroy(c->dissector);
     free(c->raw[DIR_C2O]);
     free(c->raw[DIR_O2C]);
     free(c);

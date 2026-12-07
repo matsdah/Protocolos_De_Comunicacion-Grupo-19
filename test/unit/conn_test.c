@@ -264,7 +264,7 @@ static void setup(void){
     selector = selector_new(1024);
     ck_assert_ptr_nonnull(selector);
 
-    const struct socks5args args = { .disectors_enabled = false };
+    const struct socks5args args = { 0 };
     config_init(&args, CLIENTS_CEILING);
 
     echo_listener = listen_loopback(&echo_addr);

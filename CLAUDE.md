@@ -30,7 +30,6 @@ make bin/stm_test && ./bin/stm_test          # un solo test
 CK_RUN_CASE="<caso>" ./bin/selector_test     # un solo caso de check
 make SAN=1           # ASan + UBSan (hacer `make clean` antes; lo mismo al cambiar CFLAGS)
 make check-headers   # cada header debe compilar solo
-make stubs           # lista los STUB(dueño) pendientes
 make clean
 test/integration/mng_test.sh                  # servidor + bin/client (después de make)
 test/integration/mng_proto_test.sh            # protocolo de administración con nc, sin bin/client
@@ -40,8 +39,8 @@ test/integration/signals_test.sh              # cierre con SIGTERM/SIGINT y segu
 ```
 
 Para ejecutar: el servidor **no arranca** sin `SOCKS5_ADMIN_USER` y `SOCKS5_ADMIN_PASS` en el entorno
-(credenciales del administrador; el cliente lee las mismas). Escribe `access.log` y `credentials.log` en
-el directorio actual: al probar a mano, correrlo desde un directorio temporal.
+(credenciales del administrador; el cliente lee las mismas). Escribe `access.log` en el directorio
+actual: al probar a mano, correrlo desde un directorio temporal.
 
 ```sh
 SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/socks5d -u juan:clave -P 9090
@@ -98,8 +97,8 @@ src/server ─► src/shared ─► src/lib
     (en el mismo selector, una respuesta pendiente por vez: mientras hay salida no lee) y `mng_cmd.c`
     interpreta líneas y arma respuestas sin sockets, así se prueba con `check`. Las respuestas del
     protocolo son ASCII (sin tildes): no usar `users_strerror()` en ellas.
-  - `access_log` y `credentials_log` escriben con `log_buffer` (buffer de 1 MiB volcado una vez por vuelta
-    del loop en `main.c`; los fallos de disco se cuentan con `metrics_log_lost`, nunca se reportan a quien
+  - `access_log` escribe con `log_buffer` (buffer de 1 MiB volcado una vez por vuelta del loop en
+    `main.c`; los fallos de disco se cuentan con `metrics_log_lost`, nunca se reportan a quien
     llama). Todo texto que venga de la red se escapa con `log_buffer_escape`.
 - `src/client/`: cliente de administración, un subcomando por invocación (`add-user`, `del-user`,
   `passwd`, `users`, `metrics`, `config`, `set`; decisión 8). El usuario nunca escribe el protocolo:
@@ -109,8 +108,8 @@ src/server ─► src/shared ─► src/lib
   2 (uso incorrecto) / 3 (sin sesión, plazo o respuesta mal formada).
 - `catedra/ejemplo/`: ejemplo original de la cátedra, solo referencia; no se compila.
 
-Los módulos pendientes tienen la macro `STUB(dueño)` y compilan con comportamiento mínimo. Solo queda
-`dissector` (POP3, segunda entrega: no aplica, el grupo va a la primera fecha).
+El grupo se presenta en la primera entrega: el disector de credenciales POP3 (punto 9 del enunciado,
+solo para la segunda) no se implementa, y no hay que agregar código ni documentación para él.
 
 ## Reglas que no son obvias
 
