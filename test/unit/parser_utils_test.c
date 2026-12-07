@@ -7,8 +7,7 @@
 
 #include "parser_utils.h"
 
-static void
-assert_eq(const unsigned type, const int c, const struct parser_event *e) {
+static void assert_eq(const unsigned type, const int c, const struct parser_event *e) {
     ck_assert_ptr_eq (0,    e->next);
     ck_assert_uint_eq(1,    e->n);
     ck_assert_uint_eq(type, e->type);
@@ -31,8 +30,7 @@ START_TEST(test_eq) {
 }
 END_TEST
 
-static Suite *
-suite(void) {
+static Suite *suite(void) {
     Suite *s;
     TCase *tc;
 
@@ -49,8 +47,7 @@ suite(void) {
 
 
 
-int
-main(void) {
+int main(void) {
     SRunner *sr = srunner_create(suite());
     // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);

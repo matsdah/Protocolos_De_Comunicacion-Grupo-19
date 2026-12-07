@@ -174,7 +174,7 @@ int getaddrinfo(const char *node, const char *service, const struct addrinfo *hi
     for(int k = 0; k < LIST_MAX && ips[k] != NULL; k++){
         *tail = fake_node(ips[k], port);
         if(*tail == NULL){
-            while(*res != NULL) {   // todavía no cuenta como lista viva
+            while(*res != NULL){    // todavía no cuenta como lista viva
                 struct addrinfo *next = (*res)->ai_next;
                 free(*res);
                 *res = next;

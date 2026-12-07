@@ -25,8 +25,7 @@
 #define ERROR_DEFAULT_MSG "something failed"
 
 /** retorna una descripción humana del fallo */
-const char *
-selector_error(const selector_status status) {
+const char *selector_error(const selector_status status) {
     const char *msg;
     switch(status) {
         case SELECTOR_SUCCESS:
@@ -51,8 +50,7 @@ selector_error(const selector_status status) {
 }
 
 
-static void
-wake_handler(const int signal) {
+static void wake_handler(const int signal) {
     (void)signal;
     // nada que hacer. está solo para interrumpir la espera
 }
@@ -61,8 +59,7 @@ wake_handler(const int signal) {
 static struct selector_init conf;
 static sigset_t emptyset, blockset;
 
-selector_status
-selector_init(const struct selector_init  *c) {
+selector_status selector_init(const struct selector_init  *c) {
     memcpy(&conf, c, sizeof(conf));
 
     // inicializamos el sistema de comunicación entre threads y el selector
@@ -97,8 +94,7 @@ finally:
     return ret;
 }
 
-selector_status
-selector_close(void) {
+selector_status selector_close(void) {
     // Nada para liberar.
     // TODO(juan): podriamos reestablecer el handler de la señal.
     return SELECTOR_SUCCESS;
@@ -173,8 +169,7 @@ struct fdselector {
  * determina el tamaño a crecer, generando algo de slack para no tener
  * que realocar constantemente.
  */
-static size_t
-next_capacity(const size_t n) {
+static size_t next_capacity(const size_t n) {
     unsigned bits = 0;
     size_t tmp = n;
     while(tmp != 0) {
@@ -191,8 +186,7 @@ next_capacity(const size_t n) {
     return tmp + 1;
 }
 
-static inline void
-item_init(struct item *item) {
+static inline void item_init(struct item *item) {
     item->fd = FD_UNUSED;
 }
 
@@ -200,8 +194,7 @@ item_init(struct item *item) {
  * inicializa los nuevos items. `last' es el indice anterior.
  * asume que ya está blanqueada la memoria.
  */
-static void
-items_init(fd_selector s, const size_t last) {
+static void items_init(fd_selector s, const size_t last) {
     assert(last <= s->fd_size);
     for(size_t i = last; i < s->fd_size; i++) {
         item_init(s->fds + i);
@@ -209,8 +202,7 @@ items_init(fd_selector s, const size_t last) {
 }
 
 /** dato del evento: fd y generación, para reconocer eventos de un registro anterior */
-static uint64_t
-event_data(const struct item *item) {
+static uint64_t event_data(const struct item *item) {
     return ((uint64_t)item->generation << 32) | (uint32_t)item->fd;
 }
 
@@ -219,8 +211,7 @@ event_data(const struct item *item) {
  * EPOLLERR y EPOLLHUP llegan aunque no se pidan, y el loop giraría sin parar.
  * Es por nivel, como select.
  */
-static selector_status
-items_update_epoll(fd_selector s, struct item *item) {
+static selector_status items_update_epoll(fd_selector s, struct item *item) {
     const fd_interest want = item->interest & (OP_READ | OP_WRITE);
 
     if(want == OP_NOOP) {
@@ -250,8 +241,7 @@ items_update_epoll(fd_selector s, struct item *item) {
  * Se asegura de que `n' sea un número que la plataforma donde corremos lo
  * soporta
  */
-static selector_status
-ensure_capacity(fd_selector s, const size_t n) {
+static selector_status ensure_capacity(fd_selector s, const size_t n) {
     selector_status ret = SELECTOR_SUCCESS;
 
     const size_t element_size = sizeof(*s->fds);
@@ -296,8 +286,7 @@ ensure_capacity(fd_selector s, const size_t n) {
 }
 
 /** el plazo de selector_init en ms; una fracción de ms cuenta como uno entero */
-static int
-timeout_to_ms(const struct timespec *t) {
+static int timeout_to_ms(const struct timespec *t) {
     if(t->tv_sec < 0 || t->tv_nsec < 0) {
         return 0;
     }
@@ -305,8 +294,7 @@ timeout_to_ms(const struct timespec *t) {
     return ms > INT32_MAX ? INT32_MAX : (int)ms;
 }
 
-fd_selector
-selector_new(const size_t initial_elements) {
+fd_selector selector_new(const size_t initial_elements) {
     size_t size = sizeof(struct fdselector);
     fd_selector ret = malloc(size);
     if(ret != NULL) {
@@ -327,8 +315,7 @@ selector_new(const size_t initial_elements) {
     return ret;
 }
 
-void
-selector_destroy(fd_selector s) {
+void selector_destroy(fd_selector s) {
     // lean ya que se llama desde los casos fallidos de _new.
     if(s != NULL) {
         if(s->fds != NULL) {
@@ -357,9 +344,8 @@ selector_destroy(fd_selector s) {
 
 #define INVALID_FD(fd)  ((fd) < 0 || (fd) >= ITEMS_MAX_SIZE)
 
-selector_status
-selector_register(fd_selector s, const int fd, const fd_handler *handler,
-                  const fd_interest interest, void *data) {
+selector_status selector_register(fd_selector s, const int fd, const fd_handler *handler,
+                                  const fd_interest interest, void *data) {
     selector_status ret = SELECTOR_SUCCESS;
     // 0. validación de argumentos
     if(s == NULL || INVALID_FD(fd) || handler == NULL) {
@@ -399,8 +385,7 @@ finally:
     return ret;
 }
 
-selector_status
-selector_unregister_fd(fd_selector s, const int fd) {
+selector_status selector_unregister_fd(fd_selector s, const int fd) {
     selector_status ret = SELECTOR_SUCCESS;
 
     if(NULL == s || INVALID_FD(fd) || (size_t)fd >= s->fd_size) {
@@ -434,8 +419,7 @@ finally:
     return ret;
 }
 
-selector_status
-selector_set_interest(fd_selector s, int fd, fd_interest i) {
+selector_status selector_set_interest(fd_selector s, int fd, fd_interest i) {
     selector_status ret = SELECTOR_SUCCESS;
 
     if(NULL == s || INVALID_FD(fd) || (size_t)fd >= s->fd_size) {
@@ -457,8 +441,7 @@ finally:
     return ret;
 }
 
-selector_status
-selector_set_interest_key(struct selector_key *key, fd_interest i) {
+selector_status selector_set_interest_key(struct selector_key *key, fd_interest i) {
     selector_status ret;
 
     if(NULL == key || NULL == key->s || INVALID_FD(key->fd)) {
@@ -474,8 +457,7 @@ selector_set_interest_key(struct selector_key *key, fd_interest i) {
  * El item del evento, o NULL si es viejo: el fd se desregistró, o se volvió a
  * registrar (otra generación) durante esta misma vuelta.
  */
-static struct item *
-event_item(fd_selector s, uint64_t data) {
+static struct item *event_item(fd_selector s, uint64_t data) {
     const uint32_t fd = (uint32_t)data;
     const uint32_t generation = (uint32_t)(data >> 32);
     if(fd >= s->fd_size) {
@@ -493,8 +475,7 @@ event_item(fd_selector s, uint64_t data) {
  * si hay ese interés. Antes de cada handler se vuelve a buscar el item, porque el
  * anterior pudo desregistrarlo o cambiar su interés.
  */
-static void
-handle_iteration(fd_selector s, int n) {
+static void handle_iteration(fd_selector s, int n) {
     struct selector_key key = {
         .s = s,
     };
@@ -529,8 +510,7 @@ handle_iteration(fd_selector s, int n) {
     }
 }
 
-static void
-handle_block_notifications(fd_selector s) {
+static void handle_block_notifications(fd_selector s) {
     struct selector_key key = {
         .s = s,
     };
@@ -560,8 +540,7 @@ handle_block_notifications(fd_selector s) {
 }
 
 
-selector_status
-selector_notify_block(fd_selector s, const int fd) {
+selector_status selector_notify_block(fd_selector s, const int fd) {
     selector_status ret = SELECTOR_SUCCESS;
 
     // TODO(juan): usar un pool
@@ -586,8 +565,7 @@ finally:
     return ret;
 }
 
-selector_status
-selector_select(fd_selector s) {
+selector_status selector_select(fd_selector s) {
     selector_status ret = SELECTOR_SUCCESS;
 
     const int n = epoll_pwait(s->epfd, s->events, EVENTS_MAX, s->timeout_ms, &emptyset);
@@ -606,8 +584,7 @@ finally:
     return ret;
 }
 
-int
-selector_fd_set_nio(const int fd) {
+int selector_fd_set_nio(const int fd) {
     int ret = 0;
     int flags = fcntl(fd, F_GETFL, 0);
     if(flags == -1) {

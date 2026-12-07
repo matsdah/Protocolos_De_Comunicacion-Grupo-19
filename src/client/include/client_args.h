@@ -4,7 +4,7 @@
 
 /**
  * client_args.h - línea de comandos del cliente de administración.
- * 
+ *
  *   client [-h] [-v] [-L dirección] [-P puerto] <subcomando> [operandos]
  *
  */
@@ -56,7 +56,7 @@ struct client_args {
 };
 
 /**
- * Interpreta argc/argv y valida los operandos antes de conectar. 
+ * Interpreta argc/argv y valida los operandos antes de conectar.
  * Ante -h o -v imprime y termina con 0.
  * Ante un error, explica por stderr y termina con CLIENT_EXIT_USAGE.
  */

@@ -142,7 +142,7 @@ int main(int argc, char **argv){
     struct sockaddr_storage socks_addr, mng_addr;
     char str[ADDR_STR_MAX]; /*Reserva buffer para la dirección más estoica posible*/
 
-    /* socks_fd es el flujo del trafico real del proxy estoico */ 
+    /* socks_fd es el flujo del trafico real del proxy estoico */
     if((socks_fd = listener_open(args.socks_addr, args.socks_port, &socks_addr)) == -1){
         fprintf(stderr, "proxy %s:%hu: %s\n", args.socks_addr, args.socks_port, strerror(errno));
         goto finally;

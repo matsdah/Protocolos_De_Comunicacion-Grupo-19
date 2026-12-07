@@ -123,7 +123,9 @@ solo para la segunda) no se implementa, y no hay que agregar código ni document
 - `users`, `metrics`, `access_log` y `config` no tienen locks: solo desde el hilo principal.
 - Estilo de código (formato, funciones, encabezados de archivo, includes, comentarios y tests) en
   `contratos.md` §12, "Estilo": firma de función en una línea y llave pegada (`if(x){`, `}else{`).
-  El código de la cátedra (`src/lib`, `args.c`/`args.h` y sus pruebas) conserva su formato.
+  En todo el código, también el de la cátedra, la definición de una función no se parte entre el
+  tipo de retorno y el nombre (`int main(void) {`, no `int` y `main(void) {` en dos líneas). Fuera de
+  eso, el código de la cátedra (`src/lib`, `args.c`/`args.h` y sus pruebas) conserva su formato.
 - Todo símbolo fuera de un header es `static`; los públicos llevan el prefijo del módulo. Ningún header
   puede llamarse como uno del sistema.
 - Plazos con `clock_now_ms()`; fechas de registros con `CLOCK_REALTIME`.

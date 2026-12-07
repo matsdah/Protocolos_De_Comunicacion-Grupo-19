@@ -897,7 +897,7 @@ static struct conn *resolving_conn(void){
 
     ck_assert_uint_eq(request_read_process(c), CONN_RESOLVING);
     ck_assert_ptr_nonnull(c->dns_job);
-    for(int i = 0; i < 100 && !dns_arrived; i++) {      // hasta 5 s: solo detecta un cuelgue
+    for(int i = 0; i < 100 && !dns_arrived; i++){       // hasta 5 s: solo detecta un cuelgue
         ck_assert_int_eq(selector_select(dns_selector), SELECTOR_SUCCESS);
     }
     ck_assert_msg(dns_arrived, "el aviso del resolver no llegó");

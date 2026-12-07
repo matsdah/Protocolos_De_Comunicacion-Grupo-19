@@ -79,8 +79,7 @@ END_TEST
 // callbacks de prueba
 static void *data_mark = (void *)0x0FF1CE;
 static unsigned destroy_count = 0;
-static void
-destroy_callback(struct selector_key *key) {
+static void destroy_callback(struct selector_key *key) {
     ck_assert_ptr_nonnull(key->s);
     ck_assert_int_ge(key->fd, 0);
     ck_assert_int_lt(key->fd, ITEMS_MAX_SIZE);
@@ -161,8 +160,7 @@ END_TEST
 
 #define WAIT_MS 50
 
-static fd_selector
-new_selector_sized(size_t initial) {
+static fd_selector new_selector_sized(size_t initial) {
     const struct selector_init c = {
         .signal         = SIGALRM,
         .select_timeout = { .tv_sec = 0, .tv_nsec = WAIT_MS * 1000 * 1000 },
@@ -173,20 +171,17 @@ new_selector_sized(size_t initial) {
     return s;
 }
 
-static fd_selector
-new_selector(void) {
+static fd_selector new_selector(void) {
     return new_selector_sized(INITIAL_SIZE);
 }
 
 /** pipe con un byte para leer: p[0] queda legible */
-static void
-readable_pipe(int p[2]) {
+static void readable_pipe(int p[2]) {
     ck_assert_int_eq(0, pipe(p));
     ck_assert_int_eq(1, write(p[1], "x", 1));
 }
 
-static int64_t
-now_ms(void) {
+static int64_t now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
@@ -386,8 +381,7 @@ static int         replacement_fd;
 static struct counts replacement_counts;
 static unsigned    killer_calls;
 
-static void
-close_fd(struct selector_key *key) {
+static void close_fd(struct selector_key *key) {
     close(key->fd);
 }
 
@@ -402,8 +396,7 @@ static const struct fd_handler replacement = {
 };
 
 /** El primero que se atiende desregistra (y cierra) al otro y ocupa su número. */
-static void
-kill_other(struct selector_key *key) {
+static void kill_other(struct selector_key *key) {
     if(killer_calls++ > 0) {
         return;     // sigue legible en las vueltas siguientes
     }
@@ -481,8 +474,7 @@ END_TEST
 static struct counts self_counts;
 static int           self_replacement = -1;
 
-static void
-replace_self(struct selector_key *key) {
+static void replace_self(struct selector_key *key) {
     const int old = key->fd;
     selector_unregister_fd(key->s, old);
     int sv[2];
@@ -528,8 +520,7 @@ END_TEST
 /** Registrar un fd alto agranda la tabla (realloc) en medio de la vuelta. */
 #define GROWN_FD 40
 
-static void
-grow_table(struct selector_key *key) {
+static void grow_table(struct selector_key *key) {
     struct counts *c = key->data;
     c->read++;
     ck_assert_int_eq(GROWN_FD, dup2(key->fd, GROWN_FD));
@@ -684,8 +675,7 @@ struct notifier {
     int         fd;
 };
 
-static void *
-notify_later(void *arg) {
+static void *notify_later(void *arg) {
     struct notifier *n = arg;
     nanosleep(&(struct timespec) { .tv_nsec = 20 * 1000 * 1000 }, NULL);
     selector_notify_block(n->s, n->fd);
@@ -727,8 +717,7 @@ START_TEST(test_notify_block_wakes_up) {
 }
 END_TEST
 
-static Suite *
-suite(void) {
+static Suite *suite(void) {
     Suite *s  = suite_create("nio");
     TCase *tc = tcase_create("nio");
 
@@ -760,8 +749,7 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void) {
     SRunner *sr = srunner_create(suite());
     // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);

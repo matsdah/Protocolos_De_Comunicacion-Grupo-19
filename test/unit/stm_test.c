@@ -20,20 +20,17 @@ struct data {
     unsigned i;
 };
 
-static void
-on_arrival(const unsigned state, struct selector_key *key) {
+static void on_arrival(const unsigned state, struct selector_key *key) {
     struct data *d = (struct data *)key->data;
     d->arrived[state] = true;
 }
 
-static void
-on_departure(const unsigned state,struct selector_key *key) {
+static void on_departure(const unsigned state,struct selector_key *key) {
     struct data *d = (struct data *)key->data;
     d->departed[state] = true;
 }
 
-static unsigned
-on_read_ready(struct selector_key *key) {
+static unsigned on_read_ready(struct selector_key *key) {
     struct data *d = (struct data *)key->data;
     unsigned ret;
 
@@ -45,8 +42,7 @@ on_read_ready(struct selector_key *key) {
     return ret;
 }
 
-static unsigned
-on_write_ready(struct selector_key *key) {
+static unsigned on_write_ready(struct selector_key *key) {
     return on_read_ready(key);
 }
 
@@ -124,8 +120,7 @@ START_TEST(test_buffer_misc) {
 }
 END_TEST
 
-static Suite *
-suite(void) {
+static Suite *suite(void) {
     Suite *s   = suite_create("nio_stm");
     TCase *tc  = tcase_create("nio_stm");
 
@@ -135,8 +130,7 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void) {
     SRunner *sr = srunner_create(suite());
     // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);

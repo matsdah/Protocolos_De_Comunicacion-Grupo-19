@@ -10,8 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static unsigned short
-port(const char *s) {
+static unsigned short port(const char *s) {
     char *end = 0;
     const long sl = strtol(s, &end, 10);
 
@@ -25,8 +24,7 @@ port(const char *s) {
     return (unsigned short)sl;
 }
 
-static void
-user(char *s, struct users *user) {
+static void user(char *s, struct users *user) {
     char *p = strchr(s, ':');
     if(p == NULL) {
         fprintf(stderr, "password not found\n");
@@ -39,15 +37,13 @@ user(char *s, struct users *user) {
     }
 }
 
-static void
-version(void) {
+static void version(void) {
     fprintf(stderr, "EstoiSocks version 0.0\n"
             "ITBA Protocolos de Comunicación 2026/2 -- Grupo 19\n"
             "Licencia: MIT (ver LICENSE)\n");
 }
 
-static void
-usage(const char *progname) {
+static void usage(const char *progname) {
     fprintf(stderr,
             "EstoiSocks: proxy SOCKSv5\n"
             "\n"
@@ -67,8 +63,7 @@ usage(const char *progname) {
     exit(1);
 }
 
-void
-parse_args(const int argc, char **argv, struct socks5args *args) {
+void parse_args(const int argc, char **argv, struct socks5args *args) {
     // Sobre todo para dejar en NULL los punteros de users.
     memset(args, 0, sizeof(*args));
 

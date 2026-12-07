@@ -317,8 +317,9 @@ Revisarlos: hay que poder defenderlos.
 ### Estilo
 
 Vale para el código del grupo (`src/server`, `src/client` y sus pruebas). El de la cátedra
-(`src/lib`, `args.c`, `args.h` y las pruebas de `src/lib`) conserva el formato anterior: firma en dos
-líneas y `) {`. Ejemplo de referencia: `src/server/src/users.c`.
+(`src/lib`, `args.c`, `args.h` y las pruebas de `src/lib`) conserva el resto de su formato (`) {`),
+pero también lleva la firma de cada función en una línea. Ejemplo de referencia:
+`src/server/src/users.c`.
 
 **Formato**
 - 4 espacios de sangría, sin tabs. Hasta 100 columnas. Sin espacios al final de las líneas.
