@@ -18,6 +18,9 @@
 #   ESC2_TASAS      túneles por segundo del escenario 2 ("50 100 200 400 800"; ídem)
 #   ESC3_PASOS      descargas del escenario 3 ("1 10 50 100 250 500")
 #   ESC7_DURACION   segundos del escenario 7 (3600)
+#   CONSULTA_S      plazo de cada consulta METRICS (5)
+#   DRENAJE_S       plazo total para confirmar conns_current 0 antes de parar el proxy (60)
+#   PARADA_S        plazo para que el proxy termine después de cada señal (30)
 
 set -eu
 
@@ -66,6 +69,9 @@ ESC1_PASOS=${ESC1_PASOS:-"100 250 500 1000 2000 4000"}
 ESC2_TASAS=${ESC2_TASAS:-"50 100 200 400 800"}
 ESC3_PASOS=${ESC3_PASOS:-"1 10 50 100 250 500"}
 ESC7_DURACION=${ESC7_DURACION:-3600}
+CONSULTA_S=${CONSULTA_S:-5}
+DRENAJE_S=${DRENAJE_S:-60}
+PARADA_S=${PARADA_S:-30}
 
 # Regla 3 de pruebas-de-carga.md §2: un core para el proxy y otros para origen y generador.
 CPU_PROXY=1
@@ -87,13 +93,12 @@ ns() {
     sh "$ST/netns.sh" "$@"
 }
 
+# metrics [PLAZO]: METRICS del proxy, con un plazo de PLAZO segundos (por defecto CONSULTA_S).
+# Sin respuesta, falla.
 metrics() {
     # shellcheck disable=SC2086
-    printf 'METRICS\n' | ns exec proxy env $ADMIN "$RAIZ/bin/client" 2>/dev/null
-}
-
-metric() {
-    metrics | awk -v k="$1" '$1 == k { print $2 }'
+    printf 'METRICS\n' | timeout "${1:-$CONSULTA_S}" sh "$ST/netns.sh" exec proxy env $ADMIN \
+        "$RAIZ/bin/client" 2>/dev/null
 }
 
 # Muestrea un proceso con observe.sh dentro del namespace donde corre. Sin la función ns: así $!
@@ -134,6 +139,8 @@ guardar() {
 PROXY_PID=
 ORIGEN_PID=
 
+# El lanzador hace exec hasta llegar a socks5d (netns.sh, ip netns exec, sh -c, env y taskset hacen
+# exec): su PID es el del proxy de esta corrida. Así las señales no le llegan a otro socks5d.
 arrancar_proxy() {
     dir=$1
     (cd "$dir" && exec sh "$ST/netns.sh" exec proxy env $ADMIN taskset -c "$CPU_PROXY" \
@@ -145,25 +152,110 @@ arrancar_proxy() {
         [ $i -le 50 ] || die "socks5d no arrancó (ver $dir/socks5d.out)"
         sleep 0.1
     done
-    PROXY_PID=$(pgrep -n -x socks5d)
+    [ "$(cat "/proc/$PROXY_LANZADOR/comm" 2>/dev/null)" = socks5d ] \
+        || die "el PID $PROXY_LANZADOR no es socks5d (ver $dir/socks5d.out)"
+    PROXY_PID=$PROXY_LANZADOR
+}
+
+# ---- Consultas y parada del proxy (R-63) -------------------------------------------------------
+# El proxy ya no corta las conexiones a los 5 s de la señal: espera a que terminen. Para que una
+# corrida defectuosa no cuelgue el lote, la parada tiene plazos propios y deja registrado qué pasó.
+
+# capturar DIR NOMBRE: guarda METRICS en DIR/metrics-NOMBRE.txt. Si no responde, lo anota en
+# DIR/consultas-fallidas.txt (resumen-jmeter.py no aprueba una corrida con consultas fallidas).
+capturar() {
+    metrics > "$1/metrics-$2.txt" \
+        || echo "metrics-$2: METRICS no respondió en ${CONSULTA_S} s" >> "$1/consultas-fallidas.txt"
+}
+
+# vivo PID: el proceso existe y no es un zombi (kill -0 también da bien con un zombi sin wait).
+vivo() {
+    [ -r "/proc/$1/stat" ] && [ "$(sed 's/^.*) //' "/proc/$1/stat" | cut -d' ' -f1)" != Z ]
+}
+
+# esperar_salida PID SEGUNDOS: 0 si el proceso terminó dentro del plazo.
+esperar_salida() {
+    i=0
+    while vivo "$1"; do
+        [ $i -lt $(($2 * 10)) ] || return 1
+        sleep 0.1
+        i=$((i + 1))
+    done
+}
+
+# drenar DIR: espera hasta DRENAJE_S a que METRICS confirme conns_current 0 (la última respuesta
+# queda en metrics-drenado.txt). Cada consulta tiene como plazo lo que queda del total, así que una
+# respuesta que llega después del límite no cuenta. Si no lo confirma, escribe drenado-fallido.txt
+# con el motivo.
+drenar() {
+    limite=$(($(date +%s) + DRENAJE_S))
+    motivo="no hubo tiempo para consultar"
+    while :; do
+        resta=$((limite - $(date +%s)))
+        [ "$resta" -gt 0 ] || break
+        plazo=$((resta < CONSULTA_S ? resta : CONSULTA_S))
+        if metrics "$plazo" > "$1/metrics-drenado.txt"; then
+            actual=$(awk '$1 == "conns_current" { print $2 }' "$1/metrics-drenado.txt")
+            [ "$actual" = 0 ] && return 0
+            motivo="conns_current ${actual:-ausente} en la última respuesta"
+        else
+            motivo="METRICS no respondió en ${plazo} s"
+        fi
+        [ $((limite - $(date +%s))) -gt 1 ] || break
+        sleep 1
+    done
+    echo "sin conns_current 0 confirmado en ${DRENAJE_S} s: $motivo" > "$1/drenado-fallido.txt"
+    return 1
+}
+
+# parar DIR: primera señal; si el proxy no termina en PARADA_S, la segunda; si tampoco, SIGKILL.
+# Las dos son SIGTERM: socks5d cuenta cualquier pedido de terminar, y SIGINT podría llegar ignorado
+# a un proceso lanzado en segundo plano. Deja el recorrido en parada.txt y el código de salida en
+# socks5d-salida.txt. Si ni SIGKILL lo termina en 5 s, no lo espera: lo anota, deja
+# PROXY_COLGADO=1 y retorna 1 (quien llama guarda la evidencia y termina el lote).
+PROXY_COLGADO=0
+parar() {
+    if ! vivo "$PROXY_PID"; then
+        echo "ya había terminado antes de la primera señal" > "$1/parada.txt"
+    elif kill -TERM "$PROXY_PID" 2>/dev/null && esperar_salida "$PROXY_PID" "$PARADA_S"; then
+        echo "primera señal" > "$1/parada.txt"
+    else
+        kill -TERM "$PROXY_PID" 2>/dev/null || true
+        if esperar_salida "$PROXY_PID" "$PARADA_S"; then
+            echo "segunda señal: no terminó en ${PARADA_S} s con la primera" > "$1/parada.txt"
+        else
+            kill -KILL "$PROXY_PID" 2>/dev/null || true
+            if ! esperar_salida "$PROXY_PID" 5; then
+                echo "SIGKILL: sigue vivo 5 s después de SIGKILL (PID $PROXY_PID); no se espera" \
+                    > "$1/parada.txt"
+                echo "sin código: el proceso no terminó" > "$1/socks5d-salida.txt"
+                PROXY_COLGADO=1
+                return 1
+            fi
+            echo "SIGKILL: no terminó en ${PARADA_S} s con ninguna de las dos señales" \
+                > "$1/parada.txt"
+        fi
+    fi
+    set +e
+    wait "$PROXY_LANZADOR"
+    echo $? > "$1/socks5d-salida.txt"
+    set -e
 }
 
 parar_proxy() {
     dir=$1
-    i=0
-    while [ "$(metric conns_current)" != 0 ] && [ $i -lt 30 ]; do
-        sleep 1
-        i=$((i + 1))
-    done
-    metrics > "$dir/metrics-drenado.txt" || true
-    ls "/proc/$PROXY_PID/fd" | wc -l > "$dir/fds-drenado.txt"
-    awk '/^VmRSS:/ { print $2 }' "/proc/$PROXY_PID/status" > "$dir/rss-drenado.txt"
-    kill -TERM "$PROXY_PID"
-    set +e
-    wait "$PROXY_LANZADOR"
-    echo $? > "$dir/socks5d-salida.txt"
-    set -e
+    drenar "$dir" || true
+    ls "/proc/$PROXY_PID/fd" 2>/dev/null | wc -l > "$dir/fds-drenado.txt"
+    awk '/^VmRSS:/ { print $2 }' "/proc/$PROXY_PID/status" > "$dir/rss-drenado.txt" 2>/dev/null \
+        || true
+    parar "$dir" || true
 }
+
+# colgado NOMBRE: si el proxy quedó sin terminar, el lote no sigue (la evidencia ya está en OUT).
+colgado() {
+    [ "$PROXY_COLGADO" = 0 ] || die "el proxy de $1 no terminó ni con SIGKILL (ver $OUT/$1)"
+}
+# ---- Fin de las consultas y la parada del proxy ------------------------------------------------
 
 # jmeter_corrida DIR PLAN directo|proxy [-Jprop=valor]...: una corrida de JMeter en el generador.
 jmeter_corrida() {
@@ -207,12 +299,12 @@ medir() {
         obs_cpu=$!
         if [ "$modo" = proxy ]; then
             arrancar_proxy "$dir"
-            metrics > "$dir/metrics-antes.txt"
+            capturar "$dir" antes
             ls "/proc/$PROXY_PID/fd" | wc -l > "$dir/fds-antes.txt"
             awk '/^VmRSS:/ { print $2 }' "/proc/$PROXY_PID/status" > "$dir/rss-antes.txt"
             obs_px=$(observar proxy "$PROXY_PID" "$dir/proxy.csv")
             jmeter_corrida "$dir" "$plan" "$modo" "$@"
-            metrics > "$dir/metrics-despues.txt"
+            capturar "$dir" despues
             parar_proxy "$dir"
             kill "$obs_px" 2>/dev/null || true
         else
@@ -220,6 +312,7 @@ medir() {
         fi
         kill "$obs_org" "$obs_cpu" 2>/dev/null || true
         guardar "$dir" "$nombre"
+        colgado "$nombre"
         # Que el TIME_WAIT de una corrida no le quite puertos a la siguiente.
         sleep 5
     done
@@ -274,7 +367,7 @@ esc7() {
     nucleos > "$d7/nucleos.csv" &
     obs_cpu=$!
     arrancar_proxy "$d7"
-    metrics > "$d7/metrics-antes.txt"
+    capturar "$d7" antes
     ls "/proc/$PROXY_PID/fd" | wc -l > "$d7/fds-antes.txt"
     awk '/^VmRSS:/ { print $2 }' "/proc/$PROXY_PID/status" > "$d7/rss-antes.txt"
     obs_px=$(observar proxy "$PROXY_PID" "$d7/proxy.csv")
@@ -285,10 +378,11 @@ esc7() {
     jmeter_corrida "$d7/cortos" tasa proxy -Jrate=50 -Jthreads=50 -Jrampup=10 \
         -Jduration="$((ESC7_DURACION - 10))"
     wait "$largos" || true
-    metrics > "$d7/metrics-despues.txt"
+    capturar "$d7" despues
     parar_proxy "$d7"
     kill "$obs_px" "$obs_org" "$obs_cpu" 2>/dev/null || true
     guardar "$d7" esc7
+    colgado esc7
 }
 
 limpiar() {

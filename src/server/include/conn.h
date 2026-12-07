@@ -137,7 +137,10 @@ struct conn {
 
 /** registra el socket pasivo, que sigue siendo de quien llama */
 bool conn_init(fd_selector s, int listener_fd);
-/** se puede llamar más de una vez */
+/**
+ * Deja de aceptar: saca el socket pasivo del selector, que sigue siendo de quien llama (main lo
+ * cierra). Se puede llamar más de una vez
+ */
 void conn_stop_accepting(void);
 /** atiende plazos vencidos. Una vez por vuelta */
 void conn_tick(int64_t now_ms);

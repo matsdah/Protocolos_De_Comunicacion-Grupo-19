@@ -47,6 +47,8 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [x] Timeouts para conexiones inactivas / handshakes colgados (plazos por estado en `conn.c`)
 - [ ] Pool de estructuras de conexión (ya presente en el ejemplo; opcional: hoy `conn.c` reserva cada conexión con `calloc`)
 - [x] Manejo de señales (SIGTERM/SIGINT → cierre limpio; ignorar SIGPIPE). Prueba: `test/integration/signals_test.sh`
+  - [x] Devolución de la cátedra (R-63): la primera señal cierra los dos sockets pasivos (rechazo en el acto) y espera, sin plazo global, a que terminen las conexiones SOCKS y las sesiones de administración; la segunda corta. `jmeter.sh` acota la parada y `resumen-jmeter.py` no aprueba un drenaje sin confirmar
+- [x] `-O2 -g` por defecto en el `Makefile` (devolución de la cátedra; es con lo que se midió)
 - [x] No cargar mensajes grandes en memoria; buffers de tamaño acotado (configurable)
 - [x] Pasar `valgrind` sin leaks ni accesos inválidos (`socks5d` con 500 clientes: `socks_test.sh` con `SOCKS_TEST_WRAPPER`)
 

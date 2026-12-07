@@ -5,12 +5,14 @@
 # make stubs        lista los stubs que quedan por implementar
 # make clean        borra los artefactos
 #
-# CFLAGS queda libre para el usuario: `make CFLAGS=-O2` no pisa los flags obligatorios.
+# Por defecto compila optimizado y con símbolos (-O2 -g), que es como se entrega y como se midió.
+# CFLAGS queda libre para el usuario: `make CFLAGS="-g -O0"` (para depurar) no pisa los flags
+# obligatorios.
 #
 # Los .c se descubren solos en cada carpeta: agregar un archivo no requiere tocar este Makefile.
 
 CC     := gcc
-CFLAGS ?= -g -O0
+CFLAGS ?= -O2 -g
 
 REQUIRED := -std=c11 -Wall -Wextra -pedantic -pthread -D_POSIX_C_SOURCE=200809L
 comma    := ,

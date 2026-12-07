@@ -39,22 +39,24 @@ la librería [check](https://libcheck.github.io/check/):
 
 ```sh
 sudo apt install build-essential pkg-config check
-make                # compila bin/socks5d y bin/client
+make                # compila bin/socks5d y bin/client (optimizado y con símbolos: -O2 -g)
 make test           # compila y corre los tests unitarios
 make SAN=1          # compila con ASan y UBSan (antes, make clean)
-make CFLAGS=-O2     # compila optimizado (antes, make clean)
+make CFLAGS="-g -O0"  # compila sin optimizar, para depurar con gdb (antes, make clean)
 make check-headers  # verifica que cada header compile solo
 make stubs          # lista lo que falta implementar
 make clean          # borra los artefactos
 ```
 
 Pruebas de integración (después de `make`). `socks_test.sh` necesita además `python3` y, para un
-caso, `curl`; si el sistema permite `unshare -rn --mount`, corre aislado con un DNS propio:
+caso, `curl`; si el sistema permite `unshare -rn --mount`, corre aislado con un DNS propio.
+`signals_test.sh` necesita `nc`, `curl` y `python3`:
 
 ```sh
 test/integration/mng_test.sh
 test/integration/mng_addr_test.sh              # -L en un comodín no arranca (R-11)
 test/integration/socks_test.sh                 # protocolo SOCKS y 500 clientes simultáneos
+test/integration/signals_test.sh               # cierre ordenado ante SIGTERM y SIGINT (~1 min)
 make clean && make SAN=1 && test/integration/socks_test.sh            # con ASan y UBSan
 SOCKS_TEST_WRAPPER="valgrind --error-exitcode=99 --leak-check=full --track-fds=yes" \
     test/integration/socks_test.sh                                      # bajo valgrind

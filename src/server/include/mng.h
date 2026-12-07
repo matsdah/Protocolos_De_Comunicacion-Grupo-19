@@ -19,8 +19,14 @@
  */
 bool mng_init(fd_selector s, int listener_fd);
 
-/** deja de aceptar sesiones. Las abiertas siguen. Se puede llamar más de una vez */
+/**
+ * Deja de aceptar sesiones: saca el socket pasivo del selector, que sigue siendo de quien
+ * llama (main lo cierra). Las abiertas siguen. Se puede llamar más de una vez
+ */
 void mng_stop_accepting(void);
+
+/** sesiones abiertas, autenticadas o no. El cierre ordenado espera a que lleguen a 0 */
+unsigned mng_count(void);
 
 /** cierra las sesiones vencidas. Una vez por vuelta */
 void mng_tick(int64_t now_ms);

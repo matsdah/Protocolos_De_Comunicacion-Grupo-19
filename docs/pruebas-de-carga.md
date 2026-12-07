@@ -69,10 +69,10 @@ Tres *network namespaces*: generador, proxy y origen. Los arma `test/stress/netn
 - El origen sirve desde memoria, sin disco.
 - Revisar `ulimit -n` en los tres procesos.
 
-**Compilación.** El Makefile usa `-O0` por defecto. Para medir, usar `-O2` y sin ASan:
+**Compilación.** El Makefile usa `-O2 -g` por defecto, que es con lo que se mide. Sin ASan:
 
 ```sh
-make clean && make CFLAGS=-O2
+make clean && make
 ```
 
 Los flags obligatorios (`-std=c11`, `-pthread`, `_POSIX_C_SOURCE`) están aparte y no se pierden.

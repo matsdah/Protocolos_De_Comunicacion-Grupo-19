@@ -64,14 +64,21 @@ static bool load_users(const struct socks5args *args){
     return true;
 }
 
-/* atiende hasta que pidan terminar. Retorna false si falla el selector. */
-static bool serve(fd_selector s){
-    int64_t deadline = 0;
+/**
+ * Atiende hasta que pidan terminar. Retorna false si falla el selector.
+ *
+ * Cierre ordenado (decisión 12): con la primera señal deja de aceptar en los dos puertos y
+ * cierra los sockets pasivos, así un cliente nuevo recibe el rechazo en el acto en lugar de
+ * quedar en el backlog. Las conexiones SOCKS y las sesiones de administración ya aceptadas
+ * siguen hasta terminar, sin plazo global: una descarga larga termina entera. Una segunda
+ * señal termina en el acto.
+ */
+static bool serve(fd_selector s, int *socks_fd, int *mng_fd){
+    bool stopping = false;
 
     for(;;){
         const selector_status st = selector_select(s);
 
-        /* error del selector por estoico. */
         if(st != SELECTOR_SUCCESS){
             fprintf(stderr, "selector: %s\n",
                     st == SELECTOR_IO ? strerror(errno) : selector_error(st));
@@ -84,16 +91,18 @@ static bool serve(fd_selector s){
         access_log_flush();
         credentials_log_flush();
 
-        /* Cuando se recibe un stopsignal. */
-        if(stop_requests > 0 && deadline == 0){
-            /* Dejas de aceptar connexiones nuevas y establece un periodo de gracia estoico hasta cerrar las conexiones*/
+        if(stop_requests > 0 && !stopping){
+            // Primero se desregistran (los módulos), después se cierran (main es el dueño).
             conn_stop_accepting();
             mng_stop_accepting();
-            deadline = now + CONFIG_SHUTDOWN_GRACE_MS;
+            close(*socks_fd);
+            *socks_fd = -1;
+            close(*mng_fd);
+            *mng_fd = -1;
+            stopping = true;
         }
 
-        /* Termino el periodo estoico, salgo del loop */
-        if(deadline != 0 && (conn_count() == 0 || now >= deadline || stop_requests > 1)){
+        if(stopping && (conn_count() + mng_count() == 0 || stop_requests > 1)){
             return true;
         }
     }
@@ -195,7 +204,7 @@ int main(int argc, char **argv){
     fprintf(stderr, "administración en %s\n",
             addr_to_str((struct sockaddr *)&mng_addr, str, sizeof(str)));
 
-    if(serve(selector)){
+    if(serve(selector, &socks_fd, &mng_fd)){
         ret = EXIT_SUCCESS;
     }
 

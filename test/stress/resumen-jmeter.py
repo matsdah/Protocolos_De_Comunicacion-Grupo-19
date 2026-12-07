@@ -18,6 +18,13 @@ Criterios:
   7  0 errores, 0 conexiones al final, los descriptores vuelven al valor inicial y VmRSS no crece en
      régimen (mediana del último décimo - mediana del segundo décimo <= 5 MiB).
 Contraste (regla 6): túneles según JMeter contra tunnels_total del proxy; si no cuadran, falla.
+Cierre del proxy (R-63), en todos los escenarios: jmeter.sh tiene que confirmar conns_current 0
+antes de parar el proxy. Si quedaron conexiones, falla; si no se pudo confirmar (sin respuesta de
+METRICS, drenado-fallido.txt), la corrida NO CONCLUYE. Falla también si socks5d no salió con 0 o
+si hizo falta más que la primera señal para que terminara; sin código de salida, NO CONCLUYE.
+Métricas de antes y después (R-63): si alguna consulta falló (consultas-fallidas.txt) o a una
+captura le falta conns_total, la corrida NO CONCLUYE; los contrastes usan solo contadores que
+están en las dos capturas.
 Si la línea base (directo) tiene errores, no alcanza la tasa o JMeter falla, el escalón NO CONCLUYE:
 el límite es del entorno (regla 2) y no se compara contra él.
 Solo biblioteca estándar.
@@ -66,6 +73,13 @@ def leer_metrics(path):
             if len(p) == 2 and p[1].isdigit():
                 m[p[0]] = int(p[1])
     return m
+
+
+def leer_texto(path):
+    try:
+        return open(path).read().strip() or None
+    except OSError:
+        return None
 
 
 def leer_int(path):
@@ -130,12 +144,20 @@ def corrida(d):
 def proxy_extra(d):
     antes = leer_metrics(os.path.join(d, "metrics-antes.txt"))
     despues = leer_metrics(os.path.join(d, "metrics-despues.txt"))
+    capturas = []
+    for nombre, m in (("metrics-antes", antes), ("metrics-despues", despues)):
+        if "conns_total" not in m:
+            capturas.append(f"{nombre}.txt sin métricas")
     dren = leer_metrics(os.path.join(d, "metrics-drenado.txt"))
     px = leer_csv(os.path.join(d, "proxy.csv"))
     nucleos = leer_csv(os.path.join(d, "nucleos.csv"))
     rss = [int(r["rss_kib"]) for r in px if r.get("rss_kib")]
     return {
-        "delta": {k: despues.get(k, 0) - antes.get(k, 0) for k in despues},
+        # Solo los contadores que están en las dos capturas: sin la de antes, el delta no es tal.
+        "delta": {k: despues[k] - antes[k] for k in despues if k in antes},
+        "capturas_fallidas": (capturas
+                              + (leer_texto(os.path.join(d, "consultas-fallidas.txt")) or "")
+                              .splitlines()),
         "drenado": dren,
         "fds_antes": leer_int(os.path.join(d, "fds-antes.txt")),
         "fds_drenado": leer_int(os.path.join(d, "fds-drenado.txt")),
@@ -147,6 +169,8 @@ def proxy_extra(d):
         "nucleo": cpu([{"cpu_pct": r["proxy_pct"]} for r in nucleos]),
         "softirq": cpu([{"cpu_pct": r["proxy_softirq_pct"]} for r in nucleos]),
         "salida": leer_int(os.path.join(d, "socks5d-salida.txt")),
+        "drenado_fallido": leer_texto(os.path.join(d, "drenado-fallido.txt")),
+        "parada": leer_texto(os.path.join(d, "parada.txt")),
     }
 
 
@@ -174,16 +198,31 @@ def param(d, nombre, defecto=None):
     return m[-1] if m else defecto
 
 
-def contraste(p, n_tuneles, fallas):
+def contraste(p, n_tuneles, fallas, entorno):
     t = p["delta"].get("tunnels_total")
     if t is None:
-        fallas.append("sin métricas del proxy")
+        entorno.append("contraste sin tunnels_total antes y después")
     elif t != n_tuneles:
         fallas.append(f"contraste: JMeter {n_tuneles} túneles, proxy tunnels_total {t}")
-    if p["salida"] not in (0, None):
+
+
+def cierre(p, fallas, entorno):
+    """Drenaje y parada del proxy (R-63). Sin conns_current 0 explícito no se sabe si el proxy dejó
+    conexiones colgadas: la corrida no concluye. Corridas anteriores a R-63 no tienen parada.txt."""
+    actual = p["drenado"].get("conns_current")
+    if actual is not None and actual != 0:
+        fallas.append(f"quedaron {actual} conexiones")
+    elif actual is None or p["drenado_fallido"]:
+        entorno.append("drenaje sin confirmar: "
+                       + (p["drenado_fallido"] or "sin conns_current en metrics-drenado.txt"))
+    if p["salida"] is None:
+        entorno.append("sin el código de salida de socks5d")
+    elif p["salida"] != 0:
         fallas.append(f"socks5d salió con {p['salida']}")
-    if p["drenado"].get("conns_current", 0) != 0:
-        fallas.append(f"quedaron {p['drenado'].get('conns_current')} conexiones")
+    if p["parada"] is not None and p["parada"] != "primera señal":
+        fallas.append(f"parada: {p['parada']}")
+    if p["capturas_fallidas"]:
+        entorno.append("métricas sin confirmar: " + "; ".join(p["capturas_fallidas"]))
 
 
 def eco_label(c):
@@ -229,7 +268,7 @@ def medicion(d):
             lim = ed["abiertos"]["p99"] + UMBRAL_MS
             if not ep["abiertos"]["p99"] <= lim:
                 fallas.append(f"p99 {ep['abiertos']['p99']} ms > {lim} ms")
-            contraste(p, ep["establecimiento"]["n"], fallas)
+            contraste(p, ep["establecimiento"]["n"], fallas, entorno)
     elif esc == "esc2":
         lab = "tunel: handshake + eco + cierre"
         ed, ep = cd["labels"].get(lab) if cd else None, cp["labels"].get(lab)
@@ -258,7 +297,7 @@ def medicion(d):
                 if not ep["todas"]["p99"] <= ref + UMBRAL_MS:
                     fallas.append(f"p99 {ep['todas']['p99']} ms > primer escalón {ref} + {UMBRAL_MS} ms")
             ok_n = ep["todas"]["n"] - ep["todas"]["err"]
-            contraste(p, ok_n, fallas)
+            contraste(p, ok_n, fallas, entorno)
     elif esc == "esc3":
         for modo, c in (("directo", cd), ("proxy", cp)):
             e = c["labels"].get("descarga") if c else None
@@ -266,10 +305,6 @@ def medicion(d):
                 fallas.append(f"sin descargas ({modo})")
             elif e["todas"]["err"]:
                 destino(modo, fallas, entorno).append(f"{e['todas']['err']} errores ({modo})")
-        if p["salida"] not in (0, None):
-            fallas.append(f"socks5d salió con {p['salida']}")
-        if p["drenado"].get("conns_current", 0) != 0:
-            fallas.append(f"quedaron {p['drenado'].get('conns_current')} conexiones")
     elif esc == "esc4":
         e = cp["labels"].get("eco con carga")
         if not e:
@@ -285,8 +320,6 @@ def medicion(d):
                     lim = es["abiertos"]["p99"] + UMBRAL_MS
                     if not e["abiertos"]["p99"] <= lim:
                         fallas.append(f"p99 con descargas {e['abiertos']['p99']} ms > {lim} ms")
-        if p["salida"] not in (0, None):
-            fallas.append(f"socks5d salió con {p['salida']}")
     elif esc == "esc7":
         tuneles = 0
         for sub in ("largos", "cortos"):
@@ -302,10 +335,10 @@ def medicion(d):
             if not c["labels"]:
                 fallas.append(f"sin muestras ({sub})")
         t = p["delta"].get("tunnels_total")
-        if t != tuneles:
+        if t is None:
+            entorno.append("contraste sin tunnels_total antes y después")
+        elif t != tuneles:
             fallas.append(f"contraste: JMeter {tuneles} túneles, proxy tunnels_total {t}")
-        if p["drenado"].get("conns_current", 0) != 0:
-            fallas.append(f"quedaron {p['drenado'].get('conns_current')} conexiones")
         if p["fds_antes"] != p["fds_drenado"]:
             fallas.append(f"descriptores: {p['fds_antes']} antes, {p['fds_drenado']} al final")
         rss = p["rss"]
@@ -317,8 +350,7 @@ def medicion(d):
                 fallas.append(f"VmRSS creció {crec / 1024:.1f} MiB en régimen")
         else:
             fallas.append("pocas muestras de VmRSS")
-        if p["salida"] not in (0, None):
-            fallas.append(f"socks5d salió con {p['salida']}")
+    cierre(p, fallas, entorno)
     if fallas:
         return FALLA, fallas + entorno, datos
     return (NO_CONCLUYE, entorno, datos) if entorno else (OK, [], datos)

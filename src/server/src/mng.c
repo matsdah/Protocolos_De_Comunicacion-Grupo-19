@@ -304,6 +304,14 @@ void mng_stop_accepting(void){
     }
 }
 
+unsigned mng_count(void){
+    unsigned n = 0;
+    for(size_t i = 0; i < CONFIG_MNG_SESSIONS_MAX; i++){
+        n += sessions[i].used;
+    }
+    return n;
+}
+
 void mng_tick(int64_t now_ms){
     for(size_t i = 0; i < CONFIG_MNG_SESSIONS_MAX; i++){
         struct session *s = &sessions[i];

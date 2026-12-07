@@ -19,7 +19,7 @@ Cada decisión se puede revisar: si cambia, se edita acá en el mismo commit que
 | 9 | Escucha IPv4/IPv6 | Ambas por defecto |
 | 10 | Exceso de clientes | Se pausa `accept` |
 | 11 | Timeouts | Por etapa, configurables en caliente |
-| 12 | SIGTERM / SIGINT | Cierre ordenado con plazo |
+| 12 | SIGTERM / SIGINT | Cierre ordenado sin plazo global; la segunda señal corta |
 | 13 | FQDN con varias IPs | Intento secuencial con plazos |
 | 14 | Códigos de error SOCKS | Mapeo detallado |
 | 15 | Destino = la propia administración | Prohibido (`0x02`) |
@@ -191,8 +191,17 @@ prueban sin red. Ver [contratos.md](contratos.md).
 20 s en total, inactividad 300 s. Fijos: envío de la respuesta 6 s y `LINGER` 2 s. El loop despierta
 al menos cada 1 s y revisa los plazos como mucho cada 250 ms.
 
-**Señales (12).** SIGTERM o SIGINT: se deja de aceptar, se esperan 5 s y se cierra. Una segunda
-señal cierra de inmediato. SIGPIPE se ignora.
+**Señales (12).** SIGTERM o SIGINT: `main` saca los dos sockets pasivos del selector y los cierra, así
+un cliente nuevo recibe el rechazo (`ECONNREFUSED`) en el acto en lugar de quedar en el backlog. Las
+conexiones SOCKS y las sesiones de administración ya aceptadas siguen hasta terminar, sin plazo
+global: el servidor sale cuando `conn_count() + mng_count()` llega a 0. Cada una conserva sus
+plazos (handshake 10 s, inactividad 300 s; en administración, 30 s para autenticarse y 10 min de
+inactividad), así que una conexión colgada no retiene el cierre para siempre; una con tráfico, sí,
+y para eso una segunda señal cierra de inmediato. SIGPIPE se ignora.
+- *Descartado (R-63):* un plazo global de 5 s, la versión anterior. Cortaba las descargas largas, y
+  la cátedra observó que la consigna pide esperar a que terminen las conexiones.
+- *Descartado:* cortar las sesiones de administración al salir. El cierre promete esperar a todas
+  las conexiones.
 
 ## 4. Administración
 

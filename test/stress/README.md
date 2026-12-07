@@ -92,6 +92,20 @@ test/stress/jmeter.sh --out test/stress/resultados/jmeter-1 1 2 3 4 7   # ~3 h; 
 - Al final, `resumen-jmeter.py` escribe `resumen.md` y sale con 1 si algún escalón no da OK. Un
   escalón da **NO CONCLUYE** si falla la línea base (errores, tasa o JMeter): el límite es del
   entorno y no se compara contra él (regla 2).
+- **Parada del proxy (R-63).** El proxy ya no corta las conexiones a los 5 s de la señal, así que
+  la parada tiene plazos propios: cada consulta `METRICS` tiene `CONSULTA_S` (5 s); el drenaje,
+  `DRENAJE_S` (60 s) en total para que `METRICS` confirme `conns_current 0` (cada consulta del
+  drenaje tiene como plazo lo que queda, así que un 0 que llega tarde no cuenta); y después de cada
+  señal se esperan `PARADA_S` (30 s). Si no termina con la primera, se manda la segunda y, si
+  tampoco, SIGKILL; si ni así termina en 5 s, no se lo espera: se guarda la evidencia y el lote se
+  detiene. Cada corrida guarda `metrics-drenado.txt`, `parada.txt` y `socks5d-salida.txt`;
+  `drenado-fallido.txt` con el motivo si no se confirmó el drenaje; y `consultas-fallidas.txt` si
+  falló la captura de las métricas de antes o de después. Las señales van al PID de esa corrida:
+  el lanzador hace `exec` hasta `socks5d`.
+- En todos los escenarios: si quedaron conexiones, si `socks5d` no salió con 0 o si hizo falta más
+  que la primera señal, el escalón falla; si el drenaje, el código de salida o las métricas de
+  antes y después no se pudieron confirmar, **NO CONCLUYE**. Los contrastes usan solo contadores
+  que están en las dos capturas.
 
 Criterios, fijados antes de medir (el detalle está en el encabezado de `resumen-jmeter.py`):
 

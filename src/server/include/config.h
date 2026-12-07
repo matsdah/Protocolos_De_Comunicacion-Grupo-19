@@ -19,8 +19,6 @@
 
 /** cada cuánto se revisan los plazos, como máximo */
 #define CONFIG_TICK_MS              1000
-/** espera para cerrar ordenadamente ante SIGTERM (decisión 12) */
-#define CONFIG_SHUTDOWN_GRACE_MS    5000
 /** plazo para enviar una respuesta de error y para que el cliente cierre. Suman
  *  menos de los 10 s que exige RFC 1928 */
 #define CONFIG_REPLY_TIMEOUT_MS     6000

@@ -265,6 +265,11 @@ Está implementado en `main.c`. El orden importa:
 | `resolver_init` | Después del selector: los hilos heredan su máscara de señales |
 | `conn_init`, `mng_init` | Desde acá llegan clientes |
 
+Con la primera señal (decisión 12), dentro de `serve`: `conn_stop_accepting` y
+`mng_stop_accepting` sacan los sockets pasivos del selector y `main`, su dueño, los cierra y deja
+los descriptores en -1. `serve` sale cuando `conn_count() + mng_count()` llega a 0 o con la segunda
+señal, y recién ahí empieza el cierre:
+
 | Cierre | Por qué ahí |
 |--------|-------------|
 | `resolver_destroy` | Primero: después nadie más notifica al selector |

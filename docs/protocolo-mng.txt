@@ -345,7 +345,10 @@ Terminología
      terminar de leer un archivo de comandos), el servidor responde los
      comandos completos que ya recibió y después cierra.  Si el cliente
      cerró del todo, las respuestas pendientes se descartan.
-   - Al apagarse el servidor (SIGTERM) se cierran todas las sesiones.
+   - Al apagarse el servidor (SIGTERM o SIGINT) deja de aceptar
+     sesiones nuevas: la conexión se rechaza.  Las sesiones abiertas
+     siguen atendiéndose hasta que terminan (QUIT, plazo o cierre del
+     cliente).  Una segunda señal las cierra a todas.
 
 
 8. Ejemplo de sesión

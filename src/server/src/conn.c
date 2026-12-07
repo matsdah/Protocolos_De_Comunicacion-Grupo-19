@@ -621,7 +621,7 @@ bool conn_init(fd_selector s, int listener_fd){
 
 void conn_stop_accepting(void){
     if(listener != -1){
-        // Sin handle_close: el socket lo cierra main.c.
+        // Sin handle_close: el socket es de main.c, que lo cierra con la primera señal.
         selector_unregister_fd(selector, listener);
         listener  = -1;
         accepting = false;
