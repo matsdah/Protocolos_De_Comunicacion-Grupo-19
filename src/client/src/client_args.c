@@ -137,7 +137,8 @@ void client_args_parse(int argc, char **argv, struct client_args *out){
                 break;
             case 'v':
                 printf("client 2.0 - protocolo %s %s\n"
-                       "ITBA Protocolos de Comunicación 2026/2\n",
+                       "ITBA Protocolos de Comunicación 2026/2 -- Grupo 19\n"
+                       "Licencia: MIT (ver LICENSE)\n",
                        MNG_GREETING_NAME, MNG_PROTO_VERSION);
                 exit(CLIENT_EXIT_OK);
             default:
