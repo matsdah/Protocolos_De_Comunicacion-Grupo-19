@@ -57,7 +57,6 @@ usage(const char *progname) {
             "   -l <SOCKS addr>  Dirección donde servirá el proxy SOCKS.\n"
             "   -L <conf  addr>  Dirección donde servirá el servicio de management.\n"
             "                    IP concreta: no acepta 0.0.0.0 ni ::.\n"
-            "   -N               Deshabilita los disectores de credenciales.\n"
             "   -p <SOCKS port>  Puerto entrante conexiones SOCKS.\n"
             "   -P <conf port>   Puerto entrante conexiones configuracion\n"
             "   -u <name>:<pass> Usuario y contraseña de usuario que puede usar el proxy."
@@ -80,8 +79,6 @@ parse_args(const int argc, char **argv, struct socks5args *args) {
     args->mng_addr = "127.0.0.1";
     args->mng_port = 8080;
 
-    args->disectors_enabled = true;
-
     int c;
     int nusers = 0;
 
@@ -91,7 +88,7 @@ parse_args(const int argc, char **argv, struct socks5args *args) {
             { 0, 0, 0, 0 },
         };
 
-        c = getopt_long(argc, argv, "hl:L:Np:P:u:v", long_options, &option_index);
+        c = getopt_long(argc, argv, "hl:L:p:P:u:v", long_options, &option_index);
         if(c == -1) {
             break;
         }
@@ -105,9 +102,6 @@ parse_args(const int argc, char **argv, struct socks5args *args) {
                 break;
             case 'L':
                 args->mng_addr = optarg;
-                break;
-            case 'N':
-                args->disectors_enabled = false;
                 break;
             case 'p':
                 args->socks_port = port(optarg);

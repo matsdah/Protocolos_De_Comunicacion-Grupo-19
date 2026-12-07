@@ -44,11 +44,11 @@ Dentro de `server`:
 
 ```text
 main ─► todos
-conn ─► handshake, connect, copy, resolver, dissector, users*, metrics, access_log, config
+conn ─► handshake, connect, copy, resolver, users*, metrics, access_log, config
 handshake ─► conn, hello, auth, request, reply, resolver, connect, users, metrics, access_log, config
-connect ─► conn, handshake, policy, reply, config            copy ─► conn, dissector, metrics, config
+connect ─► conn, handshake, policy, reply, config            copy ─► conn, metrics, config
 mng ─► mng_cmd, config            mng_cmd ─► users, metrics, config
-access_log, credentials_log ─► log_buffer, addr            log_buffer ─► metrics
+access_log ─► log_buffer, addr            log_buffer ─► metrics
 reply, policy ─► addr
 conn, copy, mng ─► nio
 ```
@@ -175,7 +175,6 @@ reasignado. Por eso:
 | `struct conn` y sus buffers | `conn.c`, al aceptar | `conn.c`, con `references` en 0 |
 | Lista de `getaddrinfo` | resolver | Pasa a `connect_ctx`; la libera `connect_ctx_destroy()` |
 | `resolver_job` | `resolver_submit` | `resolver_take`, `resolver_cancel` o `resolver_destroy` |
-| `dissector` | `copy_init` | `conn.c`, al liberar |
 | Nombre de usuario | Copia en `c->username` | – |
 
 - Los buffers se reservan al aceptar: si falta memoria se sabe ahí y no a mitad de un túnel.
@@ -206,7 +205,7 @@ Un solo lugar de llamada por función. Es lo que garantiza que los números cuad
 | `metrics_bytes` | `copy.c` | `send` aceptó bytes |
 | `metrics_auth_failed` | `handshake.c` | Credenciales inválidas |
 | `metrics_reply` | `handshake.c` | Se armó una respuesta (`handshake_succeed` / `handshake_fail`) |
-| `metrics_log_lost` | `log_buffer.c` | No se pudo escribir `access.log` o `credentials.log` |
+| `metrics_log_lost` | `log_buffer.c` | No se pudo escribir `access.log` |
 | `access_log_write(AUTH_FAIL)` | `handshake.c` | Credenciales inválidas |
 | `access_log_write(CONNECT / REJECT)` | `handshake.c` | `handshake_succeed` / `handshake_fail` |
 | `access_log_write(CLOSE)` | `conn.c` | `conn_close`, si `connected` |
@@ -235,24 +234,7 @@ corresponde es `-`.
 Usuario y FQDN vienen de la red: todo byte fuera de `0x21`–`0x7E`, y la barra invertida, se escriben
 `\xHH`. Si no, un nombre con un salto de línea permitiría falsificar el registro.
 
-### Formato de credentials.log (segunda entrega)
-
-Mismas reglas que `access.log` (TAB, `-`, escapado). El archivo queda con permisos `0600` aunque ya
-existiera: contiene contraseñas.
-
-| # | Columna | Ejemplo |
-|---|---------|---------|
-| 1 | Fecha UTC, ISO 8601 con milisegundos | `2026-11-30T21:15:04.123Z` |
-| 2 | Id de conexión (une con `access.log`) | `412` |
-| 3 | Usuario del proxy | `juan` |
-| 4 | Origen | `200.1.2.3:53882` |
-| 5 | Destino pedido: FQDN y puerto (`-` si pidió una IP) | `pop.example.org:110` |
-| 6 | IP de destino | `192.168.1.10:110` |
-| 7 | Protocolo | `POP3` |
-| 8, 9 | Usuario y contraseña capturados | `alice`, `s3cr3t` |
-| 10 | `OK` si el servidor aceptó la contraseña, `ERR` si no | `OK` |
-
-Los dos registros se escriben con `log_buffer` (buffer de 1 MiB que se vuelca en cada vuelta).
+El registro se escribe con `log_buffer` (buffer de 1 MiB que se vuelca en cada vuelta).
 
 ## 9. Arranque y cierre
 
@@ -300,19 +282,19 @@ límite de `fd_size` en `handle_block_notifications`), `stm` (`on_timeout`), `pa
 `buffer.h` y `selector.h` (`#include`). `conf` es `static` porque como global chocaría al enlazar
 con cualquier otra variable `conf`. Además, todo `src/lib/` sigue el estilo del §12.
 
+Fuera de `src/lib/`, `args.c` (también de la cátedra) escucha por defecto en `::` (decisión 9), aclara
+en el `-h` que `-L` no acepta un comodín (lo rechaza `main.c`, decisión 24) y no tiene la opción `-N`
+del original.
+
 ## 11. Stubs
 
-Cada `.c` pendiente tiene una marca `STUB(dueño)`. `make stubs` las lista.
-
-Queda uno solo: `dissector` (Tony), que nunca analiza. Es de la segunda entrega y no aplica, porque
-el grupo se presenta en la primera fecha. El enganche en `copy.c` y `credentials_log` ya están.
+Cada `.c` pendiente tenía una marca `STUB(dueño)`. No queda ninguno: `make stubs` lo confirma.
 
 Implementados:
 - **Santi (A):** `main`, `args`, `listener`, `addr`, `clock`, `config` (con la tabla de
   `CONFIG`/`SET`), `fd_limits`, `conn`, `copy`, `nio` y el selector con `epoll`.
 - **Tony (B):** `hello`, `auth`, `request`, `reply`, `handshake`, `resolver`, `connect` y `policy`.
-- **Mats (C):** `users`, `metrics`, `access_log`, `credentials_log`, `mng`, `mng_cmd`, `log_buffer` y el
-  cliente.
+- **Mats (C):** `users`, `metrics`, `access_log`, `mng`, `mng_cmd`, `log_buffer` y el cliente.
 
 Revisarlos: hay que poder defenderlos.
 
@@ -392,4 +374,4 @@ líneas y `) {`. Ejemplo de referencia: `src/server/src/users.c`.
 | Cambiar una firma, un estado o el orden de arranque | PR aparte con el OK de los tres, que actualiza este documento |
 
 Previsto para crecer sin romper: `metrics_snapshot` se entrega entero, `config` se maneja por nombre,
-`access_info` es un struct, y el disector ya tiene su enganche.
+y `access_info` es un struct.

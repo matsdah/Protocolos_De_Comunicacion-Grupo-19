@@ -66,7 +66,6 @@ static const struct option options[] = {
     { "max_clients",                OPTION_UINT, FIELD(max_clients),
       1, 0, &ceiling },
     { "allow_no_auth",              OPTION_BOOL, FIELD(allow_no_auth),        0, 0, NULL },
-    { "dissectors_enabled",         OPTION_BOOL, FIELD(dissectors_enabled),   0, 0, NULL },
 };
 
 #define OPTIONS_COUNT (sizeof(options) / sizeof(options[0]))
@@ -76,6 +75,7 @@ static const struct option options[] = {
 static struct config current;
 
 void config_init(const struct socks5args *args, unsigned clients_ceiling){
+    (void)args;     // hoy ninguna opción viene de la línea de comandos
     ceiling = clients_ceiling;
     current = (struct config) {
         .handshake_timeout_ms       = 10 * 1000,
@@ -86,7 +86,6 @@ void config_init(const struct socks5args *args, unsigned clients_ceiling){
         .buffer_size                = 16 * 1024,
         .max_clients                = clients_ceiling,
         .allow_no_auth              = false,
-        .dissectors_enabled         = args->disectors_enabled,
     };
 }
 

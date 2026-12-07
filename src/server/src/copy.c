@@ -97,18 +97,8 @@ void copy_init(struct conn *c){
     c->tunnel = true;
     metrics_tunnel_opened();
 
-    if(c->dissector == NULL){
-        struct access_info info;
-        conn_access_info(c, &info);
-        c->dissector = dissector_new(&info);
-    }
-    // Los bytes sobrantes del handshake también son del túnel.
-    size_t n;
-    const uint8_t *pending = buffer_read_ptr(&c->buf[DIR_C2O], &n);
-    if(n > 0){
-        dissector_feed(c->dissector, DIR_C2O, pending, n);
-    }
-
+    // Los bytes sobrantes del handshake quedan en c->buf[DIR_C2O] y salen con el primer
+    // evento de escritura: copy_init no puede fallar (on_arrival), así que no intenta el send.
     propagate_eof(c, DIR_C2O);
     update(c);
 }
@@ -133,7 +123,6 @@ unsigned copy_read(struct conn *c, int fd){
     uint8_t *ptr = buffer_write_ptr(b, &space);
     const ssize_t n = recv(fd, ptr, space, 0);
     if(n > 0){
-        dissector_feed(c->dissector, dir, ptr, (size_t)n);
         buffer_write_adv(b, n);
         conn_set_deadline(c, config_get()->idle_timeout_ms);
         // Escritura optimista: casi siempre el receptor acepta todo sin esperar el aviso.

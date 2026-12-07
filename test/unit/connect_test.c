@@ -104,7 +104,7 @@ unsigned handshake_fail(struct conn *c, enum socks_reply code){
 /* ---- entorno ------------------------------------------------------------------ */
 
 static void setup(void){
-    const struct socks5args args = { .disectors_enabled = false };
+    const struct socks5args args = { 0 };
     config_init(&args, 500);
     policy_set_management(NULL);
     memset(&fk, 0, sizeof(fk));

@@ -67,7 +67,7 @@ static void release(void){
 
 static void setup(void){
     file_ready = log_ready = users_ready = false;
-    const struct socks5args args = { .disectors_enabled = false };
+    const struct socks5args args = { 0 };
     config_init(&args, 500);
     metrics_init();
     strcpy(log_path, "/tmp/handshake_test_XXXXXX");

@@ -577,7 +577,7 @@ static void setup(void){
     selector = selector_new(1024);
     SETUP_CHECK(selector != NULL, "selector_new");
 
-    const struct socks5args args = { .disectors_enabled = false };
+    const struct socks5args args = { 0 };
     config_init(&args, 500);
     SETUP_CHECK(config_set("allow_no_auth", "true") == CONFIG_OK, "allow_no_auth");
     metrics_init();

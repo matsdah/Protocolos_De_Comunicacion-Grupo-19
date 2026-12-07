@@ -17,7 +17,7 @@ static enum mng_cmd_result    last;
 static char                   reply[8192];
 
 static void setup(void){
-    const struct socks5args args = { .disectors_enabled = true };
+    const struct socks5args args = { 0 };
     config_init(&args, 5056);
     users_init();
     metrics_init();

@@ -11,7 +11,6 @@
 #include "connect.h"
 #include "copy.h"
 #include "direction.h"
-#include "dissector.h"
 #include "hello.h"
 #include "request.h"
 #include "resolver.h"
@@ -129,8 +128,6 @@ struct conn {
     /** hubo túnel: al cerrar hay que contarlo */
     bool                  tunnel;
     uint64_t              bytes[DIR_COUNT];
-    /** NULL si no corresponde */
-    struct dissector     *dissector;
 };
 
 /* ---- Para main.c ---------------------------------------------------------------- */

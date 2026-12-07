@@ -8,7 +8,7 @@
 /**
  * log_buffer.h - registro en archivo con buffer en memoria. Dueño: Mats.
  *
- * Lo usan access_log.c y credentials_log.c. Las líneas se acumulan en memoria y se
+ * Lo usa access_log.c. Las líneas se acumulan en memoria y se
  * vuelcan una vez por vuelta del loop (decisión 17): así escribir un registro no
  * hace una llamada al sistema por evento.
  *
@@ -22,7 +22,7 @@
 /** tamaño del buffer en memoria de cada registro */
 #define LOG_BUFFER_SIZE (1024 * 1024)
 
-/** largo máximo de una línea armada por access_log o credentials_log */
+/** largo máximo de una línea armada por access_log */
 #define LOG_LINE_MAX 4096
 
 /** espacio para "2026-11-30T21:15:04.123Z" y el terminador */
@@ -36,8 +36,9 @@ struct log_buffer {
 
 /**
  * Abre `path` para agregar al final, creándolo con `mode` si no existe. Con
- * `enforce_mode` también aplica `mode` a un archivo existente (credentials.log debe
- * quedar en 0600 aunque ya existiera). Retorna false con errno si falla.
+ * `enforce_mode` también aplica `mode` a un archivo existente (para un registro con
+ * datos sensibles, que debe quedar con esos permisos aunque ya existiera). Retorna
+ * false con errno si falla.
  */
 bool log_buffer_open(struct log_buffer *lb, const char *path, mode_t mode, bool enforce_mode);
 

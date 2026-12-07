@@ -40,7 +40,6 @@
 #define CONFIG_BUFFER_MAX           (1024 * 1024)
 
 #define CONFIG_ACCESS_LOG_PATH      "access.log"
-#define CONFIG_CREDENTIALS_LOG_PATH "credentials.log"
 
 _Static_assert(CONFIG_BUFFER_MIN >= SOCKS_MSG_MAX, "el buffer no alcanza para un mensaje");
 /** dos ticks de margen: cada plazo se detecta con hasta un tick de demora */
@@ -55,7 +54,7 @@ _Static_assert(CONFIG_REPLY_TIMEOUT_MS + CONFIG_LINGER_TIMEOUT_MS + 2 * CONFIG_T
  *
  * Cuándo hace efecto un cambio:
  *   - plazos: al entrar una conexión al próximo estado que los use;
- *   - buffer_size y dissectors_enabled: en conexiones nuevas;
+ *   - buffer_size: en conexiones nuevas;
  *   - allow_no_auth y max_clients: en el acto.
  */
 struct config {
@@ -73,8 +72,6 @@ struct config {
 
     /** permite el método 0x00 (decisión 3) */
     bool     allow_no_auth;
-    /** -N lo desactiva */
-    bool     dissectors_enabled;
 };
 
 enum config_status {

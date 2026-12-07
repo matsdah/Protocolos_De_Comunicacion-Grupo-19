@@ -15,7 +15,7 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [ ] Pedir a la cátedra el parche `0002` (la numeración salta de 0001 a 0003; ver si falta algo)
 - [ ] Hacer el resto de las consultas a la cátedra de `docs/decisiones.md` §6: fecha límite, plataforma de corrección, si `check` requiere aprobación (§2.8) y cómo declarar el uso de IA
 - [x] Acordar estructura de carpetas (`src/<capa>/include/` y `src/<capa>/src/` para `lib`, `shared`, `server` y `client`) y actualizar el `Makefile`
-- [x] Acordar convenciones: branches por feature, PRs/reviews, estilo de código, mensajes de commit (`CLAUDE.md` y `docs/division-trabajo.md` §7)
+- [x] Acordar convenciones: branches por feature, PRs/reviews, estilo de código, mensajes de commit (`CLAUDE.md` y `docs/division-trabajo.md` §6)
 - [x] Completar `version()` en `src/server/src/args.c` (grupo 19, licencia MIT en `LICENSE`)
 - [x] Integrar en `main` el trabajo SOCKS de Tony (los PRs #6–#12 se habían mergeado en cadena sobre sus ramas; entró con el merge de `tony/paso5/integracion`)
 
@@ -25,7 +25,7 @@ Las referencias `§x.y` apuntan a las secciones del enunciado. Marcar con `[x]` 
 - [x] Parser `request` (VER, CMD, RSV, ATYP, DST.ADDR, DST.PORT) con ATYP IPv4, IPv6 y FQDN, con tests
 - [x] Soportar `CMD = CONNECT`; responder `0x07 Command not supported` para BIND/UDP ASSOCIATE (`socks_test.sh`)
 - [x] Adaptar `catedra/ejemplo/socks5nio.c` a `src/` (máquina de estados con `stm` + `selector`: tabla de estados en `conn.c`; la lógica de cada estado va en `handshake.c`)
-- [x] `main.c` del servidor usando `args` (`-l -p -L -P -u -N -h -v`) y linkear `bin/socks5d` en el `Makefile`
+- [x] `main.c` del servidor usando `args` (`-l -p -L -P -u -h -v`) y linkear `bin/socks5d` en el `Makefile`
 - [x] Socket pasivo escuchando en IPv4 e IPv6 (dual-stack o dos sockets)
 - [x] Resolución DNS sin bloquear el selector (`getaddrinfo` en un thread + `selector_notify_block`)
 - [x] `connect` no bloqueante (`EINPROGRESS` → OP_WRITE → `getsockopt(SO_ERROR)`)
@@ -91,15 +91,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 - [x] Escritura del log sin bloquear el selector (buffer en memoria + escritura diferida)
 - [x] Formato fácil de filtrar (p. ej. una línea por acceso, separador fijo)
 
-## 8. [Segunda entrega] Disector de credenciales POP3 (§1.9)
-> No aplica: el grupo se presenta en la primera fecha.
-
-- [ ] Detectar tráfico POP3 (puerto 110 por defecto) en el estado COPY
-- [ ] Parsear `USER` / `PASS` y verificar respuesta `+OK` / `-ERR` del servidor
-- [x] Registrar credenciales (similar a ettercap): fecha, usuario del proxy, destino, user, pass (`credentials_log`; falta el disector)
-- [ ] Respetar `-N` (deshabilitar disectores) y el toggle en runtime
-
-## 9. Pruebas (§2.3, §3)
+## 8. Pruebas (§2.3, §3)
 - [x] Unit tests con `check` para cada parser nuevo
 - [ ] Pruebas funcionales con `curl` y `nc`; casos de error (destino caído, DNS inexistente, auth inválida). Los casos de error ya están automatizados en `socks_test.sh`; falta probar a mano con `nc`
   - [ ] `curl` y `nc -X 5 -x` a mano, con la salida para el informe (§7.2)
@@ -117,7 +109,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
   - [x] Herramienta del escenario 6: solo scripts (JMeter no puede controlar el DNS); corregido en `pruebas-de-carga.md` §5
 - [ ] Preparar casos de prueba propios para la demo (§3)
 
-## 10. Entrega (§3)
+## 9. Entrega (§3)
 > La preentrega ya se entregó. Lo pendiente de esta sección es para la entrega final, después de la
 > devolución de la cátedra.
 
@@ -135,10 +127,10 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
   10. Ejemplos de configuración y monitoreo
   11. Documento de diseño del proyecto (arquitectura)
 
-  Se redacta en un Google Doc aparte (responsables en `docs/division-trabajo.md` §3); el §3 sale de `docs/registro-problemas.md`.
+  Se redacta en un Google Doc aparte (responsables en `docs/division-trabajo.md` §2); el §3 sale de `docs/registro-problemas.md`.
 - [x] README en la raíz: ubicación de los materiales, cómo compilar, ubicación de los artefactos, cómo ejecutarlos y sus opciones
 - [x] Completar el legajo de Antonio Serrano en el README
 - [x] `make` compila sin warnings desde un árbol limpio (se corrigió el `-Wsign-compare` de `src/lib/src/parser.c`). Repetirlo con un `git clone` al generar el tarball
 - [ ] Cualquier librería/fragmento de terceros aprobado en el foro de la cátedra (§2.8) y atribuido
 - [ ] Tarball de la entrega final generado a partir de un `git clone` (incluye historia) y subido a Campus
-- [ ] Antes de entregar, cada uno explica a los demás el módulo de otro (defensa, `docs/division-trabajo.md` §7)
+- [ ] Antes de entregar, cada uno explica a los demás el módulo de otro (defensa, `docs/division-trabajo.md` §6)

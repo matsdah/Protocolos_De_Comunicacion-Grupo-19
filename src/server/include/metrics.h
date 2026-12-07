@@ -35,7 +35,7 @@ void metrics_auth_failed(void);
 /** handshake.c: se armó una respuesta, incluida la exitosa */
 void metrics_reply(enum socks_reply code);
 
-/** log_buffer.c: líneas de access.log o credentials.log que no se pudieron escribir */
+/** log_buffer.c: líneas de access.log que no se pudieron escribir */
 void metrics_log_lost(uint64_t lines);
 
 /**

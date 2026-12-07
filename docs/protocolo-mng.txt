@@ -259,7 +259,6 @@ Terminología
       S: buffer_size 16384
       S: max_clients 5056
       S: allow_no_auth false
-      S: dissectors_enabled true
       S: .
 
    La lista exacta la define el servidor (src/server/src/config.c).  Un
