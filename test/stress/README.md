@@ -94,8 +94,9 @@ test/stress/jmeter.sh --out test/stress/resultados/jmeter-1 1 2 3 4 7   # ~3 h; 
   entorno y no se compara contra él (regla 2).
 - **Parada del proxy (R-63).** El proxy ya no corta las conexiones a los 5 s de la señal, así que
   la parada tiene plazos propios: cada consulta `METRICS` tiene `CONSULTA_S` (5 s); el drenaje,
-  `DRENAJE_S` (60 s) en total para que `METRICS` confirme `conns_current 0` (cada consulta del
-  drenaje tiene como plazo lo que queda, así que un 0 que llega tarde no cuenta); y después de cada
+  `DRENAJE_S` (60 s) en total para que `METRICS` confirme `conns_current 0` (el plazo se lleva en
+  centésimas con el reloj monotónico de `/proc/uptime`: cada consulta tiene como plazo lo que
+  queda, y un 0 que llega después del límite no cuenta); y después de cada
   señal se esperan `PARADA_S` (30 s). Si no termina con la primera, se manda la segunda y, si
   tampoco, SIGKILL; si ni así termina en 5 s, no se lo espera: se guarda la evidencia y el lote se
   detiene. Cada corrida guarda `metrics-drenado.txt`, `parada.txt` y `socks5d-salida.txt`;

@@ -183,25 +183,35 @@ esperar_salida() {
     done
 }
 
+# ahora_cs: reloj monotónico en centésimas de segundo (/proc/uptime: no salta si cambia la hora).
+ahora_cs() {
+    awk '{ split($1, p, "."); printf "%d\n", p[1] * 100 + substr(p[2] "00", 1, 2) }' /proc/uptime
+}
+
 # drenar DIR: espera hasta DRENAJE_S a que METRICS confirme conns_current 0 (la última respuesta
-# queda en metrics-drenado.txt). Cada consulta tiene como plazo lo que queda del total, así que una
-# respuesta que llega después del límite no cuenta. Si no lo confirma, escribe drenado-fallido.txt
-# con el motivo.
+# queda en metrics-drenado.txt). El plazo se lleva en centésimas con un reloj monotónico: cada
+# consulta tiene como plazo lo que queda del total, y un 0 que llega después del límite no cuenta.
+# Si no lo confirma, escribe drenado-fallido.txt con el motivo.
 drenar() {
-    limite=$(($(date +%s) + DRENAJE_S))
+    limite=$(($(ahora_cs) + DRENAJE_S * 100))
     motivo="no hubo tiempo para consultar"
     while :; do
-        resta=$((limite - $(date +%s)))
+        resta=$((limite - $(ahora_cs)))
         [ "$resta" -gt 0 ] || break
-        plazo=$((resta < CONSULTA_S ? resta : CONSULTA_S))
-        if metrics "$plazo" > "$1/metrics-drenado.txt"; then
+        plazo=$((resta < CONSULTA_S * 100 ? resta : CONSULTA_S * 100))
+        plazo_s="$((plazo / 100)).$(printf '%02d' $((plazo % 100)))"
+        if metrics "$plazo_s" > "$1/metrics-drenado.txt"; then
             actual=$(awk '$1 == "conns_current" { print $2 }' "$1/metrics-drenado.txt")
+            if [ "$(ahora_cs)" -ge "$limite" ]; then
+                motivo="la respuesta (conns_current ${actual:-ausente}) llegó después del plazo"
+                break
+            fi
             [ "$actual" = 0 ] && return 0
             motivo="conns_current ${actual:-ausente} en la última respuesta"
         else
-            motivo="METRICS no respondió en ${plazo} s"
+            motivo="METRICS no respondió en ${plazo_s} s"
         fi
-        [ $((limite - $(date +%s))) -gt 1 ] || break
+        [ $((limite - $(ahora_cs))) -gt 100 ] || break
         sleep 1
     done
     echo "sin conns_current 0 confirmado en ${DRENAJE_S} s: $motivo" > "$1/drenado-fallido.txt"
