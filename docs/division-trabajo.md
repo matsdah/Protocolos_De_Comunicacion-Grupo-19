@@ -54,7 +54,7 @@ src/
 ├── lib/       buffer, parser, parser_utils, selector, stm, netutils (cátedra)   A
 ├── shared/    mng_proto.h                                                       C
 ├── server/
-│   ├── main, args, config, fd_limits, listener, conn, copy, addr, clock, direction   A
+│   ├── main, args, config, fd_limits, listener, conn, copy, nio, addr, clock, direction   A
 │   ├── socks5, parse, hello, auth, request, reply, handshake, resolver,
 │   │   connect, policy                                                          B
 │   ├── mng, mng_cmd, users, metrics, access_log, credentials_log, log_buffer    C
@@ -74,10 +74,11 @@ administración que la consultan y cambian con `config_foreach` y `config_set`.
 
 ## 5. Interfaces
 
-Los headers ya están escritos, con *stubs* que compilan. Qué garantiza cada uno, quién llama a quién y
-por qué: [contratos.md](contratos.md). `make stubs` lista lo que falta implementar.
+Los headers se escribieron primero, con *stubs* que compilaban. Qué garantiza cada uno, quién llama a
+quién y por qué: [contratos.md](contratos.md). `make stubs` lista lo que falta implementar: hoy solo el
+disector POP3 de la segunda entrega, que no aplica.
 
-Cada dueño revisa sus headers antes de empezar: cambiarlos después requiere el acuerdo de los tres.
+Cambiar un header requiere el acuerdo de los tres.
 
 ## 6. Hitos
 

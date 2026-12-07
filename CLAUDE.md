@@ -33,6 +33,7 @@ make check-headers   # cada header debe compilar solo
 make stubs           # lista los STUB(dueño) pendientes
 make clean
 test/integration/mng_test.sh                  # servidor + cliente de administración (después de make)
+test/integration/mng_addr_test.sh             # -L en un comodín no arranca (R-11)
 test/integration/socks_test.sh                # SOCKS de punta a punta y 500 clientes (python3; curl opcional)
 ```
 
@@ -45,8 +46,9 @@ SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/socks5d -u juan:clave -P
 printf 'METRICS\nUSERS\n' | SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/client -P 9090
 ```
 
-Los planes de JMeter (`test/stress/`) todavía no se ejecutaron; cómo correrlos, en
-`test/stress/README.md`.
+Pruebas de carga con JMeter: `test/stress/jmeter.sh` (sin root; cómo usarlo en
+`test/stress/README.md`). Resultados y conclusiones en `docs/pruebas-de-carga.md` §8. Al medir, el
+proxy no debe escribir sus registros en `/mnt/*` desde WSL: el disco de Windows lo traba (R-61).
 
 `CFLAGS` es libre (`make CFLAGS=-O2`); los flags obligatorios (`-std=c11 -Wall -Wextra -pedantic
 -pthread -D_POSIX_C_SOURCE=200809L`) se agregan siempre. El Makefile descubre los `.c` solos: agregar un
@@ -55,7 +57,8 @@ archivo no requiere tocarlo. Los tests son `test/unit/*_test.c` y se enlazan con
 
 ## Arquitectura
 
-Capas, forzadas por los `-I` que el Makefile da a cada carpeta (una dependencia indebida no compila):
+Capas, forzadas por los `-I` que el Makefile da a cada carpeta (una dependencia indebida no compila).
+Cada capa tiene `include/` (los `.h`) y `src/` (los `.c`); los objetos van a `obj/<capa>/`:
 
 ```text
 src/client ─► src/shared ─► src/lib
@@ -64,9 +67,10 @@ src/server ─► src/shared ─► src/lib
 
 - `src/lib/`: librerías de la cátedra (Codagnone): `selector` (multiplexor + notificación de trabajos
   bloqueantes por señal), `stm` (máquina de estados), `buffer`, `parser`, `netutils`. El grupo las
-  modificó (`selector.c`, `stm` con `on_timeout`, includes); ver `contratos.md` §10. `selector.h` no
-  cambia aunque el interior pase a `epoll`.
-- `src/shared/mng_proto.h`: único header común a servidor y cliente (constantes del protocolo de
+  modificó (`selector.c`, `stm` con `on_timeout`, un cast en `parser.c`, un valor por defecto en
+  `parser_utils.c`, includes); ver `contratos.md`
+  §10. `selector.h` no cambia aunque el interior use `epoll`.
+- `src/shared/include/mng_proto.h`: único header común a servidor y cliente (constantes del protocolo de
   administración: texto por líneas `\r\n`, `+OK` / `-ERR`, listas terminadas en `.`).
 - `src/server/`: un hilo principal con el selector + un pool de hilos para `getaddrinfo` (`resolver`).
   - `conn.c` es el **único** dueño de `accept`, de registrar/cerrar fds, del `recv`/`send` del
@@ -92,7 +96,8 @@ src/server ─► src/shared ─► src/lib
   E/S no bloqueante es del servidor. Salida 0 / 1 (hubo `-ERR` con la entrada redirigida) / 2 (sin sesión).
 - `catedra/ejemplo/`: ejemplo original de la cátedra, solo referencia; no se compila.
 
-Los módulos pendientes tienen la macro `STUB(dueño)` y compilan con comportamiento mínimo.
+Los módulos pendientes tienen la macro `STUB(dueño)` y compilan con comportamiento mínimo. Solo queda
+`dissector` (POP3, segunda entrega: no aplica, el grupo va a la primera fecha).
 
 ## Reglas que no son obvias
 
@@ -104,6 +109,9 @@ Los módulos pendientes tienen la macro `STUB(dueño)` y compilan con comportami
 - Tras desregistrar `client_fd` no se toca más el `struct conn`. Mientras hay una consulta DNS en
   vuelo el fd del cliente se retiene (shutdown, no close) porque el aviso viaja por número de fd.
 - `users`, `metrics`, `access_log` y `config` no tienen locks: solo desde el hilo principal.
+- Estilo de código (formato, funciones, encabezados de archivo, includes, comentarios y tests) en
+  `contratos.md` §12, "Estilo": firma de función en una línea y llave pegada (`if(x){`, `}else{`).
+  El código de la cátedra (`src/lib`, `args.c`/`args.h` y sus pruebas) conserva su formato.
 - Todo símbolo fuera de un header es `static`; los públicos llevan el prefijo del módulo. Ningún header
   puede llamarse como uno del sistema.
 - Plazos con `clock_now_ms()`; fechas de registros con `CLOCK_REALTIME`.

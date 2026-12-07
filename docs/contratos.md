@@ -44,12 +44,19 @@ Dentro de `server`:
 
 ```text
 main ─► todos
-conn ─► handshake, connect, copy, resolver, users*, metrics, access_log, config
-handshake ─► hello, auth, request, reply, resolver, connect, users, metrics, access_log, config
-connect ─► conn, policy, reply, config            copy ─► conn, dissector, metrics, config
+conn ─► handshake, connect, copy, resolver, dissector, users*, metrics, access_log, config
+handshake ─► conn, hello, auth, request, reply, resolver, connect, users, metrics, access_log, config
+connect ─► conn, handshake, policy, reply, config            copy ─► conn, dissector, metrics, config
 mng ─► mng_cmd, config            mng_cmd ─► users, metrics, config
 access_log, credentials_log ─► log_buffer, addr            log_buffer ─► metrics
+reply, policy ─► addr
+conn, copy, mng ─► nio
 ```
+
+`clock` (`clock_now_ms()`) no depende de nadie y lo llaman `conn`, `handshake`, `connect`, `metrics` y
+`mng`; no se dibuja para no repetirlo en cada línea. El diagrama se contrastó con las llamadas reales:
+los símbolos que cada objeto usa (`nm -u`) contra el módulo que los define. `nm` no ve las macros:
+`mng ─► config` es por la constante `CONFIG_MNG_SESSIONS_MAX`, no por una función.
 
 `mng_cmd` interpreta el protocolo de administración sin tocar sockets; toda la E/S de las sesiones está
 en `mng.c`. Es el mismo reparto que entre `conn.c` y los parsers del handshake.
@@ -72,7 +79,7 @@ copia del nombre.
 | `recv` y `send` del túnel | `copy.c` |
 
 **Por qué toda la E/S del handshake en un solo lugar.** Las lecturas y escrituras parciales y la E/S
-no bloqueante son condición de aprobación (§3 del enunciado). Con un solo `recv` y un solo `send`
+no bloqueante son condición de aprobación. Con un solo `recv` y un solo `send`
 para todo el handshake se revisan una vez. Además los parsers se prueban sin red.
 
 ## 4. Estados
@@ -97,14 +104,17 @@ Cualquiera puede pasar a `ERROR`. Con `DONE` o `ERROR`, `conn.c` cierra.
 - **Los plazos son del estado.** `conn.c` fija los de `RESOLVING`, `REPLY_WRITE`, `LINGER` y `COPY` al
   entrar. El de `CONNECTING` lo fija `connect.c` por intento (el menor entre el intento y lo que
   queda del total). `copy.c` renueva el de inactividad con cada byte.
-- **Al vencer** se llama a `stm_handler_timeout()`: `resolve_timeout()`, `connect_timeout()`, o pasa a
-  `ERROR` en los demás. Todos los estados no terminales definen `on_timeout`.
+- **En `COPY` el `send` es optimista.** `copy_read` intenta enviar lo leído en el mismo evento; `W`
+  se pide solo si quedan bytes en el buffer. `copy.c` no repite `selector_set_interest` si el
+  interés no cambió.
+- **Al vencer** se llama a `stm_handler_timeout()`: `resolve_timeout()`, `connect_timeout()`;
+  `LINGER` pasa a `DONE` y los demás a `ERROR`. Todos los estados no terminales definen `on_timeout`.
 - **`on_arrival` no puede fallar** ni elegir otro estado: `stm` no lo permite. Lo que puede fallar va
   en la función que retorna el estado. Por eso `connect_start()` se llama desde quien termina el
   estado anterior y no al llegar a `CONNECTING`.
 - **`LINGER`** existe porque cerrar un socket con bytes sin leer manda RST, y el cliente puede perder
   la respuesta de error. Se cierra la escritura y se descarta lo que llegue. `REPLY_WRITE` + `LINGER`
-  duran menos de 10 s, como exige el RFC 1928 (lo verifica un `_Static_assert` en `config.h`).
+  duran menos de 10s, como exige el RFC 1928 (lo verifica un `_Static_assert` en `config.h`).
 - **En `RESOLVING` y `CONNECTING` no se lee al cliente.** Si se va, se nota al responder. A cambio, no
   hay que guardar datos que todavía no se sabe si se van a poder enviar.
 
@@ -195,8 +205,8 @@ Un solo lugar de llamada por función. Es lo que garantiza que los números cuad
 | `metrics_tunnel_closed` | `conn.c` | `conn_close`, si hubo túnel |
 | `metrics_bytes` | `copy.c` | `send` aceptó bytes |
 | `metrics_auth_failed` | `handshake.c` | Credenciales inválidas |
-| `metrics_reply` | `handshake.c` | Se armó una respuesta |
-| `metrics_log_lost` | `access_log.c`, `credentials_log.c` | No se pudo escribir |
+| `metrics_reply` | `handshake.c` | Se armó una respuesta (`handshake_succeed` / `handshake_fail`) |
+| `metrics_log_lost` | `log_buffer.c` | No se pudo escribir `access.log` o `credentials.log` |
 | `access_log_write(AUTH_FAIL)` | `handshake.c` | Credenciales inválidas |
 | `access_log_write(CONNECT / REJECT)` | `handshake.c` | `handshake_succeed` / `handshake_fail` |
 | `access_log_write(CLOSE)` | `conn.c` | `conn_close`, si `connected` |
@@ -258,6 +268,11 @@ Está implementado en `main.c`. El orden importa:
 | `resolver_init` | Después del selector: los hilos heredan su máscara de señales |
 | `conn_init`, `mng_init` | Desde acá llegan clientes |
 
+Con la primera señal (decisión 12), dentro de `serve`: `conn_stop_accepting` y
+`mng_stop_accepting` sacan los sockets pasivos del selector y `main`, su dueño, los cierra y deja
+los descriptores en -1. `serve` sale cuando `conn_count() + mng_count()` llega a 0 o con la segunda
+señal, y recién ahí empieza el cierre:
+
 | Cierre | Por qué ahí |
 |--------|-------------|
 | `resolver_destroy` | Primero: después nadie más notifica al selector |
@@ -279,33 +294,27 @@ En cada vuelta: `selector_select` → `conn_tick` → `mng_tick` → volcado de 
 - La espera sigue desbloqueando solo la señal de notificación (`epoll_pwait`).
 
 Cambios ya hechos a las librerías de la cátedra: `selector.c` (`epoll`, mutex, `selector_thread`, `conf`
-estática), `stm` (`on_timeout`), `buffer.h` y `selector.h` (`#include`). `conf` es `static` porque
-como global chocaría al enlazar con cualquier otra variable `conf`.
+estática, `F_GETFL` en `selector_fd_set_nio`, el borde `ufd == fd_size` de `selector_register` y el
+límite de `fd_size` en `handle_block_notifications`), `stm` (`on_timeout`), `parser.c` (cast en una comparación con signo), `parser_utils.c`
+(valor por defecto en `parser_utils_strcmpi_event`, que podía retornar un puntero sin inicializar),
+`buffer.h` y `selector.h` (`#include`). `conf` es `static` porque como global chocaría al enlazar
+con cualquier otra variable `conf`. Además, todo `src/lib/` sigue el estilo del §12.
 
 ## 11. Stubs
 
 Cada `.c` pendiente tiene una marca `STUB(dueño)`. `make stubs` las lista.
 
-Quedan solo los de Tony:
-
-| Stub | Qué hace | Para quién sirve |
-|------|----------|------------------|
-| `resolver` | Rechaza todo | Santi |
-| `policy` | Permite todo | – |
-| `handshake`, `connect` y parsers (`hello`, `auth`, `request`, `reply`) | Fallan o terminan en el acto | – |
-| `dissector` | Nunca analiza | Santi |
+Queda uno solo: `dissector` (Tony), que nunca analiza. Es de la segunda entrega y no aplica, porque
+el grupo se presenta en la primera fecha. El enganche en `copy.c` y `credentials_log` ya están.
 
 Implementados:
-- **Santi (A):** `main`, `listener`, `addr`, `clock`, `config` (con la tabla de `CONFIG`/`SET`),
-  `fd_limits`, `conn`, `copy` y el selector con `epoll`.
+- **Santi (A):** `main`, `args`, `listener`, `addr`, `clock`, `config` (con la tabla de
+  `CONFIG`/`SET`), `fd_limits`, `conn`, `copy`, `nio` y el selector con `epoll`.
+- **Tony (B):** `hello`, `auth`, `request`, `reply`, `handshake`, `resolver`, `connect` y `policy`.
 - **Mats (C):** `users`, `metrics`, `access_log`, `credentials_log`, `mng`, `mng_cmd`, `log_buffer` y el
   cliente.
 
 Revisarlos: hay que poder defenderlos.
-
-Cómo avanzar con lo que falta (Tony): los parsers se prueban con un buffer, y `handshake.c` con un
-`struct conn` armado a mano, porque no hace E/S. `conn.c` y `copy.c` ya funcionan: `conn_test.c` tiene
-ejemplos de cómo levantar un túnel en una prueba.
 
 ## 12. Reglas de código
 
@@ -314,9 +323,65 @@ ejemplos de cómo levantar un túnel en una prueba.
   funciones `sock_blocking_*` de `netutils`.
 - `send` siempre con `MSG_NOSIGNAL`.
 - Todo símbolo que no esté en un header es `static`. Los públicos llevan el prefijo del módulo.
+  En `handshake.c` y `connect.c` es además condición para enlazar las pruebas (R-14): `conn_test.c`
+  define su propia versión de cada función de `handshake.h` y `connect.h`. Si uno de esos objetos
+  exportara un símbolo más y otro objeto lo usara, el enlazador traería el objeto real y chocarían
+  las definiciones. Se verifica comparando `nm -g --defined-only obj/server/handshake.o` (y
+  `connect.o`) con las funciones de su header.
 - No poner a un header el nombre de uno del sistema: con `-I` lo taparía.
 - Plazos con `clock_now_ms()`; fechas del registro con `CLOCK_REALTIME`.
 - Lo que llega de la red se trata por largo, no como texto terminado en cero.
+
+### Estilo
+
+Vale para el código del grupo (`src/server`, `src/client` y sus pruebas). El de la cátedra
+(`src/lib`, `args.c`, `args.h` y las pruebas de `src/lib`) conserva el formato anterior: firma en dos
+líneas y `) {`. Ejemplo de referencia: `src/server/src/users.c`.
+
+**Formato**
+- 4 espacios de sangría, sin tabs. Hasta 100 columnas. Sin espacios al final de las líneas.
+- Llave al final de la línea y pegada a lo anterior: `if(x){`, `}else{`, `}else if(y){`, `for(;;){`.
+  En `struct`, `enum` y los inicializadores va con un espacio (`struct conn {`, `= {`,
+  `(struct config) {`). Los `if`, `for` y `while` llevan llaves aunque tengan una sola sentencia.
+- Sin espacio entre la palabra clave y el paréntesis: `if(`, `for(`, `while(`, `switch(`, `sizeof(`.
+- Los `case` van sangrados dentro del `switch`. Un `case` por línea solo en tablas de una sentencia
+  (`case X: return "...";`).
+- Punteros pegados al nombre: `char *p`, `const char *s`.
+- Las condiciones que no entran en una línea se cortan antes del operador (`&&`, `||`), alineadas
+  con la primera.
+
+**Funciones**
+- Definición en una sola línea: tipo de retorno, nombre, parámetros y la llave pegada. Si no entra
+  en 100 columnas, los parámetros siguen alineados con el primero.
+
+  ```c
+  static bool valid_str(const char *s){
+  ```
+- Prototipo en el header: en una sola línea. Si no entra, los parámetros siguen alineados con el
+  primero.
+
+**Archivos**
+- Todo archivo tiene un encabezado con su nombre, qué es y de quién es:
+  `/** users.c - usuarios del proxy. Dueño: Mats. */`. En el código de la cátedra va
+  `Origen: cátedra (Juan F. Codagnone).` en lugar del dueño. En los `.c` va al principio; en los
+  `.h`, después de la guarda y los `#include`. El detalle del módulo se documenta en el `.h`.
+- Guarda: el nombre del archivo en mayúsculas (`USERS_H`).
+- `#include` en tres grupos separados por una línea en blanco: el header propio (en los `.c`), los
+  del sistema y los del proyecto, cada grupo en orden alfabético y sin comentarios al costado.
+
+**Nombres y constantes**
+- `snake_case` para funciones, variables y tipos; los símbolos públicos con el prefijo del módulo.
+- Constantes con `#define` en mayúsculas (públicas con el prefijo del módulo, como
+  `CONFIG_TICK_MS`) o como valores de un `enum`, también en mayúsculas.
+
+**Comentarios**
+- `/** ... */` documenta: archivos, funciones, tipos, campos y constantes, también en los `.c`.
+- Dentro de las funciones y al costado de una línea de código, `//` o `/* ... */`.
+- `/* ---- Sección ---- */` separa secciones de un archivo.
+
+**Tests**
+- `START_TEST(nombre){` … `END_TEST`, una suite `static Suite *suite(void)` y el mismo `main`,
+  con `CK_ENV` (como `CK_NORMAL`, salvo que `CK_VERBOSITY` indique otra cosa).
 
 ## 13. Cambiar un contrato
 

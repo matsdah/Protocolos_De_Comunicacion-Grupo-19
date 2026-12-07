@@ -18,7 +18,8 @@ Terminología
    "PUEDE" se interpretan como en el RFC 2119.
 
    Servidor: el proceso socks5d, en su puerto de administración.
-   Cliente: el programa que usa el administrador (bin/client u otro).
+   Cliente: el programa que usa el administrador (bin/client, que arma
+            estos mensajes a partir de subcomandos, u otro).
    SP: el byte 0x20 (espacio).  CRLF: los bytes 0x0D 0x0A.
 
 Índice
@@ -251,12 +252,17 @@ Terminología
       C: CONFIG
       S: +OK
       S: handshake_timeout_ms 10000
+      S: dns_timeout_ms 10000
+      S: connect_attempt_timeout_ms 5000
+      S: connect_total_timeout_ms 20000
+      S: idle_timeout_ms 300000
       S: buffer_size 16384
+      S: max_clients 5056
       S: allow_no_auth false
-      S:   ...
+      S: dissectors_enabled true
       S: .
 
-   La lista exacta la define el servidor (src/server/config.c).  Un
+   La lista exacta la define el servidor (src/server/src/config.c).  Un
    cliente no debe suponer cuáles existen.
 
 4.8. SET opción valor
@@ -273,7 +279,7 @@ Terminología
       S: -ERR UNKNOWN_OPTION la opcion no existe
 
    Cuándo hace efecto cada cambio está documentado en
-   src/server/config.h (por ejemplo, el tamaño de buffer vale para las
+   src/server/include/config.h (por ejemplo, el tamaño de buffer vale para las
    conexiones nuevas).
 
 4.9. HELP
@@ -340,7 +346,10 @@ Terminología
      terminar de leer un archivo de comandos), el servidor responde los
      comandos completos que ya recibió y después cierra.  Si el cliente
      cerró del todo, las respuestas pendientes se descartan.
-   - Al apagarse el servidor (SIGTERM) se cierran todas las sesiones.
+   - Al apagarse el servidor (SIGTERM o SIGINT) deja de aceptar
+     sesiones nuevas: la conexión se rechaza.  Las sesiones abiertas
+     siguen atendiéndose hasta que terminan (QUIT, plazo o cierre del
+     cliente).  Una segunda señal las cierra a todas.
 
 
 8. Ejemplo de sesión

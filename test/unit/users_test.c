@@ -1,3 +1,6 @@
+/**
+ * users_test.c - pruebas de users.c. Dueño: Mats.
+ */
 #include <check.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -5,23 +8,20 @@
 
 #include "users.h"
 
-static void
-setup(void) {
+static void setup(void){
     users_init();
 }
 
-static void
-teardown(void) {
+static void teardown(void){
     users_destroy();
 }
 
 /** valida con largos explícitos, como llegan de la red */
-static bool
-check(const char *name, const char *pass) {
+static bool check(const char *name, const char *pass){
     return users_check(name, strlen(name), pass, strlen(pass));
 }
 
-START_TEST(test_add_and_check) {
+START_TEST(test_add_and_check){
     ck_assert_int_eq(users_count(), 0);
     ck_assert_int_eq(users_add("juan", "clave"), USERS_OK);
     ck_assert_int_eq(users_count(), 1);
@@ -34,7 +34,7 @@ START_TEST(test_add_and_check) {
 }
 END_TEST
 
-START_TEST(test_duplicate) {
+START_TEST(test_duplicate){
     ck_assert_int_eq(users_add("juan", "clave"), USERS_OK);
     ck_assert_int_eq(users_add("juan", "otra"), USERS_EXISTS);
     ck_assert(check("juan", "clave"));
@@ -42,7 +42,7 @@ START_TEST(test_duplicate) {
 }
 END_TEST
 
-START_TEST(test_invalid) {
+START_TEST(test_invalid){
     char long_str[USERS_STR_MAX + 2];
     memset(long_str, 'a', sizeof(long_str) - 1);
     long_str[sizeof(long_str) - 1] = '\0';
@@ -63,7 +63,7 @@ START_TEST(test_invalid) {
 }
 END_TEST
 
-START_TEST(test_embedded_zero) {
+START_TEST(test_embedded_zero){
     ck_assert_int_eq(users_add("admin", "clave"), USERS_OK);
     // "admin\0x" comparado como texto pasaría por "admin".
     ck_assert(!users_check("admin\0x", 7, "clave", 5));
@@ -72,7 +72,20 @@ START_TEST(test_embedded_zero) {
 }
 END_TEST
 
-START_TEST(test_remove) {
+START_TEST(test_secret_equal){
+    ck_assert(users_secret_equal("clave", 5, "clave", 5));
+    ck_assert(!users_secret_equal("clave", 5, "clavo", 5));
+    // Un prefijo no alcanza, en ninguno de los dos órdenes.
+    ck_assert(!users_secret_equal("clave", 5, "clav", 4));
+    ck_assert(!users_secret_equal("clav", 4, "clave", 5));
+    // Se compara por largo: un cero en el medio cuenta.
+    ck_assert(!users_secret_equal("a\0b", 3, "a\0c", 3));
+    ck_assert(users_secret_equal("a\0b", 3, "a\0b", 3));
+    ck_assert(users_secret_equal("", 0, "", 0));
+}
+END_TEST
+
+START_TEST(test_remove){
     ck_assert_int_eq(users_add("a", "1"), USERS_OK);
     ck_assert_int_eq(users_add("b", "2"), USERS_OK);
     ck_assert_int_eq(users_add("c", "3"), USERS_OK);
@@ -90,7 +103,7 @@ START_TEST(test_remove) {
 }
 END_TEST
 
-START_TEST(test_set_password) {
+START_TEST(test_set_password){
     ck_assert_int_eq(users_add("juan", "vieja"), USERS_OK);
     ck_assert_int_eq(users_set_password("juan", "nueva"), USERS_OK);
     ck_assert(check("juan", "nueva"));
@@ -107,13 +120,12 @@ struct visit_ctx {
     size_t n;
 };
 
-static void
-collect(const char *name, void *ctx) {
+static void collect(const char *name, void *ctx){
     struct visit_ctx *v = ctx;
     strcpy(v->names[v->n++], name);
 }
 
-START_TEST(test_foreach_keeps_order) {
+START_TEST(test_foreach_keeps_order){
     struct visit_ctx v = { .n = 0 };
     users_add("c", "1");
     users_add("a", "1");
@@ -127,9 +139,9 @@ START_TEST(test_foreach_keeps_order) {
 }
 END_TEST
 
-START_TEST(test_many_users) {
+START_TEST(test_many_users){
     char name[16];
-    for(int i = 0; i < 1000; i++) {
+    for(int i = 0; i < 1000; i++){
         snprintf(name, sizeof(name), "u%d", i);
         ck_assert_int_eq(users_add(name, "x"), USERS_OK);
     }
@@ -138,14 +150,13 @@ START_TEST(test_many_users) {
 }
 END_TEST
 
-START_TEST(test_strerror) {
+START_TEST(test_strerror){
     ck_assert_str_eq(users_strerror(USERS_EXISTS), "el usuario ya existe");
     ck_assert_str_eq(users_strerror((enum users_status)99), "error desconocido");
 }
 END_TEST
 
-static Suite *
-suite(void) {
+static Suite *suite(void){
     Suite *s  = suite_create("users");
     TCase *tc = tcase_create("users");
     tcase_add_checked_fixture(tc, setup, teardown);
@@ -154,6 +165,7 @@ suite(void) {
     tcase_add_test(tc, test_duplicate);
     tcase_add_test(tc, test_invalid);
     tcase_add_test(tc, test_embedded_zero);
+    tcase_add_test(tc, test_secret_equal);
     tcase_add_test(tc, test_remove);
     tcase_add_test(tc, test_set_password);
     tcase_add_test(tc, test_foreach_keeps_order);
@@ -163,10 +175,10 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void){
     SRunner *sr = srunner_create(suite());
-    srunner_run_all(sr, CK_NORMAL);
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
+    srunner_run_all(sr, CK_ENV);
     const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
     return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

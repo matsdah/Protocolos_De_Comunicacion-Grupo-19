@@ -1,8 +1,7 @@
 # Decisiones de diseño
 
-El enunciado (§2.9) deja ambigüedades a criterio del grupo. Este documento registra cómo se cerró
+El enunciado deja ambigüedades a criterio del grupo. Este documento registra cómo se cerró
 cada una y por qué. Es la base para las secciones de diseño y limitaciones del informe.
-
 Cada decisión se puede revisar: si cambia, se edita acá en el mismo commit que cambia el código.
 
 ## 1. Resumen
@@ -20,7 +19,7 @@ Cada decisión se puede revisar: si cambia, se edita acá en el mismo commit que
 | 9 | Escucha IPv4/IPv6 | Ambas por defecto |
 | 10 | Exceso de clientes | Se pausa `accept` |
 | 11 | Timeouts | Por etapa, configurables en caliente |
-| 12 | SIGTERM / SIGINT | Cierre ordenado con plazo |
+| 12 | SIGTERM / SIGINT | Cierre ordenado sin plazo global; la segunda señal corta |
 | 13 | FQDN con varias IPs | Intento secuencial con plazos |
 | 14 | Códigos de error SOCKS | Mapeo detallado |
 | 15 | Destino = la propia administración | Prohibido (`0x02`) |
@@ -32,6 +31,7 @@ Cada decisión se puede revisar: si cambia, se edita acá en el mismo commit que
 | 21 | Umbral de p99 en pruebas de carga | 0 errores y p99 ≤ línea base + 100 ms |
 | 22 | Cierre tras un error | Estado `LINGER`: cerrar escritura y descartar lo que llegue |
 | 23 | E/S del handshake | Toda en `conn.c`; los módulos SOCKS no tocan sockets |
+| 24 | Administración en un comodín | No arranca: `-L` tiene que ser una IP concreta |
 
 ## 2. Protocolo SOCKS
 
@@ -41,6 +41,17 @@ ambos, se elige `0x02` para conservar la identidad en el registro. Sin usuarios 
 `0x00` apagado, nadie puede usar el proxy hasta que el administrador cree uno.
 - *Descartado:* permitir `0x00` cuando no hay usuarios. Borrar el último abriría el proxy a todos.
 - *Descartado:* no permitirlo nunca. Es menos flexible para pruebas.
+
+**Saludo sin métodos (R-03).** Un saludo con `NMETHODS = 0` se toma como una lista vacía: ningún
+método es aceptable, se responde `05 FF` y se cierra sin RST (decisión 22). Es lo que hacen microsocks
+y go-socks5.
+- *Descartado:* tratarlo como mal formado y cerrar sin responder. El RFC 1928 §3 dice que METHODS
+  ocupa de 1 a 255 bytes, pero una respuesta explícita le dice más al cliente que un cierre.
+
+**Campo RSV del pedido (R-05).** Si no vale `0x00`, como pide el RFC 1928 §4, se responde `0x01` y se
+cierra. Es un campo reservado: aceptar cualquier valor podría hacer interpretar mal un pedido de otra
+versión. microsocks hace lo mismo.
+- *Descartado:* ignorarlo, como go-socks5 y 3proxy.
 
 **GSSAPI.** El RFC 1928 lo exige, pero el enunciado solo pide RFC 1929. No se implementa: si es lo
 único que ofrece el cliente se responde `0xFF`. Se declara como limitación.
@@ -64,14 +75,29 @@ a cada uno. Se compararon tres implementaciones:
 | `ECONNRESET` | 01 | 05 | 04 | **05** |
 
 Otros casos: `0x02` destino prohibido; `0x07` comando no soportado; `0x08` ATYP inválido o familia
-no soportada; `0x01` falla temporal de DNS, falta de memoria o descriptores, o pedido mal formado.
+no soportada; `0x01` falla temporal de DNS, falta de memoria o descriptores, pedido mal formado y todo
+lo que no se nombra.
+
+No hay un estándar para los errores que la tabla no cubre (R-08, R-35): se siguió a la implementación
+que coincide con lo ya decidido.
+
+| Caso | microsocks | go-socks5 | Nosotros | Por qué |
+|------|-----------|-----------|----------|---------|
+| `ENETDOWN` | 03 | 04 | **03** | Como `ENETUNREACH` |
+| `EHOSTDOWN` | 01 | 04 | **04** | Como `EHOSTUNREACH` |
+| DNS: el nombre existe sin direcciones (`EAI_NODATA`) | 01 | 04 | **04** | Como el nombre inexistente |
+| DNS: falla definitiva (`EAI_FAIL`) | 01 | 04 | **04** | No es temporal: como el nombre inexistente |
+| `EACCES`, `EPERM` (firewall local) | 01 | 04 | **01** | `0x02` queda para la política del proxy (15), y así `replies_02` no mezcla las dos cosas |
 
 - Ante un error la conexión se cierra como máximo a los 10 s de detectado (RFC 1928, §6).
 - Éxito: `BND.ADDR` y `BND.PORT` llevan la dirección local real (`getsockname`). Error: `0.0.0.0:0`.
 
-**Destino prohibido (15).** Si el destino ya resuelto es la dirección y puerto de administración se
-responde `0x02`. Se contemplan también `::1` y `::ffff:127.0.0.1`. Sin esto, un usuario del proxy
-podría saltear la protección de que la administración escuche solo en loopback.
+**Destino prohibido (15).** Se responde `0x02` si el destino ya resuelto va al puerto de
+administración y además es su misma IP (normalizada: `::ffff:127.0.0.1` es `127.0.0.1`), es
+`0.0.0.0` o `::`, o es loopback y la administración escucha en un comodín (`policy.c`, R-11). Sin
+esto, un usuario del proxy podría saltear la protección de que la administración escuche solo en
+loopback. Con la decisión 24 la última regla no debería activarse nunca: queda como defensa por si
+`main.c` cambia.
 
 ## 3. Entrada/salida y concurrencia
 
@@ -86,7 +112,8 @@ a ser el de descriptores del proceso. Cuidados:
 - No acepta archivos regulares, por eso el log se escribe aparte.
 - `selector_test.c` se adaptó y prueba estos casos; `conn_test.c` abre 600 túneles a la vez.
 
-**DNS (5).** `getaddrinfo` corre en un pool de 32 hilos con cola limitada y plazo.
+**DNS (5).** `getaddrinfo` corre en un pool de 32 hilos con una cola de 1024 pedidos y un plazo de
+10 s (`dns_timeout_ms`, cambia con `SET`). Con la cola llena se responde `0x01` (falla temporal).
 - *Descartado:* un hilo por consulta; con miles de clientes son miles de hilos.
 - *Descartado:* `getaddrinfo_a`; es una extensión GNU.
 - *Limitación:* 32 consultas lentas demoran a otros FQDN, pero no a los túneles abiertos.
@@ -108,6 +135,14 @@ para el estado siguiente. `EAGAIN` no es un error.
 
 **Cierre parcial.** Un EOF se propaga con `shutdown(SHUT_WR)` cuando se terminó de enviar lo
 pendiente; el sentido inverso sigue copiando.
+
+**Escritura optimista en el túnel.** En `COPY`, lo que se lee con `recv` se intenta enviar en el
+mismo evento. El interés de escritura se pide solo si el `send` no aceptó todo (parcial o `EAGAIN`).
+El buffer de envío del kernel casi nunca está lleno, así que esperar `EPOLLOUT` antes de cada `send`
+costaba dos `epoll_ctl` y una vuelta de `epoll_pwait` por bloque, para un aviso que llegaba enseguida
+(lo marcó la devolución de la cátedra con un strace). Además `copy.c` guarda el último interés de cada
+fd y no llama al selector si no cambió. Así cada bloque queda en `epoll_pwait → recv → send`.
+- *Descartado:* enviar solo en el evento de escritura; una vuelta del selector de más por bloque.
 
 **Escucha (9).** Por defecto `::` con `IPV6_V6ONLY=0`, que acepta IPv4 e IPv6. Si el sistema no
 tiene IPv6 se usa `0.0.0.0`. Cambia el default de `args.c`. La administración sigue en `127.0.0.1`
@@ -160,10 +195,21 @@ Junto con el envío de la respuesta (6 s) queda dentro de los 10 s del RFC 1928.
 el estado siguiente. Las lecturas y escrituras parciales quedan en un solo lugar y los parsers se
 prueban sin red. Ver [contratos.md](contratos.md).
 
-**Timeouts (11).** Handshake 10 s, inactividad 300 s, barrido cada 1 s.
+**Timeouts (11).** Configurables con `SET`: handshake 10 s, DNS 10 s, conexión 5 s por intento y
+20 s en total, inactividad 300 s. Fijos: envío de la respuesta 6 s y `LINGER` 2 s. El loop despierta
+al menos cada 1 s y revisa los plazos como mucho cada 250 ms.
 
-**Señales (12).** SIGTERM o SIGINT: se deja de aceptar, se esperan 5 s y se cierra. Una segunda
-señal cierra de inmediato. SIGPIPE se ignora.
+**Señales (12).** SIGTERM o SIGINT: `main` saca los dos sockets pasivos del selector y los cierra, así
+un cliente nuevo recibe el rechazo (`ECONNREFUSED`) en el acto en lugar de quedar en el backlog. Las
+conexiones SOCKS y las sesiones de administración ya aceptadas siguen hasta terminar, sin plazo
+global: el servidor sale cuando `conn_count() + mng_count()` llega a 0. Cada una conserva sus
+plazos (handshake 10 s, inactividad 300 s; en administración, 30 s para autenticarse y 10 min de
+inactividad), así que una conexión colgada no retiene el cierre para siempre; una con tráfico, sí,
+y para eso una segunda señal cierra de inmediato. SIGPIPE se ignora.
+- *Descartado (R-63):* un plazo global de 5 s, la versión anterior. Cortaba las descargas largas, y
+  la cátedra observó que la consigna pide esperar a que terminen las conexiones.
+- *Descartado:* cortar las sesiones de administración al salir. El cierre promete esperar a todas
+  las conexiones.
 
 ## 4. Administración
 
@@ -178,12 +224,40 @@ quedarían visibles en `ps`.
 
 **Cifrado.** No hay. Escucha en loopback; el acceso remoto se hace por un túnel SSH. Limitación.
 
-**Cliente (8).** Interactivo, con `poll` sobre stdin y el socket para detectar si el servidor
-cierra. El prompt aparece solo si stdin es una terminal, así `./client < comandos.txt` sirve para
-automatizar. En ese modo el código de salida es distinto de 0 si hubo algún `-ERR`.
+**Administración en un comodín (24).** Si `-L`, ya interpretada y normalizada, es `0.0.0.0` o `::`, el
+servidor termina al arrancar con código 1 y un mensaje (R-11, opción D). Se valida el `sockaddr` y no
+el texto: `getaddrinfo` también acepta `0`, `0.0`, `0::0` o `::ffff:0.0.0.0`. Así no hace falta
+definir qué destinos son "locales" para la regla 3 de la decisión 15.
+- *Descartado:* tomar como locales las interfaces al arrancar (`getifaddrs`, no es POSIX y queda
+  vieja si cambia una IP), verificar después de conectar (la conexión a la administración llega a
+  ocurrir) o consultar la tabla de rutas (demasiado complejo).
+- *Limitación:* `-L` puede ser una IP concreta que no sea loopback (por ejemplo, la de la LAN).
+  Funciona, pero la administración queda expuesta en esa interfaz sin cifrado.
+
+**Cliente (8).** Un subcomando por invocación (`client add-user pablito pass1234`, `del-user`,
+`passwd`, `users`, `metrics`, `config`, `set`): el usuario no escribe el protocolo, el cliente lo arma
+y muestra la respuesta para una persona (confirmaciones breves, un usuario por línea, errores con el
+código del protocolo) o para un script (`metrics` y `config` en `clave valor`). Cada invocación es
+una sesión: saludo, `AUTH` con las credenciales del entorno, el comando y `QUIT`.
+- *Operandos:* se validan antes de conectar (no vacíos, solo `0x21`–`0x7E`, la línea en 1022 bytes),
+  así un operando no puede agregar argumentos ni otro comando. Las reglas propias de los usuarios
+  (el `:`) las valida el servidor.
+- *Transporte:* socket no bloqueante con `poll` (`connect` con `EINPROGRESS` y `SO_ERROR`, envíos y
+  lecturas parciales) y un único plazo de 10 s, con `CLOCK_MONOTONIC`, para toda la sesión, mirado en
+  cada vuelta aunque la E/S avance sin esperar. `-L` acepta solo IPs numéricas, como el servidor: sin
+  DNS, nada queda fuera del plazo.
+- *Respuestas:* se validan antes de interpretarlas: CRLF, solo `0x20`–`0x7E`, `+OK` y `-ERR CÓDIGO`
+  como tokens completos (`+OKAY` o `-ERR` sin código no confirman nada), el punto final de las listas
+  y los valores decimales de las métricas conocidas. Una respuesta mal formada da 3.
+- *Códigos de salida:* 0 completo; 1 el servidor rechazó el subcomando; 2 uso incorrecto; 3 sin
+  sesión o sin resultado confirmado (también `BUSY` o `TIMEOUT` antes de la respuesta, y un `-ERR`
+  en el saludo o en `AUTH`). Fijado el 0 o el 1, una falla en el `QUIT` no lo cambia: así no se
+  repite una operación que el servidor ya confirmó.
+- *Descartado (R-64):* el cliente interactivo que mandaba cada línea de stdin tal cual. La cátedra
+  observó que el usuario no debería tener que hablar en el formato del protocolo.
 
 **Argumentos.** Vale `args.c`: `-p` es SOCKS y `-P` administración (el ejemplo del enunciado usa
-`-p` para administración). El cliente usa los mismos `-L` y `-P`. Hay que agregar `-N` a la ayuda.
+`-p` para administración). El cliente usa los mismos `-L` y `-P`.
 
 **Usuarios (18).** Nombre y contraseña en ASCII imprimible, sin espacios ni `:` (`args.c` separa en
 el primer `:`). Se guardan en memoria, en texto plano y sin persistencia. Limitación.
@@ -197,7 +271,8 @@ guarda una copia del nombre, no un puntero.
 - *Históricas:* cada `accept` exitoso.
 - *Concurrentes:* desde el `accept` hasta el cierre. Aparte se cuentan los túneles activos.
 - *Bytes:* los aceptados por `send` en COPY, por sentido. No incluye el handshake.
-- *Extra:* fallos de autenticación, errores por código de respuesta y pico de concurrencia.
+- *Extra:* fallos de autenticación, respuestas por código, pico de concurrencia, líneas de registro
+  perdidas y uptime.
 
 JMeter no las reemplaza: mide desde afuera y sirve para contrastarlas. Ver
 [pruebas-de-carga.md](pruebas-de-carga.md).
@@ -207,6 +282,9 @@ fecha, usuario, IP y puerto de origen, FQDN, IP y puerto de destino, resultado y
 origen hace falta para identificar al cliente detrás de un NAT. Se usa un buffer de 1 MiB que se
 vuelca en cada vuelta del loop; si se llena, se vuelca antes de seguir. Si el disco falla se cuentan
 las líneas perdidas.
+- *Limitación:* el volcado es un `write` desde el hilo principal, así que un disco lento frena a
+  todo el proxy. Con un disco local no se nota; en el disco de Windows desde WSL llegó a ~1 s
+  (R-61).
 
 **POP3 (19, segunda entrega).** Se analizan solo las conexiones cuyo puerto de destino es el 110. En
 ellas se buscan `USER` y `PASS` y se mira si el servidor respondió `+OK` o `-ERR`, para registrar si
@@ -224,14 +302,8 @@ escalón se aprueba con 0 errores y p99 ≤ línea base + 100 ms. Detalle en
 
 No bloquean la estructura.
 
-**Para definir en el grupo** (la columna derecha es una propuesta, todavía no acordada):
-
-| Punto | Propuesta |
-|-------|-----------|
-| Plazo y cola de DNS | 10 s y 1024 pedidos |
-
 **Resuelto:** los comandos de administración están especificados en
-[protocolo-mng.txt](protocolo-mng.txt).
+[protocolo-mng.txt](protocolo-mng.txt), y el plazo y la cola del DNS se confirmaron (decisión 5).
 
 **Para consultar a la cátedra**
 - Fecha límite y significado de "segunda entrega" (¿recuperatorio u obligatoria?).
@@ -249,7 +321,10 @@ No bloquean la estructura.
 | `selector.c`, `handle_block_notifications` | Llamaba a los handlers con el mutex tomado: deadlock con un pool de hilos. **Corregido** |
 | `selector.c`, `selector_thread` | Se escribía en cada vuelta mientras otros hilos la leían. **Corregido** |
 | `selector.c`, `conf` | Era global y chocaba con cualquier otra `conf` al enlazar. **Corregido** |
+| `parser.c`, `parser_feed` | Compara `int` con `unsigned` (`-Wsign-compare`). **Corregido** |
+| `parser.c`, `classes` | Tiene 255 lugares (`[0xFF]`) y se indexa con un byte: con 0xFF lee fuera. El servidor no usa `parser` |
 | `netutils.c`, `sockaddr_to_human` | Escribe `::1:80`, ambiguo. Usar `addr_to_str` |
+| `netutils.c`, `sockaddr_to_human` | `strncat` recibe el tamaño total en lugar de lo que queda: puede escribir fuera. No se usa |
 | `netutils.c` | `sock_blocking_*` son bloqueantes: no usar en el loop |
 | `socks5nio.c` (ejemplo) | Trata todo `recv <= 0` como error, incluido `EAGAIN` |
 | `socks5nio.c` (ejemplo) | `socksv5_done` aborta si un fd no estaba registrado |

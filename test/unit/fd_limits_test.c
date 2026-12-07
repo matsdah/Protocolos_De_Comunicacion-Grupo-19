@@ -1,3 +1,6 @@
+/**
+ * fd_limits_test.c - pruebas de fd_limits.c. Dueño: Santi.
+ */
 #include <check.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,19 +16,20 @@ struct result {
     rlim_t   soft_after;
 };
 
-/* Corre fd_limits_init en un hijo: bajar el límite hard no tiene vuelta atrás. */
-static struct result
-run_with(rlim_t soft, rlim_t hard) {
+/** Corre fd_limits_init en un hijo: bajar el límite hard no tiene vuelta atrás. */
+static struct result run_with(rlim_t soft, rlim_t hard){
     int p[2];
     ck_assert_int_eq(pipe(p), 0);
     const pid_t pid = fork();
     ck_assert_int_ne(pid, -1);
 
-    if(pid == 0) {
+    if(pid == 0){
         close(p[0]);
-        freopen("/dev/null", "w", stderr);
+        if(freopen("/dev/null", "w", stderr) == NULL){
+            _exit(4);
+        }
         const struct rlimit rl = { .rlim_cur = soft, .rlim_max = hard };
-        if(setrlimit(RLIMIT_NOFILE, &rl) == -1) {
+        if(setrlimit(RLIMIT_NOFILE, &rl) == -1){
             _exit(2);
         }
         struct result r = { .clients = fd_limits_init() };
@@ -47,8 +51,7 @@ run_with(rlim_t soft, rlim_t hard) {
     return r;
 }
 
-static rlim_t
-current_hard(void) {
+static rlim_t current_hard(void){
     struct rlimit rl;
     ck_assert_int_eq(getrlimit(RLIMIT_NOFILE, &rl), 0);
     return rl.rlim_max;
@@ -56,8 +59,8 @@ current_hard(void) {
 
 #define CLIENTS(limit) (((limit) - CONFIG_FD_RESERVE) / 2)
 
-START_TEST(test_raises_to_target) {
-    if(current_hard() != RLIM_INFINITY && current_hard() < CONFIG_FD_TARGET) {
+START_TEST(test_raises_to_target){
+    if(current_hard() != RLIM_INFINITY && current_hard() < CONFIG_FD_TARGET){
         return;     // el entorno no lo permite
     }
     const struct result r = run_with(1024, current_hard());
@@ -67,16 +70,16 @@ START_TEST(test_raises_to_target) {
 }
 END_TEST
 
-START_TEST(test_raises_up_to_hard) {
+START_TEST(test_raises_up_to_hard){
     const struct result r = run_with(1024, 4096);
     ck_assert_uint_eq(r.soft_after, 4096);
     ck_assert_uint_eq(r.clients, CLIENTS(4096));
 }
 END_TEST
 
-START_TEST(test_higher_limit_kept_but_capped) {
+START_TEST(test_higher_limit_kept_but_capped){
     const rlim_t hard = current_hard();
-    if(hard != RLIM_INFINITY && hard < 2 * CONFIG_FD_TARGET) {
+    if(hard != RLIM_INFINITY && hard < 2 * CONFIG_FD_TARGET){
         return;
     }
     const struct result r = run_with(2 * CONFIG_FD_TARGET, hard);
@@ -85,21 +88,20 @@ START_TEST(test_higher_limit_kept_but_capped) {
 }
 END_TEST
 
-START_TEST(test_below_required) {
+START_TEST(test_below_required){
     const struct result r = run_with(1000, 1000);
     ck_assert_uint_eq(r.clients, CLIENTS(1000));
     ck_assert_uint_lt(r.clients, CONFIG_CLIENTS_REQUIRED);
 }
 END_TEST
 
-START_TEST(test_never_zero) {
+START_TEST(test_never_zero){
     const struct result r = run_with(64, 64);
     ck_assert_uint_eq(r.clients, 1);
 }
 END_TEST
 
-static Suite *
-suite(void) {
+static Suite *suite(void){
     Suite *s  = suite_create("fd_limits");
     TCase *tc = tcase_create("fd_limits");
 
@@ -112,10 +114,10 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void){
     SRunner *sr = srunner_create(suite());
-    srunner_run_all(sr, CK_NORMAL);
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
+    srunner_run_all(sr, CK_ENV);
     const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
     return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

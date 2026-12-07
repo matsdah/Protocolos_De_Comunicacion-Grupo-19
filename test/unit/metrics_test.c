@@ -1,22 +1,23 @@
+/**
+ * metrics_test.c - pruebas de metrics.c. Dueño: Mats.
+ */
 #include <check.h>
 #include <stdlib.h>
 #include <time.h>
 
 #include "metrics.h"
 
-static void
-setup(void) {
+static void setup(void){
     metrics_init();
 }
 
-static struct metrics_snapshot
-snapshot(void) {
+static struct metrics_snapshot snapshot(void){
     struct metrics_snapshot m;
     metrics_get(&m);
     return m;
 }
 
-START_TEST(test_starts_at_zero) {
+START_TEST(test_starts_at_zero){
     const struct metrics_snapshot m = snapshot();
     ck_assert_uint_eq(m.conns_total, 0);
     ck_assert_uint_eq(m.conns_current, 0);
@@ -27,7 +28,7 @@ START_TEST(test_starts_at_zero) {
 }
 END_TEST
 
-START_TEST(test_connections_and_peak) {
+START_TEST(test_connections_and_peak){
     metrics_conn_opened();
     metrics_conn_opened();
     metrics_conn_opened();
@@ -42,7 +43,7 @@ START_TEST(test_connections_and_peak) {
 }
 END_TEST
 
-START_TEST(test_never_negative) {
+START_TEST(test_never_negative){
     metrics_conn_closed();
     metrics_tunnel_closed();
     const struct metrics_snapshot m = snapshot();
@@ -51,7 +52,7 @@ START_TEST(test_never_negative) {
 }
 END_TEST
 
-START_TEST(test_tunnels_and_bytes) {
+START_TEST(test_tunnels_and_bytes){
     metrics_tunnel_opened();
     metrics_tunnel_opened();
     metrics_tunnel_closed();
@@ -68,7 +69,7 @@ START_TEST(test_tunnels_and_bytes) {
 }
 END_TEST
 
-START_TEST(test_replies_auth_and_log) {
+START_TEST(test_replies_auth_and_log){
     metrics_reply(SOCKS_REPLY_SUCCEEDED);
     metrics_reply(SOCKS_REPLY_CONNECTION_REFUSED);
     metrics_reply(SOCKS_REPLY_CONNECTION_REFUSED);
@@ -85,22 +86,21 @@ START_TEST(test_replies_auth_and_log) {
 }
 END_TEST
 
-START_TEST(test_uptime_advances) {
+START_TEST(test_uptime_advances){
     const uint64_t before = snapshot().uptime_ms;
     nanosleep(&(struct timespec) { .tv_nsec = 20 * 1000 * 1000 }, NULL);
     ck_assert_uint_ge(snapshot().uptime_ms, before + 15);
 }
 END_TEST
 
-START_TEST(test_init_resets) {
+START_TEST(test_init_resets){
     metrics_conn_opened();
     metrics_init();
     ck_assert_uint_eq(snapshot().conns_total, 0);
 }
 END_TEST
 
-static Suite *
-suite(void) {
+static Suite *suite(void){
     Suite *s  = suite_create("metrics");
     TCase *tc = tcase_create("metrics");
     tcase_add_checked_fixture(tc, setup, NULL);
@@ -116,10 +116,10 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void){
     SRunner *sr = srunner_create(suite());
-    srunner_run_all(sr, CK_NORMAL);
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
+    srunner_run_all(sr, CK_ENV);
     const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
     return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

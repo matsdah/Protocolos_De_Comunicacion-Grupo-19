@@ -5,12 +5,14 @@
 # make stubs        lista los stubs que quedan por implementar
 # make clean        borra los artefactos
 #
-# CFLAGS queda libre para el usuario: `make CFLAGS=-O2` no pisa los flags obligatorios.
+# Por defecto compila optimizado y con símbolos (-O2 -g), que es como se entrega y como se midió.
+# CFLAGS queda libre para el usuario: `make CFLAGS="-g -O0"` (para depurar) no pisa los flags
+# obligatorios.
 #
 # Los .c se descubren solos en cada carpeta: agregar un archivo no requiere tocar este Makefile.
 
 CC     := gcc
-CFLAGS ?= -g -O0
+CFLAGS ?= -O2 -g
 
 REQUIRED := -std=c11 -Wall -Wextra -pedantic -pthread -D_POSIX_C_SOURCE=200809L
 comma    := ,
@@ -22,13 +24,13 @@ OBJ_DIR := obj
 BIN_DIR := bin
 
 # Los -I fijan qué capa puede incluir a cuál: lib no ve a nadie, y el cliente no ve al servidor.
-INC_lib    := -Isrc/lib
-INC_shared := -Isrc/lib -Isrc/shared
-INC_server := -Isrc/lib -Isrc/shared -Isrc/server
-INC_client := -Isrc/lib -Isrc/shared -Isrc/client
-INC_test   := $(INC_server)
+INC_lib    := -Isrc/lib/include
+INC_shared := $(INC_lib) -Isrc/shared/include
+INC_server := $(INC_shared) -Isrc/server/include
+INC_client := $(INC_shared) -Isrc/client/include
+INC_test   := $(INC_server) -Isrc/lib/src -Isrc/server/src
 
-objs = $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(wildcard src/$(1)/*.c))
+objs = $(patsubst src/$(1)/src/%.c,$(OBJ_DIR)/$(1)/%.o,$(wildcard src/$(1)/src/*.c))
 
 LIB_OBJS    := $(call objs,lib) $(call objs,shared)
 SERVER_OBJS := $(filter-out $(OBJ_DIR)/server/main.o,$(call objs,server))
@@ -61,13 +63,17 @@ $(SERVER_A): $(SERVER_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 
-# $(*D) es la carpeta: elige el juego de -I de esa capa.
-$(OBJ_DIR)/%.o: src/%.c
-	@mkdir -p $(@D)
-	$(CC) $(ALL_CFLAGS) $(INC_$(*D)) -MMD -MP -c $< -o $@
+# Una regla por capa: src/<capa>/src/x.c -> obj/<capa>/x.o, con el juego de -I de esa capa.
+define compile_layer
+$(OBJ_DIR)/$(1)/%.o: src/$(1)/src/%.c
+	@mkdir -p $$(@D)
+	$$(CC) $$(ALL_CFLAGS) $$(INC_$(1)) -MMD -MP -c $$< -o $$@
+endef
+$(foreach capa,lib shared server client,$(eval $(call compile_layer,$(capa))))
 
-# Los tests enlazan contra las librerías estáticas. Algunos (buffer, selector) incluyen su .c
-# directamente para probar funciones estáticas; la librería evita símbolos duplicados.
+# Los tests enlazan contra las librerías estáticas. Algunos (buffer, resolver, selector) incluyen
+# su .c para probar funciones estáticas (de ahí los -I de INC_test); la librería evita símbolos
+# duplicados.
 $(BIN_DIR)/%_test: test/unit/%_test.c $(SERVER_A) $(LIB_A) | $(BIN_DIR)
 	$(CC) $(ALL_CFLAGS) $(INC_test) $(CHECK_CFLAGS) $< -o $@ $(SERVER_A) $(LIB_A) $(ALL_LDFLAGS) $(CHECK_LIBS)
 
@@ -76,9 +82,10 @@ test: $(TESTS)
 
 check-headers:
 	@set -e; \
-	for h in src/lib/*.h;    do $(CC) $(REQUIRED) $(INC_lib)    -Wno-pedantic -fsyntax-only -x c $$h; done; \
-	for h in src/shared/*.h; do $(CC) $(REQUIRED) $(INC_shared) -Wno-pedantic -fsyntax-only -x c $$h; done; \
-	for h in src/server/*.h; do $(CC) $(REQUIRED) $(INC_server) -Wno-pedantic -fsyntax-only -x c $$h; done; \
+	for h in src/lib/include/*.h;    do $(CC) $(REQUIRED) $(INC_lib)    -Wno-pedantic -fsyntax-only -x c $$h; done; \
+	for h in src/shared/include/*.h; do $(CC) $(REQUIRED) $(INC_shared) -Wno-pedantic -fsyntax-only -x c $$h; done; \
+	for h in src/server/include/*.h; do $(CC) $(REQUIRED) $(INC_server) -Wno-pedantic -fsyntax-only -x c $$h; done; \
+	for h in src/client/include/*.h; do $(CC) $(REQUIRED) $(INC_client) -Wno-pedantic -fsyntax-only -x c $$h; done; \
 	echo "headers OK"
 
 stubs:

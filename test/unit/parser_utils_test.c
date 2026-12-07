@@ -1,6 +1,9 @@
+/**
+ * parser_utils_test.c - pruebas de parser_utils.c. Origen: cátedra (Juan F. Codagnone).
+ */
+#include <check.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <check.h>
 
 #include "parser_utils.h"
 
@@ -13,7 +16,7 @@ assert_eq(const unsigned type, const int c, const struct parser_event *e) {
 
 }
 
-START_TEST (test_eq) {
+START_TEST(test_eq) {
     const struct parser_definition d = parser_utils_strcmpi("foo");
 
     struct parser *parser = parser_init(parser_no_classes(), &d);
@@ -28,14 +31,14 @@ START_TEST (test_eq) {
 }
 END_TEST
 
-Suite *
+static Suite *
 suite(void) {
     Suite *s;
     TCase *tc;
 
     s = suite_create("parser_utils");
 
-    /* Core test case */
+    // Core test case
     tc = tcase_create("parser_utils");
 
     tcase_add_test(tc, test_eq);
@@ -48,16 +51,10 @@ suite(void) {
 
 int
 main(void) {
-    int number_failed;
-    Suite *s;
-    SRunner *sr;
-
-    s = suite();
-    sr = srunner_create(s);
-
-    srunner_run_all(sr, CK_NORMAL);
-    number_failed = srunner_ntests_failed(sr);
+    SRunner *sr = srunner_create(suite());
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
+    srunner_run_all(sr, CK_ENV);
+    const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
-    return (number_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
-

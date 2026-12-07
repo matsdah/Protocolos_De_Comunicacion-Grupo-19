@@ -19,16 +19,18 @@ Integrantes:
 | `docs/division-trabajo.md` | Reparto de responsabilidades. |
 | `docs/contratos.md` | Contratos entre módulos: leer antes de programar. |
 | `docs/protocolo-mng.txt` | Especificación del protocolo de administración (SOCKS5-ADMIN). |
+| `src/<capa>/include/`, `src/<capa>/src/` | Headers y fuentes de cada capa. |
 | `src/lib/` | Librerías base de la cátedra. |
 | `src/shared/` | Lo que comparten servidor y cliente. |
 | `src/server/` | Servidor proxy y de administración. |
 | `src/client/` | Cliente de administración. |
 | `test/unit/` | Tests unitarios. |
-| `test/integration/` | Pruebas de integración (`mng_test.sh`: administración; `socks_test.sh`: SOCKS de punta a punta y 500 clientes). |
-| `test/stress/` | Planes de JMeter para las pruebas de carga y cómo correrlos. |
+| `test/integration/` | Pruebas de integración (`mng_test.sh`: administración; `mng_addr_test.sh`: `-L` en un comodín; `socks_test.sh`: SOCKS de punta a punta y 500 clientes). |
+| `test/stress/` | Pruebas de carga: planes de JMeter, entorno con network namespaces (`netns.sh`) y muestreo (`observe.sh`). |
 | `catedra/ejemplo/` | Ejemplo de la cátedra (`main.c`, `socks5nio.c`) usado como referencia; no se compila. |
 | `Makefile` | Construcción del proyecto. |
 | `TODO.md` | Lista de tareas pendientes. |
+| `LICENSE` | Licencia (MIT) del código del grupo. |
 
 ## Compilación
 
@@ -37,21 +39,26 @@ la librería [check](https://libcheck.github.io/check/):
 
 ```sh
 sudo apt install build-essential pkg-config check
-make                # compila bin/socks5d y bin/client
+make                # compila bin/socks5d y bin/client (optimizado y con símbolos: -O2 -g)
 make test           # compila y corre los tests unitarios
 make SAN=1          # compila con ASan y UBSan (antes, make clean)
-make CFLAGS=-O2     # compila optimizado (antes, make clean)
+make CFLAGS="-g -O0"  # compila sin optimizar, para depurar con gdb (antes, make clean)
 make check-headers  # verifica que cada header compile solo
 make stubs          # lista lo que falta implementar
 make clean          # borra los artefactos
 ```
 
 Pruebas de integración (después de `make`). `socks_test.sh` necesita además `python3` y, para un
-caso, `curl`; si el sistema permite `unshare -rn --mount`, corre aislado con un DNS propio:
+caso, `curl`; si el sistema permite `unshare -rn --mount`, corre aislado con un DNS propio.
+`signals_test.sh` necesita `nc`, `curl` y `python3`; `mng_test.sh`, `nc`, `python3` y `cc`;
+`mng_proto_test.sh`, `nc`:
 
 ```sh
-test/integration/mng_test.sh
+test/integration/mng_test.sh                   # el cliente: subcomandos y códigos de salida (~40 s)
+test/integration/mng_proto_test.sh             # el protocolo de administración, directo al puerto
+test/integration/mng_addr_test.sh              # -L en un comodín no arranca (R-11)
 test/integration/socks_test.sh                 # protocolo SOCKS y 500 clientes simultáneos
+test/integration/signals_test.sh               # cierre ordenado ante SIGTERM y SIGINT (~1 min)
 make clean && make SAN=1 && test/integration/socks_test.sh            # con ASan y UBSan
 SOCKS_TEST_WRAPPER="valgrind --error-exitcode=99 --leak-check=full --track-fds=yes" \
     test/integration/socks_test.sh                                      # bajo valgrind
@@ -72,7 +79,7 @@ export SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto
 |--------|-------------|-------------|
 | `-l <dir>` | Dirección del proxy SOCKS | `::` (IPv4 e IPv6) |
 | `-p <puerto>` | Puerto del proxy SOCKS | `1080` |
-| `-L <dir>` | Dirección de la administración | `127.0.0.1` |
+| `-L <dir>` | Dirección de la administración: una IP concreta, no `0.0.0.0` ni `::` | `127.0.0.1` |
 | `-P <puerto>` | Puerto de la administración | `8080` |
 | `-u <user>:<pass>` | Usuario del proxy (hasta 10) | – |
 | `-N` | Deshabilita los disectores de credenciales | habilitados |
@@ -90,38 +97,47 @@ Archivos que escribe en el directorio actual:
 
 ### Cliente de administración
 
+`bin/client` ejecuta un subcomando por invocación y termina. El usuario no escribe el protocolo: el
+cliente arma los mensajes de `docs/protocolo-mng.txt`, interpreta las respuestas y las muestra.
+
 ```sh
 export SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto
-./bin/client                         # interactivo
-printf 'METRICS
-USERS
-' | ./bin/client   # automatizado
+./bin/client add-user pablito pass1234      # Usuario pablito agregado.
+./bin/client users                          # un usuario por línea
+./bin/client metrics                        # una línea "clave valor" por métrica
+./bin/client -P 9090 set idle_timeout_ms 60000
 ```
 
-Opciones: `-L <dir>` y `-P <puerto>` (por defecto `127.0.0.1:8080`), `-h` y `-v`. Código de salida:
-0 si todo salió bien, 1 si algún comando respondió `-ERR` (con la entrada redirigida) y 2 si no se pudo
-conectar, autenticar o se perdió la conexión.
+| Subcomando | Qué hace | Salida |
+|------------|----------|--------|
+| `add-user <usuario> <clave>` | Agrega un usuario del proxy | `Usuario <usuario> agregado.` |
+| `del-user <usuario>` | Borra un usuario (sus conexiones abiertas siguen) | `Usuario <usuario> borrado.` |
+| `passwd <usuario> <clave>` | Cambia la contraseña | `Clave de <usuario> cambiada.` |
+| `users` | Lista los usuarios | Un usuario por línea |
+| `metrics` | Conexiones, túneles, bytes, respuestas por código, uptime | `clave valor` por línea |
+| `config` | La configuración modificable | `clave valor` por línea |
+| `set <opción> <valor>` | Cambia una opción sin reiniciar | `<opción> = <valor>.` |
 
-Comandos (detalle en `docs/protocolo-mng.txt`):
+Opciones: `-L <dirección>` y `-P <puerto>` (por defecto `127.0.0.1:8080`), `-h` y `-v`. `-L` acepta
+solo una IPv4 o IPv6 numérica, igual que el servidor: un nombre (por ejemplo `localhost`) da código 2.
+Así el cliente no consulta el DNS y la sesión entera tiene un único plazo de 10 s. Los errores van a
+la salida de errores con el código del protocolo: `Error: el usuario ya existe (USER_EXISTS)`.
 
-| Comando | Qué hace |
-|---------|----------|
-| `METRICS` | Métricas: conexiones, túneles, bytes, respuestas por código, uptime |
-| `USERS` | Lista los usuarios del proxy |
-| `ADDUSER <user> <pass>` | Agrega un usuario |
-| `DELUSER <user>` | Borra un usuario (sus conexiones abiertas siguen) |
-| `PASSWD <user> <pass>` | Cambia la contraseña |
-| `CONFIG` | Lista la configuración modificable |
-| `SET <opción> <valor>` | Cambia una opción sin reiniciar |
-| `HELP`, `QUIT` | Ayuda y salida |
+| Código de salida | Significado |
+|------------------|-------------|
+| 0 | El subcomando se completó (también `-h` y `-v`) |
+| 1 | El servidor rechazó el subcomando (`-ERR`, por ejemplo `USER_EXISTS`) |
+| 2 | Uso incorrecto, subcomando desconocido u operando inválido: no se envía nada |
+| 3 | Sin conexión, credenciales ausentes o rechazadas, saludo inválido, plazo vencido o respuesta incompleta o mal formada. Si el subcomando cambiaba algo, el resultado quedó sin confirmar |
 
 ## Código de terceros
 
-Los siguientes archivos fueron provistos por la cátedra (Juan F. Codagnone) durante la cursada y
-se incorporan con su autoría original en el historial de git (`git log --follow -- src/lib/<archivo>`):
+Los siguientes archivos fueron provistos por la cátedra (Juan F. Codagnone) durante la cursada. Cada
+uno lo indica en su encabezado (`Origen: cátedra`). Entraron al repositorio en el primer commit
+(`6f21e9a`) ya con los primeros cambios del grupo, así que el historial no tiene la versión original:
 
 - En `src/lib/`: `buffer`, `netutils`, `parser`, `parser_utils`, `selector`, `stm` y `tests.h`; en
-  `test/unit/`, sus `*_test.c`. El grupo modificó `buffer.h`, `selector` y `stm`
-  (ver `docs/contratos.md`, §10).
-- `src/server/args.{c,h}` (parseo de argumentos de línea de comandos).
+  `test/unit/`, sus `*_test.c`. El grupo modificó `buffer.h`, `parser.c`, `parser_utils.c`, `selector` y `stm`
+  (ver `docs/contratos.md`, §10, y `docs/decisiones.md`, §7), y pasó todo `src/lib/` al estilo del grupo.
+- `src/server/src/args.c` y `src/server/include/args.h` (parseo de argumentos de línea de comandos).
 - `catedra/ejemplo/main.c`, `catedra/ejemplo/socks5nio.c`.

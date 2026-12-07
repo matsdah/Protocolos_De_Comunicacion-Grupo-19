@@ -1,5 +1,8 @@
-#include <stdlib.h>
+/**
+ * selector_test.c - pruebas de selector.c. Origen: cátedra (Juan F. Codagnone).
+ */
 #include <check.h>
+#include <stdlib.h>
 #include <sys/resource.h>
 #include <time.h>
 
@@ -8,7 +11,7 @@
 // para poder testear las funciones estaticas
 #include "selector.c"
 
-START_TEST (test_selector_error) {
+START_TEST(test_selector_error) {
     const selector_status data[] = {
         SELECTOR_SUCCESS,
         SELECTOR_ENOMEM,
@@ -23,7 +26,7 @@ START_TEST (test_selector_error) {
 }
 END_TEST
 
-START_TEST (test_next_capacity) {
+START_TEST(test_next_capacity) {
     const size_t data[] = {
          0,  1,
          1,  2,
@@ -44,7 +47,7 @@ START_TEST (test_next_capacity) {
 }
 END_TEST
 
-START_TEST (test_ensure_capacity) {
+START_TEST(test_ensure_capacity) {
     fd_selector s = selector_new(0);
     for(size_t i = 0; i < s->fd_size; i++) {
         ck_assert_int_eq(FD_UNUSED, s->fds[i].fd);
@@ -86,7 +89,7 @@ destroy_callback(struct selector_key *key) {
     destroy_count++;
 }
 
-START_TEST (test_selector_register_fd) {
+START_TEST(test_selector_register_fd) {
     destroy_count = 0;
     fd_selector s = selector_new(INITIAL_SIZE);
     ck_assert_ptr_nonnull(s);
@@ -116,7 +119,7 @@ START_TEST (test_selector_register_fd) {
 }
 END_TEST
 
-START_TEST (test_selector_register_unregister_register) {
+START_TEST(test_selector_register_unregister_register) {
     destroy_count = 0;
     fd_selector s = selector_new(INITIAL_SIZE);
     ck_assert_ptr_nonnull(s);
@@ -205,7 +208,7 @@ static const struct fd_handler counting = {
     .handle_close = count_close,
 };
 
-START_TEST (test_read_event) {
+START_TEST(test_read_event) {
     fd_selector s = new_selector();
     int p[2];
     readable_pipe(p);
@@ -227,7 +230,7 @@ START_TEST (test_read_event) {
 }
 END_TEST
 
-START_TEST (test_noop_leaves_epoll) {
+START_TEST(test_noop_leaves_epoll) {
     fd_selector s = new_selector();
     int p[2];
     readable_pipe(p);
@@ -254,7 +257,7 @@ START_TEST (test_noop_leaves_epoll) {
 }
 END_TEST
 
-START_TEST (test_read_and_write_interest) {
+START_TEST(test_read_and_write_interest) {
     fd_selector s = new_selector();
     int sv[2];
     ck_assert_int_eq(0, socketpair(AF_UNIX, SOCK_STREAM, 0, sv));
@@ -278,8 +281,8 @@ START_TEST (test_read_and_write_interest) {
 }
 END_TEST
 
-/* El otro extremo cerró: el aviso llega como lectura o como escritura, según el interés. */
-START_TEST (test_hangup) {
+/** El otro extremo cerró: el aviso llega como lectura o como escritura, según el interés. */
+START_TEST(test_hangup) {
     fd_selector s = new_selector();
     int sv[2];
     ck_assert_int_eq(0, socketpair(AF_UNIX, SOCK_STREAM, 0, sv));
@@ -301,8 +304,8 @@ START_TEST (test_hangup) {
 }
 END_TEST
 
-/* Solo HUP o solo ERR, sin IN ni OUT: igual se atienden. */
-START_TEST (test_hangup_or_error_alone) {
+/** Solo HUP o solo ERR, sin IN ni OUT: igual se atienden. */
+START_TEST(test_hangup_or_error_alone) {
     fd_selector s = new_selector();
     struct counts c = { 0 };
 
@@ -335,7 +338,7 @@ START_TEST (test_hangup_or_error_alone) {
 }
 END_TEST
 
-START_TEST (test_timeout_without_events) {
+START_TEST(test_timeout_without_events) {
     fd_selector s = new_selector();
     int p[2];
     ck_assert_int_eq(0, pipe(p));
@@ -355,8 +358,8 @@ START_TEST (test_timeout_without_events) {
 }
 END_TEST
 
-/* Una fracción de ms no se redondea a 0: eso sería no esperar nada. */
-START_TEST (test_timeout_rounds_up) {
+/** Una fracción de ms no se redondea a 0: eso sería no esperar nada. */
+START_TEST(test_timeout_rounds_up) {
     const struct selector_init half_ms = {
         .signal         = SIGALRM,
         .select_timeout = { .tv_sec = 0, .tv_nsec = 500 * 1000 },
@@ -398,7 +401,7 @@ static const struct fd_handler replacement = {
     .handle_write = count_write,
 };
 
-/* El primero que se atiende desregistra (y cierra) al otro y ocupa su número. */
+/** El primero que se atiende desregistra (y cierra) al otro y ocupa su número. */
 static void
 kill_other(struct selector_key *key) {
     if(killer_calls++ > 0) {
@@ -422,7 +425,7 @@ static const struct fd_handler killer = {
     .handle_close = close_fd,
 };
 
-START_TEST (test_unregistered_during_iteration) {
+START_TEST(test_unregistered_during_iteration) {
     fd_selector s = new_selector();
     // Los extremos de escritura quedan abiertos: así el único número libre al crear
     // el reemplazo es el del fd desregistrado.
@@ -457,7 +460,7 @@ START_TEST (test_unregistered_during_iteration) {
 }
 END_TEST
 
-START_TEST (test_closing_handler_unregisters) {
+START_TEST(test_closing_handler_unregisters) {
     fd_selector s = new_selector();
     int p[2];
     readable_pipe(p);
@@ -474,7 +477,7 @@ START_TEST (test_closing_handler_unregisters) {
 }
 END_TEST
 
-/* El handler de lectura reemplaza su propio fd por otro con el mismo número. */
+/** El handler de lectura reemplaza su propio fd por otro con el mismo número. */
 static struct counts self_counts;
 static int           self_replacement = -1;
 
@@ -497,7 +500,7 @@ static const struct fd_handler self_replacing = {
     .handle_close = close_fd,
 };
 
-START_TEST (test_read_handler_replaces_itself) {
+START_TEST(test_read_handler_replaces_itself) {
     fd_selector s = new_selector();
     int sv[2];
     ck_assert_int_eq(0, socketpair(AF_UNIX, SOCK_STREAM, 0, sv));
@@ -522,7 +525,7 @@ START_TEST (test_read_handler_replaces_itself) {
 }
 END_TEST
 
-/* Registrar un fd alto agranda la tabla (realloc) en medio de la vuelta. */
+/** Registrar un fd alto agranda la tabla (realloc) en medio de la vuelta. */
 #define GROWN_FD 40
 
 static void
@@ -539,7 +542,7 @@ static const struct fd_handler growing = {
     .handle_write = count_write,
 };
 
-START_TEST (test_handler_grows_table) {
+START_TEST(test_handler_grows_table) {
     fd_selector s = new_selector_sized(8);
     const size_t before = s->fd_size;
     ck_assert_uint_lt(before, GROWN_FD);
@@ -564,7 +567,7 @@ END_TEST
 
 /* ---- Errores y límites ------------------------------------------------------- */
 
-START_TEST (test_register_closed_fd_fails) {
+START_TEST(test_register_closed_fd_fails) {
     fd_selector s = new_selector();
     int p[2];
     ck_assert_int_eq(0, pipe(p));
@@ -579,7 +582,7 @@ START_TEST (test_register_closed_fd_fails) {
 }
 END_TEST
 
-START_TEST (test_register_twice) {
+START_TEST(test_register_twice) {
     fd_selector s = new_selector();
     int p[2];
     ck_assert_int_eq(0, pipe(p));
@@ -592,8 +595,8 @@ START_TEST (test_register_twice) {
 }
 END_TEST
 
-/* Desregistrar sin cerrar el fd lo saca de epoll: se puede volver a registrar. */
-START_TEST (test_unregister_keeps_fd_reusable) {
+/** Desregistrar sin cerrar el fd lo saca de epoll: se puede volver a registrar. */
+START_TEST(test_unregister_keeps_fd_reusable) {
     fd_selector s = new_selector();
     int p[2];
     readable_pipe(p);
@@ -609,8 +612,8 @@ START_TEST (test_unregister_keeps_fd_reusable) {
 }
 END_TEST
 
-/* Si epoll rechaza el cambio, el interés queda como estaba. */
-START_TEST (test_set_interest_failure_keeps_interest) {
+/** Si epoll rechaza el cambio, el interés queda como estaba. */
+START_TEST(test_set_interest_failure_keeps_interest) {
     fd_selector s = new_selector();
     int p[2];
     ck_assert_int_eq(0, pipe(p));
@@ -624,8 +627,8 @@ START_TEST (test_set_interest_failure_keeps_interest) {
 }
 END_TEST
 
-/* El fd igual a la capacidad actual ya no entra: hay que agrandar. */
-START_TEST (test_register_at_capacity) {
+/** El fd igual a la capacidad actual ya no entra: hay que agrandar. */
+START_TEST(test_register_at_capacity) {
     fd_selector s = new_selector_sized(8);
     const int edge = (int)s->fd_size;
     int p[2];
@@ -643,8 +646,8 @@ START_TEST (test_register_at_capacity) {
 }
 END_TEST
 
-/* Con select, un fd >= FD_SETSIZE (1024) no se podía usar. */
-START_TEST (test_fd_above_fd_setsize) {
+/** Con select, un fd >= FD_SETSIZE (1024) no se podía usar. */
+START_TEST(test_fd_above_fd_setsize) {
     struct rlimit rl;
     ck_assert_int_eq(0, getrlimit(RLIMIT_NOFILE, &rl));
     const int high = 3000;
@@ -689,7 +692,7 @@ notify_later(void *arg) {
     return NULL;
 }
 
-START_TEST (test_notify_block_wakes_up) {
+START_TEST(test_notify_block_wakes_up) {
     // Plazo largo: si la señal no interrumpiera la espera, tardaría 2 s.
     const struct selector_init conf_long = {
         .signal         = SIGALRM,
@@ -724,7 +727,7 @@ START_TEST (test_notify_block_wakes_up) {
 }
 END_TEST
 
-Suite *
+static Suite *
 suite(void) {
     Suite *s  = suite_create("nio");
     TCase *tc = tcase_create("nio");
@@ -759,11 +762,10 @@ suite(void) {
 
 int
 main(void) {
-    int number_failed;
     SRunner *sr = srunner_create(suite());
-
-    srunner_run_all(sr, CK_NORMAL);
-    number_failed = srunner_ntests_failed(sr);
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
+    srunner_run_all(sr, CK_ENV);
+    const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
-    return (number_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

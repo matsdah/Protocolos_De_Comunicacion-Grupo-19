@@ -1,3 +1,6 @@
+/**
+ * auth_test.c - pruebas de auth.c. Dueño: Tony.
+ */
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
@@ -5,7 +8,7 @@
 #include "auth.h"
 #include "tests.h"
 
-/*
+/**
  * Pruebas de la subnegociación usuario/contraseña (RFC 1929 §2): parseo y respuesta.
  * auth.c no valida credenciales (lo hace handshake.c con users.h).
  */
@@ -14,8 +17,7 @@
 
 /* ---- auxiliares --------------------------------------------------------------- */
 
-static void
-append(buffer *b, const uint8_t *data, const size_t n) {
+static void append(buffer *b, const uint8_t *data, const size_t n){
     size_t room;
     uint8_t *ptr = buffer_write_ptr(b, &room);
     ck_assert_uint_ge(room, n);
@@ -23,8 +25,7 @@ append(buffer *b, const uint8_t *data, const size_t n) {
     buffer_write_adv(b, (ssize_t)n);
 }
 
-static size_t
-pending(buffer *b) {
+static size_t pending(buffer *b){
     size_t n;
     buffer_read_ptr(b, &n);
     return n;
@@ -39,8 +40,8 @@ pending(buffer *b) {
     } while(0)
 
 /** arma VER ULEN UNAME PLEN PASSWD en `out`; retorna el largo */
-static size_t
-auth_msg(uint8_t *out, const uint8_t *user, uint8_t ulen, const uint8_t *pass, uint8_t plen) {
+static size_t auth_msg(uint8_t *out, const uint8_t *user, uint8_t ulen, const uint8_t *pass,
+                       uint8_t plen){
     size_t n = 0;
     out[n++] = 0x01;
     out[n++] = ulen;
@@ -52,9 +53,11 @@ auth_msg(uint8_t *out, const uint8_t *user, uint8_t ulen, const uint8_t *pass, u
     return n;
 }
 
-/* 01 | 04 "juan" | 06 "s3cr3t" */
-static const uint8_t JUAN[] = { 0x01, 0x04, 'j', 'u', 'a', 'n', 0x06, 's', '3', 'c', 'r', '3', 't' };
-/* comienzo de un pedido CONNECT: lo que el cliente puede mandar pegado */
+/** 01 | 04 "juan" | 06 "s3cr3t" */
+static const uint8_t JUAN[] = {
+    0x01, 0x04, 'j', 'u', 'a', 'n', 0x06, 's', '3', 'c', 'r', '3', 't',
+};
+/** comienzo de un pedido CONNECT: lo que el cliente puede mandar pegado */
 static const uint8_t NEXT_MSG[] = { 0x05, 0x01, 0x00, 0x01, 0x7F };
 
 #define ASSERT_JUAN(p) do {                                     \
@@ -66,7 +69,7 @@ static const uint8_t NEXT_MSG[] = { 0x05, 0x01, 0x00, 0x01, 0x7F };
 
 /* ---- parseo: mensajes válidos ------------------------------------------------- */
 
-START_TEST(test_empty_buffer_needs_more) {
+START_TEST(test_empty_buffer_needs_more){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -77,8 +80,8 @@ START_TEST(test_empty_buffer_needs_more) {
 }
 END_TEST
 
-/* mensaje completo: nombre y contraseña con su largo y terminados en cero */
-START_TEST(test_valid_whole_message) {
+/** mensaje completo: nombre y contraseña con su largo y terminados en cero */
+START_TEST(test_valid_whole_message){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -92,9 +95,9 @@ START_TEST(test_valid_whole_message) {
 }
 END_TEST
 
-/* el mensaje partido en dos en cada posición posible: mismo resultado */
-START_TEST(test_split_at_every_position) {
-    for(size_t cut = 0; cut <= sizeof(JUAN); cut++) {
+/** el mensaje partido en dos en cada posición posible: mismo resultado */
+START_TEST(test_split_at_every_position){
+    for(size_t cut = 0; cut <= sizeof(JUAN); cut++){
         uint8_t raw[CAP];
         buffer b;
         buffer_init(&b, sizeof(raw), raw);
@@ -112,15 +115,15 @@ START_TEST(test_split_at_every_position) {
 }
 END_TEST
 
-/* de a un byte: PARSE_MORE hasta el último */
-START_TEST(test_byte_by_byte) {
+/** de a un byte: PARSE_MORE hasta el último */
+START_TEST(test_byte_by_byte){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
     struct auth_parser p;
     auth_parser_init(&p);
 
-    for(size_t i = 0; i < sizeof(JUAN); i++) {
+    for(size_t i = 0; i < sizeof(JUAN); i++){
         append(&b, JUAN + i, 1);
         const enum parse_status st = auth_parser_consume(&p, &b);
         ck_assert_int_eq(st, i + 1 == sizeof(JUAN) ? PARSE_DONE : PARSE_MORE);
@@ -129,8 +132,8 @@ START_TEST(test_byte_by_byte) {
 }
 END_TEST
 
-/* lo que llega pegado (el pedido) queda en el buffer para el estado siguiente */
-START_TEST(test_leaves_next_message) {
+/** lo que llega pegado (el pedido) queda en el buffer para el estado siguiente */
+START_TEST(test_leaves_next_message){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -145,13 +148,13 @@ START_TEST(test_leaves_next_message) {
 }
 END_TEST
 
-/* largos extremos: 1 y 255 bytes */
-START_TEST(test_length_limits) {
+/** largos extremos: 1 y 255 bytes */
+START_TEST(test_length_limits){
     uint8_t user[255], pass[255];
     memset(user, 'u', sizeof(user));
     memset(pass, 'p', sizeof(pass));
     const uint8_t lens[][2] = { { 1, 1 }, { 255, 255 }, { 1, 255 }, { 255, 1 } };
-    for(size_t k = 0; k < N(lens); k++) {
+    for(size_t k = 0; k < N(lens); k++){
         uint8_t raw[CAP], msg[CAP];
         buffer b;
         buffer_init(&b, sizeof(raw), raw);
@@ -172,12 +175,12 @@ START_TEST(test_length_limits) {
 }
 END_TEST
 
-/*
+/**
  * RFC 1929 permite cualquier byte, incluido el cero: se copia con su largo. Comparar como
  * texto haría pasar "ad\0min" por "ad" (users.h). Los octetos 0x80 y 0xFF prueban que la
  * conversión a char no pierde el bit alto.
  */
-START_TEST(test_zero_bytes_are_kept) {
+START_TEST(test_zero_bytes_are_kept){
     static const uint8_t user[] = { 'a', 'd', 0x00, 'm', 'i', 'n', 0x80, 0xFF };
     static const uint8_t pass[] = { 0x00, 'x', 0xFF, 0x80 };
     uint8_t raw[CAP], msg[CAP];
@@ -197,8 +200,8 @@ END_TEST
 
 /* ---- parseo: mensajes inválidos ----------------------------------------------- */
 
-/* VER distinto de 0x01 (por ejemplo, 0x05, la versión de SOCKS): error en el primer byte */
-START_TEST(test_bad_version) {
+/** VER distinto de 0x01 (por ejemplo, 0x05, la versión de SOCKS): error en el primer byte */
+START_TEST(test_bad_version){
     static const uint8_t msg[] = { 0x05, 0x04, 'j', 'u', 'a', 'n' };
     uint8_t raw[CAP];
     buffer b;
@@ -212,8 +215,8 @@ START_TEST(test_bad_version) {
 }
 END_TEST
 
-/* ULEN en cero: error (auth.h; RFC 1929: de 1 a 255 bytes) */
-START_TEST(test_empty_username) {
+/** ULEN en cero: error (auth.h; RFC 1929: de 1 a 255 bytes) */
+START_TEST(test_empty_username){
     static const uint8_t msg[] = { 0x01, 0x00, 0x01, 'x' };
     uint8_t raw[CAP];
     buffer b;
@@ -227,8 +230,8 @@ START_TEST(test_empty_username) {
 }
 END_TEST
 
-/* PLEN en cero: error */
-START_TEST(test_empty_password) {
+/** PLEN en cero: error */
+START_TEST(test_empty_password){
     static const uint8_t msg[] = { 0x01, 0x01, 'u', 0x00, 'x' };
     uint8_t raw[CAP];
     buffer b;
@@ -244,8 +247,8 @@ END_TEST
 
 /* ---- estados finales ---------------------------------------------------------- */
 
-/* terminado, no consume más aunque lleguen bytes */
-START_TEST(test_done_is_final) {
+/** terminado, no consume más aunque lleguen bytes */
+START_TEST(test_done_is_final){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -261,8 +264,8 @@ START_TEST(test_done_is_final) {
 }
 END_TEST
 
-/* con error, tampoco */
-START_TEST(test_error_is_final) {
+/** con error, tampoco */
+START_TEST(test_error_is_final){
     static const uint8_t bad[] = { 0x02 };
     uint8_t raw[CAP];
     buffer b;
@@ -280,8 +283,8 @@ END_TEST
 
 /* ---- respuesta ---------------------------------------------------------------- */
 
-/* VER 0x01 y STATUS: 0x00 éxito, 0x01 falla (RFC 1929: distinto de cero) */
-START_TEST(test_marshall) {
+/** VER 0x01 y STATUS: 0x00 éxito, 0x01 falla (RFC 1929: distinto de cero) */
+START_TEST(test_marshall){
     uint8_t raw[CAP];
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -293,12 +296,12 @@ START_TEST(test_marshall) {
 }
 END_TEST
 
-/*
+/**
  * Sin lugar para los 2 bytes: false y no escribe nada, ni siquiera en el único byte libre
  * (un centinela lo verifica: avanzar el índice no es la única forma de escribir). Con 2
  * exactos, entra.
  */
-START_TEST(test_marshall_needs_room) {
+START_TEST(test_marshall_needs_room){
     uint8_t raw[3] = { 0, 0, 0xCC };
     buffer b;
     buffer_init(&b, sizeof(raw), raw);
@@ -320,8 +323,7 @@ END_TEST
 
 /* ---- suite -------------------------------------------------------------------- */
 
-Suite *
-suite(void) {
+static Suite *suite(void){
     Suite *s = suite_create("auth");
 
     TCase *ok = tcase_create("válidos");
@@ -353,14 +355,11 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void){
     SRunner *sr = srunner_create(suite());
-    int number_failed;
-
-    /* CK_ENV: igual que CK_NORMAL salvo que CK_VERBOSITY indique otra cosa */
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);
-    number_failed = srunner_ntests_failed(sr);
+    const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
-    return (number_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

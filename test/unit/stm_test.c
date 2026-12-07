@@ -1,6 +1,10 @@
-#include <stdlib.h>
-#include <stdbool.h>
+/**
+ * stm_test.c - pruebas de stm.c. Origen: cátedra (Juan F. Codagnone).
+ */
 #include <check.h>
+#include <stdbool.h>
+#include <stdlib.h>
+
 #include "selector.h"
 #include "stm.h"
 
@@ -70,7 +74,7 @@ static const struct state_definition statbl[] = {
 
 //static bool init = false;
 
-START_TEST (test_buffer_misc) {
+START_TEST(test_buffer_misc) {
     struct state_machine stm = {
         .initial   = A,
         .max_state = C,
@@ -120,7 +124,7 @@ START_TEST (test_buffer_misc) {
 }
 END_TEST
 
-Suite *
+static Suite *
 suite(void) {
     Suite *s   = suite_create("nio_stm");
     TCase *tc  = tcase_create("nio_stm");
@@ -133,11 +137,10 @@ suite(void) {
 
 int
 main(void) {
-    SRunner *sr  = srunner_create(suite());
-    int number_failed;
-
-    srunner_run_all(sr, CK_NORMAL);
-    number_failed = srunner_ntests_failed(sr);
+    SRunner *sr = srunner_create(suite());
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
+    srunner_run_all(sr, CK_ENV);
+    const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
-    return (number_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

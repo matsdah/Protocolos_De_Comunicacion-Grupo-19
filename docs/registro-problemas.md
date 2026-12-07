@@ -86,7 +86,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado obtenido | Había dos opciones. La primera es tratarlo como mal formado (`PARSE_ERROR`): `handshake.c` pasa a `CONN_ERROR` y la conexión se cierra sin responder. La segunda es aceptarlo como una lista vacía y responder `05 FF`. |
 | Decisión | `PARSE_ERROR`, porque sigue el formato del RFC y es el criterio propuesto en la revisión inicial. Consecuencia: el cliente no recibe `05 FF`. Falta confirmarlo con el grupo y, si se acepta, registrarlo en `decisiones.md` §2. |
 | Prueba que lo verifica | `test_zero_methods`, `test_zero_methods_split` |
-| Estado | Pendiente del grupo |
+| Estado | Resuelto el 2026-12-06: el grupo eligió responder `05 FF` (lista vacía: ningún método aceptable), como microsocks y go-socks5; registrado en `decisiones.md` §2. `test_zero_methods`, `test_zero_methods_split` y `test_hello_zero_methods` lo verifican. |
 
 ## R-04 · La prueba contra la base del §4(c) fallaba en la misma copia de trabajo
 
@@ -116,7 +116,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado obtenido | Había dos opciones. La primera es tratarlo como mal formado: `PARSE_ERROR` con `0x01`, y `handshake.c` responde y pasa a `LINGER`. La segunda es ignorar el campo y seguir. |
 | Decisión | `PARSE_ERROR` con `0x01`, porque sigue el RFC y es lo que propuso la revisión inicial. Consecuencia: un cliente que no cumpla el RFC en este campo es rechazado en lugar de atendido. Falta confirmarlo con el grupo y, si se acepta, registrarlo en `decisiones.md` §2, en la rama `tony/docs/decisiones-socks` junto con R-03. |
 | Prueba que lo verifica | `test_rsv_not_zero` |
-| Estado | Pendiente del grupo |
+| Estado | Resuelto el 2026-12-06: el grupo mantiene `PARSE_ERROR` con `0x01` (campo reservado, como microsocks); registrado en `decisiones.md` §2. |
 
 ## R-06 · Las pruebas leían memoria sin inicializar contra el stub
 
@@ -161,7 +161,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado obtenido | La decisión nombra `ECONNREFUSED`, `ENETUNREACH`, `EHOSTUNREACH`, el vencimiento del plazo, el nombre inexistente y `ECONNRESET`; asigna `0x01` a la falla temporal del DNS, a la falta de memoria o descriptores y al pedido mal formado, y `0x08` a la familia no soportada. El resto no está cubierto. Además, con `-D_POSIX_C_SOURCE=200809L`, glibc no define `EAI_NODATA` ni `EAI_ADDRFAMILY` (solo los expone con `_GNU_SOURCE`), así que el código no puede nombrarlos. En una prueba con `/etc/hosts`, glibc 2.39 devolvió `EAI_NONAME` (−2) para un nombre que solo tiene IPv4 pedido como IPv6, para un nombre inexistente y para el nombre vacío. No se probó con un DNS real. |
 | Decisión | Todo lo que la decisión no nombra se responde `0x01` y nunca `0x00`: las pruebas recorren rangos completos de valores para garantizarlo. `EAI_FAMILY` se responde `0x08`, como lectura de "familia no soportada". Propuestas para el grupo, a tratar en `tony/docs/decisiones-socks`: `EACCES` y `EPERM` (lo rechazó un firewall local) → `0x02`; `ENETDOWN` → `0x03`; `EHOSTDOWN` → `0x04`; `EAI_FAIL` y `EAI_NODATA` → `0x04`, si en el paso del resolver se comprueba que glibc los devuelve. |
 | Prueba que lo verifica | `test_errno_unlisted`, `test_gai_general_failure`, `test_errno_never_success`, `test_gai_never_success` |
-| Estado | Pendiente del grupo. `EAI_NODATA` se verifica con DNS real en el paso del resolver. |
+| Estado | Resuelto el 2026-12-06. No hay un estándar: se compararon microsocks, go-socks5 y 3proxy (Tor y Dante no se pudieron consultar) y se eligió lo coherente con la decisión 14: `ENETDOWN` → `0x03`, `EHOSTDOWN` y `EAI_FAIL` → `0x04`, `EACCES` y `EPERM` siguen en `0x01` (`0x02` queda para la política del proxy). `EAI_NODATA` → `0x04` (R-35). Registrado en `decisiones.md` §2; lo verifican las pruebas de `reply_test.c`. |
 
 ## R-09 · El comando de la verificación extra omitía los flags del proyecto y ocultaba el error
 
@@ -206,7 +206,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado obtenido | Opciones evaluadas: solo loopback; las IPs de las interfaces con `getifaddrs` (no es POSIX y la lista envejece); comparar después de conectar (cambia contratos y ocupa sesiones de la administración); la tabla de rutas por `NETLINK_ROUTE` (demasiado complejo para este hito); y prohibir que la administración escuche en un comodín. Además, `listener_open` interpreta `-L` con `getaddrinfo` y `AI_NUMERICHOST`, que acepta siete formas del comodín además de `0.0.0.0` y `::` (`0`, `0.0`, `000.000.000.000`, `0::0`, `::0`, `0:0:0:0:0:0:0:0`, `::ffff:0.0.0.0`): una validación sobre el texto no alcanza. |
 | Decisión | Se propone al grupo la opción D: si la dirección de la administración, ya interpretada y normalizada, es un comodín, el servidor termina con un error de configuración (en `main.c`, después del `listener_open` de la administración). Mientras tanto, `policy` aplica la regla 3 **solo para loopback**, que es un subconjunto válido para cualquier opción: con un comodín IPv4 rechaza `127.0.0.0/8`; con uno IPv6 (que acepta también IPv4, porque `listener.c` deja `IPV6_V6ONLY` en 0) rechaza además `::1`. El detalle está en `propuesta-policy-comodin.md`. |
 | Prueba que lo verifica | `test_ipv4_wildcard_loopback_denied`, `test_ipv6_wildcard_loopback_denied`. La IP de LAN con un comodín no está cubierta a propósito: depende de la decisión. |
-| Estado | Pendiente del grupo (opción D). |
+| Estado | Resuelto el 2026-12-06: el grupo aprobó la opción D (decisión 24). `main.c` rechaza la dirección con `addr_is_unspecified()` después del `listener_open` de la administración; lo verifican `addr_test.c` y `test/integration/mng_addr_test.sh` (siete formas del comodín, y `-L 127.0.0.1` arranca). `policy` conserva la regla 3 como defensa. Se permite una IP concreta que no sea loopback, declarada como limitación. |
 
 ## R-12 · Sin administración registrada, la política permitía un destino que no es IP
 
@@ -476,7 +476,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado obtenido | Se registra `ju`. El parser guarda el nombre con su largo, pero `c->username` (`conn.h`) y `access_info.user` (`access_log.h`) son cadenas terminadas en cero: el escapado del registro nunca ve lo que sigue. La autenticación no se ve afectada: `users_check` compara con el largo y un nombre así nunca es un usuario (decisión 18). Consecuencia: `juan\0x` deja una línea `AUTH_FAIL` con `juan`, indistinguible de una contraseña equivocada de `juan`. |
 | Decisión | Queda pendiente para no frenar el Hito 2. Camino elegido, a acordar con C (Mats): `struct access_info` suma `user_len` (0 = `user` es una cadena, como hoy), `log_buffer` suma un escape con largo y `access_log.c` lo usa para `user`. En `AUTH_FAIL`, `handshake.c` pasa el nombre y el largo que dejó el parser. `struct conn` no cambia (sin cambios para A): es el único flujo con un nombre arbitrario de la red; en `CONNECT` y `CLOSE` el nombre ya pasó `users_check` y es ASCII imprimible (decisión 18). Descartados: guardar el largo también en `struct conn` (no hace falta) y escapar al copiar (`c->username` necesitaría hasta 4 × 255 bytes y el registro volvería a escapar la barra). |
 | Prueba que lo verifica | `test_auth_name_with_zero_byte`: la respuesta es `01 01`, se cuenta la falla y hay una línea `AUTH_FAIL`; el nombre no se verifica, para no fijar el resultado cortado. Al resolverlo, la prueba tiene que exigir `ju\x00an`. Criterio de cierre (auditoría del 4b, revisión 2): verificar el campo completo, incluido un nombre que empieza con un byte cero; hoy ese caso es peor, porque `conn_access_info` lo toma por vacío y registra `-`, como un anónimo. |
-| Estado | Pendiente del grupo. |
+| Estado | Resuelto el 2026-12-06 con el camino elegido: `access_info.user_len`, `log_buffer_escape_len` y `log_buffer_put_escaped_len`, y `handshake.c` pasa el nombre y el largo del parser. `test_auth_name_with_zero_byte` exige `ju\x00an` y `test_auth_name_starts_with_zero_byte` exige `\x00abc` (antes salía `-`). |
 
 ## R-30 · Una falla en la preparación de `handshake_test.c` dejaba el registro abierto
 
@@ -566,7 +566,7 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Resultado obtenido | `NXDOMAIN` → `EAI_NONAME` (−2) → `0x04`. `NOERROR` sin registros A ni AAAA → **`EAI_NODATA` (−5)** → `0x01` (cae en `default`, porque sin `_GNU_SOURCE` la constante no está definida). Sin servidor DNS → `EAI_AGAIN` (−3) → `0x01`, en menos de 1 ms: en loopback el puerto cerrado responde enseguida, así que terminó la resolución y no venció el plazo del proxy (`dns_timeout_ms`, 10 s). Las cuatro respuestas de `socks5d` coinciden con la tabla. |
 | Decisión | Se mantiene `EAI_NODATA` → `0x01` hasta que el grupo decida (R-08 propone `0x04`: el nombre existe pero no tiene direcciones). `socks_test.c` inyecta `EAI_NODATA` con su valor de glibc y exige `0x01`. |
 | Prueba que lo verifica | `paso4d-dns-controlado.sh` r2 (`RESULTADO: OK`); `test_dns_errors` en `socks_test.c`. La r1 del script admitía falsos positivos (auditoría del 4d): tomaba el código de una respuesta incompleta (`05 04` y EOF) y aceptaba "sin servidor" aunque respondiera al vencer el plazo. La r2 exige una respuesta SOCKS completa y bien formada, y falla si "sin servidor" responde a partir de `dns_timeout_ms`; sus controles negativos lo muestran. |
-| Estado | Pendiente del grupo (el mapeo de `EAI_NODATA`). |
+| Estado | Resuelto el 2026-12-06: el grupo eligió `0x04`. `reply.c` define `_GNU_SOURCE` para nombrar `EAI_NODATA`; `test_gai_nodata` y `test_dns_errors` exigen `0x04`. |
 
 ## R-36 · `socks-extra.sh` aceptaba una corrida que moría después del resumen, y la receta dependía de la rama
 
@@ -642,3 +642,363 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | La prueba corre curl con `--noproxy ""` y sin `NO_PROXY`, `no_proxy` ni `ALL_PROXY` en el entorno, y exige el par `CONNECT`/`CLOSE` en el registro. Va al informe (ejemplos con curl): sin eso, una demo puede no estar usando el proxy. |
 | Prueba que lo verifica | El caso `[curl]` de `socks_check.py`: fuera del espacio aislado (con el `NO_PROXY` del contenedor) pasa y el registro tiene el par. |
 | Estado | Resuelto. |
+
+## R-41 · La barrera de la carga se abría sin confirmar los N ecos
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 (publicado en `457870a`); lo corrige el paso 5 v2 sobre `santi/carga-y-entrega` |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 |
+| Base y entorno | `366ba28`. No depende del entorno. |
+| Caso reproducible | `control-barrera.py` (fuera del repo): una administración falsa informa N túneles desde el principio y un servidor SOCKS falso retiene el eco de los últimos 5 clientes hasta ver un EOF. |
+| Resultado esperado | Que la barrera se abra solo cuando los N túneles estaban abiertos y habían llevado datos a la vez. |
+| Resultado obtenido | `load()` abría la barrera con `tunnels_current == N` y comprobaba `echoed == N` después: los ecos podían llegar con la barrera ya abierta y otros clientes cerrando, y el caso pasaba igual. |
+| Decisión | La barrera se abre solo con `tunnels_current == N` y `echoed == N` a la vez; los dos contadores y los descriptores se guardan antes de liberar a nadie. Si vence el plazo o falla un cliente, la barrera no se abre: se cancelan los pendientes y se espera que terminen. |
+| Prueba que lo verifica | `control-barrera.py` con 500 clientes: con la v1, "barrera abierta antes de los 500 ecos: sí"; con la v2, "no". Contra el binario, un proxy que no reenvía con más de 250 túneles abiertos hace fallar `[carga]` ("la barrera no se abrió"). |
+| Estado | Resuelto. |
+
+## R-42 · El éxito de un túnel no comprobaba el valor de BND ni el destino del registro
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 (publicado en `457870a`); lo corrige el paso 5 v2 |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 |
+| Base y entorno | `366ba28`. No depende del entorno. |
+| Caso reproducible | Un proxy que responde éxito con `BND=0.0.0.0:0` (mismo ATYP y largo), o que escribe otro destino en la columna 7 de `access.log`. |
+| Resultado esperado | Que BND sea la dirección local del socket del proxy hacia el origen (RFC 1928 §6, decisión 14) y que la columna 7 sea el destino al que se conectó. |
+| Resultado obtenido | Los casos de túnel comprobaban solo el ATYP de BND e imprimían la columna 7 sin compararla; la carga no miraba BND. Los dos proxies pasaban. |
+| Decisión | El eco de prueba anota el extremo de cada conexión que acepta. En cada caso de túnel, BND tiene que ser esa conexión y la columna 7 de `CONNECT` y de `CLOSE` tiene que ser `ip:puerto` o `[ip]:puerto` del eco. En la carga, los N BND tienen que ser distintos e iguales al conjunto de conexiones que el eco aceptó en esa corrida. |
+| Prueba que lo verifica | Mutante 13 (BND en cero): la v1 pasa; la v2 falla `[ipv4]`, `[fqdn]` y `[carga]`. Mutante 14 (columna 7): la v1 pasa; la v2 falla `[ipv4]` y `[fqdn]`, con los dos eventos en el mensaje. Con IPv6, también `[ipv6]` y `[fqdn6]`. |
+| Estado | Resuelto. |
+
+## R-43 · Una salida incompleta de valgrind daba verde
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 (publicado en `457870a`); lo corrige el paso 5 v2 |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 |
+| Base y entorno | `366ba28`. No depende del entorno. |
+| Caso reproducible | `SOCKS_TEST_WRAPPER="sh valgrind-falso.sh"`: un envoltorio que imprime solo `ERROR SUMMARY: 0 errors` y hace `exec` del proxy (mismo PID, mismo SIGTERM y mismo código de salida). |
+| Resultado esperado | Que, bajo valgrind, falte cualquiera de los tres informes (errores, memoria en uso, descriptores) sea una falla. |
+| Resultado obtenido | `check_diagnostics` exigía `ERROR SUMMARY`, pero `in use at exit` y `FILE DESCRIPTORS` se comprobaban solo si aparecían: la corrida daba verde. |
+| Decisión | Con `--wrapper`, los tres informes son obligatorios; si falta uno, falla su caso (`vg-errores`, `vg-bytes` o `vg-fds`) con el motivo. |
+| Prueba que lo verifica | Con el envoltorio falso, la v1 da 0 fallas y la v2 falla exactamente `[vg-bytes]` y `[vg-fds]`; `[sigterm]` pasa. |
+| Estado | Resuelto. |
+
+## R-44 · El lanzador podía dejar el proxy vivo y no borraba los temporales
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 (publicado en `457870a`); lo corrige el paso 5 v2 |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 |
+| Base y entorno | `366ba28`. No depende del entorno. |
+| Caso reproducible | `SOCKS_TEST_WRAPPER="sh no-escucha.sh"`: el proceso arranca pero nunca abre el puerto. Y cualquier corrida, con `TMPDIR` en una carpeta vacía. |
+| Resultado esperado | Que, si el arranque falla, el proceso termine y se espere; que no queden temporales; que `socks5d.err` se conserve con `--keep` también en ese caso. |
+| Resultado obtenido | Si `Proxy.__init__` fallaba, quien llamaba no recibía el objeto y nunca se llamaba a `stop()`: el proceso quedaba vivo. `work`, `webdir` y el `resolv.conf` temporal del lanzador quedaban siempre, también en corridas exitosas. El plazo de arranque era fijo (60 s). |
+| Decisión | `Proxy` termina y espera al proceso antes de propagar una falla de arranque, y cierra `socks5d.err`. `main()` borra `work` y `webdir` al final, después de copiar lo de `--keep`. `socks_test.sh` crea el `resolv.conf` con prefijo propio y lo borra apenas lo monta (el montaje conserva el archivo). Plazo de arranque: `--start-timeout` (60 por defecto en `Proxy` y en el script; `SOCKS_TEST_START_TIMEOUT` en el lanzador). |
+| Prueba que lo verifica | Con `no-escucha.sh`: la v1 deja el proceso vivo y 3 temporales; la v2 falla `[arranque]` a los 3 s, sin proceso vivo, sin temporales y con `socks5d.err` en `--keep`. Una corrida normal con `TMPDIR` vacío termina con la carpeta vacía. |
+| Estado | Resuelto. |
+
+## R-45 · El control de discriminación del paso 5 apuntaba a una rama que se movió, y el cierre no exigía IPv6
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | Detectado en la auditoría del paso 5; se registra al empezar el paso 5 v2 (remite a R-36) |
+| Responsable | B (Tony); lo detectó la auditoría externa |
+| Base y entorno | Receta de la auditoría del paso 5 v1. |
+| Caso reproducible | `DISC_BASE=origin/main`: con el paso 5 integrado, `origin/main` ya no es el proxy con stubs contra el que se demostró la discriminación. |
+| Resultado esperado | Que la receta reproduzca la misma comparación en cualquier momento, y que el cierre cubra los casos IPv6. |
+| Resultado obtenido | La receta dependía de dónde estuviera `main`; las tres corridas de la evidencia omitieron `[ipv6]` y `[fqdn6]`. |
+| Decisión | El control histórico con stubs se fija a `b2dca07` (`main` antes del merge del paso 5). El cierre de una auditoría registra el SHA de la rama de entrega y adjunta una corrida con `[ipv6]` y `[fqdn6]` en verde. |
+| Prueba que lo verifica | Receta de la auditoría del paso 5 v2. |
+| Estado | Resuelto (proceso); la corrida con IPv6 queda a cargo de Tony en WSL. |
+
+## R-46 · Con `CFLAGS=-O2`, el binario no deja constancia de cómo se compiló
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 6a, `santi/carga-y-entrega` (la v1 y la v2 del patch salían de otras bases) |
+| Responsable | B (Tony) |
+| Base y entorno | `457870a`. gcc 13.3.0, binutils (`readelf`). |
+| Caso reproducible | `make clean && make CFLAGS=-O2`, y después `readelf --debug-dump=info bin/socks5d \| grep DW_AT_producer`. |
+| Resultado esperado | Poder verificar, junto a cada medición, que el proxy se compiló con `-O2` y sin sanitizadores (`pruebas-de-carga.md` §3). |
+| Resultado obtenido | `CFLAGS=-O2` reemplaza el `-g -O0` del Makefile, y sin `-g` no hay información de depuración: no queda registro de los flags. Una medición con `-O0` por error no se distinguiría. |
+| Decisión | Medir con `make CFLAGS="-O2 -g"`: `-g` no cambia el código generado y deja los flags en `DW_AT_producer`. `escenarios.py` los guarda en el JSON, se niega a medir si encuentra `-O0` u otro nivel, o un binario con ASan, y avisa si no hay constancia. |
+| Prueba que lo verifica | La corrida de evidencia del 6a registra `GNU C11 13.3.0 ... -g -O2 -std=c11 ...`. |
+| Estado | Resuelto (en los escenarios 5 y 6; vale también para JMeter). |
+
+## R-47 · Los escenarios 5 y 6 corren en un espacio de red, no en tres como dice el diseño
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-03 |
+| Paso y rama | 6a, `santi/carga-y-entrega` (la v1 y la v2 del patch salían de otras bases) |
+| Responsable | B (Tony); aprobado por Tony al aprobar el plan del 6a |
+| Base y entorno | `pruebas-de-carga.md` §3. |
+| Caso reproducible | El diseño pide tres *network namespaces* (generador, proxy y origen) y `tc netem`; eso requiere root (`ip netns`). |
+| Resultado esperado | Un entorno de medición reproducible por cualquiera del grupo. |
+| Resultado obtenido | Con `unshare -rn --mount` (sin root) hay un único espacio con loopback. |
+| Decisión | Los escenarios 5 y 6 usan un espacio: miden el aislamiento entre túneles dentro del proxy (memoria acotada con clientes que no leen; el selector no se bloquea por el DNS), no la red, y así los corre cualquiera sin root. Los escenarios de JMeter usan los tres espacios y `netem` que arma `test/stress/netns.sh` (Santi, rama `santi/carga-y-entrega`). Documentado en `test/stress/README.md` y en `escenarios.sh`. |
+| Prueba que lo verifica | Los controles negativos: buffers 64 veces más grandes hacen fallar el 5 (53 MiB contra un límite de 21,5 MiB); un `getaddrinfo` dentro del selector hace fallar el 6 (50 de 50 clientes de eco con error). |
+| Estado | Resuelto (diferencia documentada). |
+
+## R-48 · La barrera de la carga podía abrirse fuera de plazo
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 v2 (sin publicar); lo corrige el paso 5 v3 sobre `santi/carga-y-entrega` |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 v2 |
+| Base y entorno | `366ba28` + paso 5 v2. No depende del entorno. |
+| Caso reproducible | `control-barrera.py <socks_check.py> plazo`: una administración falsa tarda 4 s en responder `METRICS` (con N túneles y N ecos) y el plazo de la carga es 3 s. |
+| Resultado esperado | Que la barrera no se abra después del plazo de la carga. |
+| Resultado obtenido | `load()` miraba el reloj antes de pedir `METRICS` y abría con la respuesta, sin volver a mirarlo: con la v2, la barrera se abrió a los 4 s. |
+| Decisión | Cada `METRICS` se acota al tiempo que queda (`Proxy.metrics(timeout=…)`, que vence como `subprocess.run`), y el plazo se vuelve a mirar antes de liberar a nadie. Si vence, la barrera no se abre y el caso informa "la barrera no se abrió en N s". |
+| Prueba que lo verifica | `control-barrera.py … plazo`: con la v1 y la v2, "barrera abierta fuera de plazo: sí"; con la v3, "no" (`load()` termina a los 3 s). |
+| Estado | Resuelto. |
+
+## R-49 · El arranque se daba por bueno con la administración caída, y la comparación salía con 0 aunque fallara
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 v2 (sin publicar); lo corrige el paso 5 v3 |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 v2 |
+| Base y entorno | `366ba28` + paso 5 v2; `paso5-v2-comparacion.sh` r1 (fuera del repo). |
+| Caso reproducible | `SOCKS_TEST_WRAPPER="sh admin-caida.sh"`: el proxy corre con la administración en un puerto efímero (`-P 0`); el puerto SOCKS acepta, pero `bin/client` sale con error y sin métricas. Y `paso5-v2-comparacion.sh` con un control que no se cumple. |
+| Resultado esperado | Que `Proxy` declare el arranque solo con una respuesta real de `METRICS`, dentro de `start_timeout`; que un script de verificación salga con un código distinto de 0 si su veredicto es `FALLA`. |
+| Resultado obtenido | `Proxy` llamaba a `admin("METRICS")` sin mirar la respuesta: con la administración caída retornaba con éxito, y las fallas aparecían después, en otros casos. `paso5-v2-comparacion.sh` imprimía `RESULTADO: FALLA` y salía con 0. |
+| Decisión | El arranque exige que `metrics()` devuelva métricas, con la consulta acotada al plazo de arranque; si no, `[arranque]` falla con el último error y el proceso se termina (R-44). La comparación r2 sale con 1 si el veredicto es `FALLA`, y con 2 si no pudo empezar. |
+| Prueba que lo verifica | Con `admin-caida.sh`: la v2 no falla `[arranque]`; la v3 falla solo `[arranque]` a los 3 s, sin procesos vivos. `paso5-v3-comparacion.sh` r2 termina con `exit 1` cuando falla un control. |
+| Estado | Resuelto. |
+
+## R-50 · La barrera podía abrirse fuera de plazo después de contar los descriptores, y el arranque aceptaba un `bin/client` con error o tardío
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 5 v3 (sin publicar); lo corrige el paso 5 v4 sobre `santi/carga-y-entrega` |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 v3 |
+| Base y entorno | `366ba28` + paso 5 v3. No depende del entorno. |
+| Caso reproducible | (1) `control-barrera.py … plazo-fds`: `METRICS` responde a los 2 s y contar los descriptores tarda 2 s más, con plazo de 3 s. (2) `control-arranque.py … codigo2`: `bin/client` devuelve métricas válidas con código 2. (3) `control-arranque.py … tardio`: una respuesta válida llega a los 4 s con `start_timeout=3`. |
+| Resultado esperado | Que la barrera no se abra después del plazo, cuente lo que cuente antes; que el arranque exija código 0 y una respuesta dentro del plazo. |
+| Resultado obtenido | (1) La v3 miraba el reloj antes de `proxy.fds()`: la barrera se abrió a los 4 s. (2) y (3) `Proxy` aceptó los dos arranques. |
+| Decisión | (1) El plazo se mira justo antes de `barrier.set()`, después de toda consulta. (2) `metrics()` exige que `bin/client` termine con 0 (`admin(..., check=True)`); el resto de los usos de `admin()` no cambia. (3) Después de validar `METRICS`, el arranque vuelve a mirar el reloj; fuera de plazo, falla sin reintentar. |
+| Prueba que lo verifica | Con la v3, los tres controles dan "sí" (abierta fuera de plazo; arranque aceptado); con la v4, "no". |
+| Estado | Resuelto. |
+
+## R-51 · El control de administración caída podía terminar procesos ajenos
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | Control del paso 5 v3 (`paso5-v3-comparacion.sh` r2, fuera del repo); lo corrige la r3 |
+| Responsable | B (Tony); lo detectó la auditoría externa del paso 5 v3 |
+| Base y entorno | Cualquier máquina con otro `socks5d` corriendo con `-P 0`. |
+| Caso reproducible | Correr la comparación r2 con otro proxy lanzado con los mismos argumentos. |
+| Resultado esperado | Que un control mire y termine solo los procesos que creó. |
+| Resultado obtenido | La r2 usaba `pgrep`/`pkill -f "socks5d .*-P 0"`: contaba y terminaba cualquier proxy con esos argumentos. |
+| Decisión | `admin-caida.sh` anota su PID (el del proxy, por el `exec`) en `ADMIN_CAIDA_PID`; la r3 comprueba y termina solo ese PID. Ningún script de verificación usa `pkill`. |
+| Prueba que lo verifica | `paso5-v4-comparacion.sh` r3: `grep -c 'pkill\|pgrep'` da 0; el control informa "PID … vivo después: 0". |
+| Estado | Resuelto (scripts de verificación). |
+
+## R-52 · Los escenarios 5 y 6 podían dar OK sin haber ejercido la carga que declaraban
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6a v5 (sin publicar); lo corrige el 6a v6 sobre `santi/carga-y-entrega` |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6a v5 |
+| Base y entorno | `56c7b3c` + 6a v5. No depende del entorno. |
+| Caso reproducible | Escenario 5: un muestreador de `VmRSS` sin muestras (máximo 0, que pasa la cota), o una fuente que no manda nada. Escenario 6: un DNS que responde `lento.test` con NXDOMAIN al instante (0 resoluciones, 64 errores), o un solo eco por fase. |
+| Resultado esperado | Que un escenario solo dé OK si la carga que declara existió: memoria muestreada, presión de escritura sobre túneles abiertos, consultas lentas en vuelo, la tasa de ecos prevista (`pruebas-de-carga.md` §2, regla 5). |
+| Resultado obtenido | La v5 exigía solo "algún eco" y que su latencia cumpliera el umbral; con cero muestras de RSS daba OK, y atribuía los cero bytes a "buffers llenos" aunque la fuente no hubiera mandado nada. |
+| Decisión | Cada fase de ecos exige 0 errores y al menos el 90 % de los previstos (clientes × duración / período). Escenario 5: los clientes que no leen son sockets que nunca leen después del pedido, y cada uno tiene que tener bytes en su cola de recepción (`FIONREAD`) antes y al final de la fase; el proxy tiene que informar al menos esos túneles en cada muestra (cada 1 s) durante la fase; al menos la mitad de las muestras de `VmRSS` previstas. El mensaje de los cero bytes solo habla de buffers llenos si la carga existió. Escenario 6: el DNS escribe cada 100 ms cuántas consultas lentas tiene en vuelo; en cada muestra de la fase B (cada 0,5 s) tiene que haber al menos una, y al menos la mitad de los pedidos por nombre esperando; los pedidos por nombre, sin errores y al menos uno completado. |
+| Prueba que lo verifica | `paso6a-v6-comparacion.sh`: con un muestreador sin muestras, una fuente muda, un proxy que cierra el túnel cuando el cliente no lee, un DNS sin demora que responde NXDOMAIN y un solo eco por fase, la v5 da OK y la v6 FALLA en el escenario correspondiente. |
+| Estado | Resuelto. |
+
+## R-53 · El origen HTTP devolvía 404 con el `download_path` por defecto de los planes
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6a v5 (sin publicar); lo corrige el 6a v6 |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6a v5 |
+| Base y entorno | `56c7b3c` + 6a v5. |
+| Caso reproducible | `GET /100M.bin` a `origen.py`: es el `download_path` por defecto de `throughput.jmx` y `justicia.jmx`. |
+| Resultado esperado | 100 MiB. |
+| Resultado obtenido | 404: `origen.py` solo aceptaba rutas numéricas (`/104857600.bin`). |
+| Decisión | `origen.py` acepta los sufijos `K`, `M` y `G` (KiB, MiB, GiB): `/100M.bin` son 100 MiB y las rutas numéricas siguen igual. Los planes no cambian; el README lo explica. |
+| Prueba que lo verifica | `paso6a-v6-comparacion.sh`: `/100M.bin` da 404 con la v5 y `200`, `Content-Length: 104857600` con la v6. |
+| Estado | Resuelto. |
+
+## R-54 · El veredicto de los escenarios ignoraba con qué código terminaba `socks5d`
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6a v5 (sin publicar); lo corrige el 6a v6 |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6a v5 |
+| Base y entorno | `56c7b3c` + 6a v5. |
+| Caso reproducible | Un `socks5d` que termina con un código distinto de 0 al recibir SIGTERM (el auditor lo vio con `-11`). |
+| Resultado esperado | `RESULTADO: FALLA` y código 1. |
+| Resultado obtenido | La v5 guardaba `socks5d_salida` en el JSON, pero imprimía `RESULTADO: OK` y salía con 0. |
+| Decisión | El veredicto final exige que `socks5d` termine con 0, y lo imprime en una línea propia. |
+| Prueba que lo verifica | `paso6a-v6-comparacion.sh`: con un `socks5d` que sale con 1, la v5 da `RESULTADO: OK` (código 0) y la v6 `RESULTADO: FALLA` (código 1). |
+| Estado | Resuelto. |
+
+## R-55 · Los escenarios todavía podían dar OK con los túneles lentos cerrados o con pedidos por nombre sin terminar
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6a v6 (sin publicar); lo corrige el 6a v7 sobre `santi/carga-y-entrega` |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6a v6 |
+| Base y entorno | `56c7b3c` + 6a v6. No depende del entorno. |
+| Caso reproducible | Escenario 5: un proxy que manda datos a cada cliente que no lee y después le cierra la escritura (FIN) solo a esos túneles: los datos siguen en la cola del cliente y `tunnels_current` no identifica qué túneles quedan abiertos. Escenario 6: pedidos por nombre que no terminan antes del plazo de drenaje (uno completado y 63 pendientes). |
+| Resultado esperado | Que el escenario 5 falle si un túnel lento se cierra durante la medición, y el 6 si queda algún pedido pendiente al drenar. |
+| Resultado obtenido | La v6 daba OK en los dos casos: `FIONREAD` mide bytes pendientes, que siguen después del FIN, y el contador global no distingue túneles; `asyncio.wait()` devolvía los pedidos pendientes y el código descartaba ese conjunto. |
+| Decisión | Escenario 5: se mira el estado de cada socket lento con `poll` (`POLLRDHUP`, `POLLHUP`, `POLLERR`), sin leer, antes de la fase, cada 1 s durante la fase y al final; cualquiera con un cierre o un error del otro lado hace fallar la carga. Escenario 6: al vencer el drenaje (3 × demora + 30 s) se registran los pendientes, se cancelan y se espera su limpieza; si hubo alguno, el escenario falla. |
+| Prueba que lo verifica | `paso6a-v7-comparacion.sh`: control 7 (proxy que cierra con FIN los túneles lentos después de mandarles datos) y control 8 (pedidos por nombre que quedan colgados después del primero): la v6 da OK y la v7 FALLA. |
+| Estado | Resuelto. |
+
+## R-56 · Un pedido cancelado durante el handshake dejaba su conexión abierta hasta el GC
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6a v7 (sin publicar); lo corrige el 6a v8 sobre `santi/carga-y-entrega` |
+| Responsable | B (Tony); observación menor de la auditoría externa del 6a v7 |
+| Base y entorno | `56c7b3c` + 6a v7. No depende del entorno. |
+| Caso reproducible | `control-cierre.py`: un servidor que acepta y nunca responde; `socks_open()` se cancela a los 0,2 s. |
+| Resultado esperado | Que la conexión se cierre al cancelar (o al fallar el handshake), sin esperar al recolector. |
+| Resultado obtenido | La v7 no cerraba el `StreamWriter` en ese camino: el servidor no vio el cierre en 1 s y asyncio avisó "unclosed transport" al recolectarlo. El veredicto del escenario 6 ya era correcto (R-55). |
+| Decisión | `socks_open()` cierra el writer ante cualquier excepción del handshake, también la cancelación, antes de propagarla. |
+| Prueba que lo verifica | `control-cierre.py`: con la v7, "transportes sin cerrar: 1; el servidor vio el cierre: no"; con la v8, "0; sí". |
+| Estado | Resuelto. |
+
+## R-57 · El lote de corridas finales podía mezclar resultados de otros lotes y aprobar sin datos
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6b-3 v1 (sin publicar); lo corrige la v2, en `tony/paso6b/docs` |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6b-3 v1 |
+| Base y entorno | `1d2234c` + 6b-3 v1. No depende del entorno. |
+| Caso reproducible | (1) Volver a usar el mismo `--out`: la v1 conservaba las carpetas `corrida-*` del lote anterior y el resumen las leía todas (el auditor vio una corrida nueva de p95 12 ms y una vieja de 8 ms resumidas como "OK, 2 corridas, 10 ms"); si una corrida fallaba antes de escribir su JSON, el JSON anterior seguía contando. (2) Un `escenarios.json` con código 0 y `socks5d_salida: 0`, pero sin fases ni metadatos. |
+| Resultado esperado | Que un lote resuma exactamente sus corridas, y que una corrida sin las cinco fases medidas, o de otro commit o con otra carga, no pueda aprobar. |
+| Resultado obtenido | La v1 daba `RESULTADO: OK` en los dos casos. |
+| Decisión | `corridas-finales.sh` exige que `--out` no exista o esté vacío y escribe `lote.json` (commit, fecha, cantidad de corridas y parámetros, que pasa explícitos a cada corrida). `resumen-corridas.py` resume `corrida-1` … `corrida-N` del lote (otra carpeta no cuenta; una que falta es fallida) y valida cada una: código 0, `socks5d` con 0, las cinco fases con n, previstos, errores, p50, p95 y p99, y commit y parámetros iguales a los del lote. Las medianas usan solo las corridas válidas. |
+| Prueba que lo verifica | `paso6b3-controles.sh` r2: reutilizar el directorio da código 2; con la v1 del resumen, un JSON sin fases, una corrida de otro commit o con otra carga y una carpeta de otro lote dan `OK`; con la v2, `FALLA` y el motivo. |
+| Estado | Resuelto. |
+
+## R-58 · El resumen de las corridas perdía el p50, y la CPU y el calentamiento no medían lo que parecían
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6b-3 v1 (sin publicar); lo corrige la v2 |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6b-3 v1 |
+| Base y entorno | `1d2234c` + 6b-3 v1. |
+| Caso reproducible | El `resumen.md` de la v1; el registro del §6 en `escenarios.json`; la corrida de calentamiento de `corridas-finales.sh`. |
+| Resultado esperado | El p50 en el resumen (la regla 7 pide mediana); la CPU y la memoria de cada proceso que pide el §6 del diseño, con su alcance explícito; un calentamiento que caliente los procesos que se miden. |
+| Resultado obtenido | La tabla y el agregado solo tenían p95 y p99. La CPU era solo la del proxy, de todo el escenario (incluida la línea base directa), sin decirlo. El calentamiento era una corrida aparte: cada corrida arranca su propio proxy, origen y DNS, así que no calentaba nada de lo medido. |
+| Decisión | El resumen lleva p50, p95 y p99 por corrida y la mediana de los tres por fase. `escenarios.py` registra CPU y `VmRSS` del proxy, el generador (su propio proceso), el origen y el DNS, con `alcance: escenario completo, incluida la línea base directa`. `--calentamiento S` hace, antes de cada escenario, S segundos de ecos directos y S por el proxy que se descartan, y espera que el proxy vuelva a 0 conexiones; `corridas-finales.sh` lo usa en cada corrida (15 s por defecto) y ya no hace una corrida aparte. |
+| Prueba que lo verifica | `paso6b3-controles.sh` r2: en el JSON de una corrida, `calentamiento` con sus ecos, `cpu_por_proceso` con los cuatro procesos y `alcance`; en `resumen.md`, la columna p50 y la mediana de p50. |
+| Estado | Resuelto. |
+
+## R-59 · El resumen todavía aprobaba corridas vacías, el calentamiento fallido no frenaba la medición y dos lanzadores podían tomar el mismo directorio
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | 6b-3 v2 (sin publicar); lo corrige la v3, en `tony/paso6b/docs` |
+| Responsable | B (Tony); lo detectó la auditoría externa del 6b-3 v2 |
+| Base y entorno | `1d2234c` + 6b-3 v2. No depende del entorno. |
+| Caso reproducible | (1) Una corrida con `codigo` 0 y `escenarios.json` igual a `{}`; un `lote.json` con `corridas: 0`; un p95 `Infinity`. (2) Un calentamiento que termina con el proxy sin volver a 0 conexiones. (3) Dos lanzadores con el mismo `--out` vacío al mismo tiempo. |
+| Resultado esperado | (1) Que esas corridas no sean válidas y que un lote pida un entero positivo de corridas. (2) Que el escenario no se mida sobre una base corrida y la corrida falle. (3) Que solo uno de los dos lanzadores use el directorio. |
+| Resultado obtenido | (1) La v2 contaba `{}` como válida (sus comprobaciones dependían de que el JSON no estuviera vacío), daba `OK` con `corridas: 0` y llevaba `Infinity` a la mediana. (2) La v2 medía los dos escenarios y daba éxito; en el 5, el cierre se compara con las conexiones del principio. (3) Los dos podían ver el directorio vacío antes de que alguno escribiera `lote.json`. |
+| Decisión | (1) El resumen corre todas las comprobaciones siempre; un JSON vacío o que no es un objeto no es una corrida; cada fase exige n, previstos y errores enteros (n > 0, errores 0) y p50, p95 y p99 numéricos y finitos; `lote.json` tiene que pedir un entero positivo (si no, código 2). (2) Si el calentamiento tiene errores o el proxy no vuelve a 0 conexiones en 30 s, el escenario no se mide, da FALLA y el diagnóstico queda en el JSON. (3) El lanzador reserva el directorio con `mkdir DIR/.reserva`, que es atómico, antes de escribir nada. |
+| Prueba que lo verifica | `paso6b3-controles.sh` r3: corrida `{}`, lote con 0 corridas y p95 `Infinity`: la v2 da `OK` y la v3 no; con un proxy que no descuenta las conexiones cerradas, la v2 mide y da `OK` y la v3 no mide y da `FALLA`; seis lanzadores en paralelo sobre el mismo directorio: uno sigue y cinco salen con 2. |
+| Estado | Resuelto. |
+
+## R-60 · Los escenarios 5 y 6 podían medir al generador en lugar del proxy
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | Revisión de los scripts de carga, `santi/carga-y-entrega` |
+| Responsable | A (Santi) |
+| Base y entorno | `3411d54`. No depende del entorno. |
+| Caso reproducible | (1) Una traba del proxy de 1 s en una fase de 50 clientes × 300 ecos. (2) Un generador (Python, un core) saturado. |
+| Resultado esperado | Que una traba del proxy se vea en el p99 y que una fase con el generador saturado no cuente como medición del proxy (`pruebas-de-carga.md` §1: "un generador que espera"; regla 4). |
+| Resultado obtenido | (1) Cada eco se medía desde su envío real: durante la traba cada cliente registraba una sola muestra lenta y los ecos que no llegó a mandar no contaban. Son 50 de 15 000 muestras (0,33 %): el p99 no la veía y el 90 % de ecos previstos (R-52) admite hasta 3 s de traba. (2) La CPU se registraba solo para el escenario completo y no era criterio. |
+| Decisión | (1) Cada eco se mide desde cuándo tocaba enviarlo (omisión coordinada): los ecos atrasados suman la espera. (2) Cada fase medida registra la CPU del generador y del proxy, y con el generador sobre el 80 % de un core la fase no vale. Se documenta en `pruebas-de-carga.md` §2 junto con las demás salvaguardas. |
+| Prueba que lo verifica | Corrida corta de `escenarios.sh todo` (4 s por fase): los dos escenarios dan `OK` y cada fase trae `cpu_generador_pct`, `cpu_proxy_pct` y `generador_ok`. |
+| Estado | Resuelto. Las corridas finales se hacen con esta versión. |
+
+## R-61 · Con los registros en el disco de Windows, el proxy se trababa ~1 s y el escenario 2 fallaba
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | Corrida de JMeter, `santi/carga-y-entrega` |
+| Responsable | A (Santi) |
+| Base y entorno | `3411d54` + cambios de `7187258`. WSL2; `jmeter.sh` con `--out` en `/mnt/e` (disco de Windows, DrvFs). |
+| Caso reproducible | Escenario 2 a 100 túneles/s con el directorio de la corrida en `/mnt/e`: el proxy corre ahí y escribe `access.log` y `credentials.log`. |
+| Resultado esperado | p99 parejo, como en la línea base: en la corrida directa (sin proxy) no hubo ninguna pausa. |
+| Resultado obtenido | p99 896 ms (p95 149). En `access.log` hay 14 huecos de 0,3 a 1,4 s sin ningún túnel nuevo, y en cada uno los 50 hilos de JMeter quedan esperando a la vez; 0 desbordes de la cola de `accept`. El volcado de `log_buffer` (un `write` por vuelta del loop, en el hilo principal) tarda hasta ~1 s en DrvFs y frena todo el proxy. |
+| Decisión | `jmeter.sh` corre cada medición en un directorio temporal del disco de WSL y la copia a `--out` al terminar. `escenarios.py` ya lo hacía (`tempfile.mkdtemp`). En el proxy no se cambia nada: con un disco local la escritura no se nota (escenario 2: p99 154 ms a 100/s, igual que a 50/s). Limitación declarada: un disco que se traba frena al proxy, porque los registros se escriben desde el hilo principal (`decisiones.md` §5, "Registro de acceso"). |
+| Prueba que lo verifica | El mismo escenario con el directorio en el disco de WSL: 50 y 100/s dan OK con p99 151 y 154 ms. Lote `resultados/jmeter-2`. |
+| Estado | Resuelto en el arnés. |
+
+## R-62 · El resumen de JMeter culpaba al proxy de límites del entorno y no veía el núcleo del proxy lleno
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | Corrida de JMeter, `santi/carga-y-entrega` |
+| Responsable | A (Santi) |
+| Base y entorno | `7187258`. No depende del entorno. |
+| Caso reproducible | (1) Escenario 3 con 500 descargas: un `Connection reset` del origen en la corrida directa. (2) Escenario 2 a 400/s: ni la corrida directa ni la del proxy llegan a la tasa (325 y 323/s). (3) Escenario 3 con 10 descargas o más: el proceso del proxy marca 65 a 80 % de CPU. |
+| Resultado esperado | (1) y (2): que una falla de la línea base no cuente como falla del proxy (regla 2: si los dos se frenan igual, el límite no es del proxy). (3) Saber si el núcleo del proxy está lleno (regla 4). |
+| Resultado obtenido | (1) y (2) daban FALLA. (3) `observe.sh` mide `utime + stime` del proceso, que no incluye el softirq: el trabajo del kernel para entregar los paquetes por veth y netem corre en el núcleo del que envía y no se le cuenta a nadie. |
+| Decisión | (1) y (2) Un tercer veredicto, NO CONCLUYE: la línea base tiene errores, no llega a la tasa o JMeter falla. En el 2, si la línea base no llega a la tasa, el proxy tiene que lograr el 95 % de lo que logró ella. (3) `jmeter.sh` registra `nucleos.csv` (uso de cada núcleo desde `/proc/stat`, con irq y softirq) y el escenario 3 informa el núcleo del proxy. |
+| Prueba que lo verifica | Lote `resultados/jmeter-1` resumido otra vez: el 3 con 500 descargas da NO CONCLUYE. Lote `jmeter-2`: el 2 a 400/s da NO CONCLUYE y el núcleo del proxy llega al 94-100 %, del que ~65 % es softirq, desde 10 descargas. |
+| Estado | Resuelto. |
+
+## R-63 · El cierre ante señales cortaba las descargas largas y dejaba colgados a los clientes nuevos
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-07 |
+| Paso y rama | Paso 7a (devolución de la preentrega), `tony/paso7a/cierre` |
+| Responsable | B (Tony), sobre `main.c` y `jmeter.sh` (A) y `mng.c` (C); lo audita el grupo |
+| Base y entorno | `49f14c9`. No depende del entorno. |
+| Caso reproducible | (1) Con una conexión abierta, SIGTERM y después una conexión nueva a cualquiera de los dos puertos. (2) Una descarga de 20 MiB por el proxy a 2 MiB/s y SIGTERM con la descarga en curso (la cátedra: `curl --limit-rate 2M` de una ISO, `curl: (18) end of response with … bytes missing`). (3) Una sesión de administración autenticada como única conexión, SIGTERM y después `METRICS`. (4) En `jmeter.sh`, un `METRICS` que no responde o un proxy que no termina con la señal; y `resumen-jmeter.py` con un `metrics-drenado.txt` vacío. |
+| Resultado esperado | (1) Rechazo inmediato (`ECONNREFUSED`). (2) La descarga termina entera: la consigna pide esperar a que terminen las conexiones; para forzar el apagado está la segunda señal. (3) La sesión sigue atendida hasta su `QUIT`. (4) La parada termina dentro de un plazo, queda registrado qué pasó y un drenaje sin confirmar no aprueba. |
+| Resultado obtenido | (1) Los sockets pasivos se sacaban del selector pero no se cerraban: la conexión nueva quedaba en el backlog hasta que el servidor terminaba. (2) El plazo global de 5 s (`CONFIG_SHUTDOWN_GRACE_MS`) cortaba la descarga: curl 18 con unos 2 MB sin recibir. (3) `serve` miraba solo `conn_count()`: sin conexiones SOCKS terminaba enseguida y la sesión se cortaba sin responder. (4) `parar_proxy` hacía `wait` sin plazo y `METRICS` no tenía plazo: con el cierre nuevo, el lote podía quedar colgado; el PID salía de `pgrep -n -x socks5d`, el más reciente de toda la máquina; y el resumidor tomaba un `conns_current` ausente como 0, así que aprobaba. (5) En la auditoría del 7a v1: con `metrics-antes.txt` y `metrics-despues.txt` vacíos, el escalón del escenario 3 daba OK; el drenaje aceptaba un `conns_current 0` llegado después de su plazo total; y si el proxy seguía vivo después de SIGKILL, la parada esperaba sin plazo. |
+| Decisión | Decisión 12 nueva. Con la primera señal, `conn_stop_accepting` y `mng_stop_accepting` desregistran los sockets pasivos y `main`, su dueño, los cierra y los deja en -1. Sin plazo global: `serve` sale cuando `conn_count() + mng_count()` llega a 0 (`mng_count()` es nuevo) o con la segunda señal. En `jmeter.sh`: plazo por consulta (`CONSULTA_S`), plazo total del drenaje (`DRENAJE_S`) con `drenado-fallido.txt` si no se confirma `conns_current 0`, parada con plazo (`PARADA_S`), segunda señal y SIGKILL, todo registrado en `parada.txt`, y el PID es el del lanzador de la corrida. Cada consulta del drenaje tiene como plazo lo que queda del total, medido en centésimas con un reloj monotónico (`/proc/uptime`), y una respuesta que llega después del límite no se acepta (en la v2 del 7a se redondeaba a segundos enteros y, por la fracción perdida, podía aceptar un 0 llegado hasta casi 1 s tarde). Si el proxy sigue vivo 5 s después de SIGKILL, se anota, se guarda la evidencia y el lote se detiene sin esperarlo. Las capturas de antes y después anotan su falla en `consultas-fallidas.txt`. En `resumen-jmeter.py`: quedaron conexiones, salida distinta de 0 o más de una señal, FALLA; drenaje, salida o métricas de antes y después sin confirmar, NO CONCLUYE; los contrastes usan solo contadores presentes en las dos capturas. |
+| Prueba que lo verifica | `signals_test.sh` reescrito: rechazo `ECONNREFUSED` en los dos puertos con una conexión de control ya aceptada; descarga de 20 MiB íntegra (curl 0, tamaño y SHA-256) que termina más de 5 s después de la señal; sesión de administración que responde `METRICS` completo y sale con 0 tras `QUIT`; segunda señal que corta una descarga que seguía avanzando. Con el binario de `49f14c9` fallan los tres primeros. Controles del arnés de JMeter con dobles del proxy y de `METRICS` (`paso7a-jmeter-controles.sh`, fuera del repo): una `METRICS` que no responde, una que responde tarde, un proxy que necesita la segunda señal, uno que solo termina con SIGKILL, uno que ni así, capturas fallidas y evidencia incompleta. |
+| Estado | Resuelto en `tony/paso7a/cierre`, pendiente de la auditoría del grupo. |
+
+## R-64 · El cliente de administración era un pasamanos de stdin: el usuario escribía el protocolo
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-07 |
+| Paso y rama | Paso 7b (devolución de la preentrega), `tony/paso7a/cierre` |
+| Responsable | B (Tony), sobre el cliente de C (Mats); lo audita el grupo |
+| Base y entorno | `202def8`. No depende del entorno. |
+| Caso reproducible | (1) `printf "ADDUSER nuevo nuevo\n" \| ./bin/client` (el ejemplo de la cátedra): `+OK usuario agregado`, `+OK chau`. (2) `./bin/client add-user pablito pass1234`, como pide la recomendación general de la cátedra. (3) `connect`, `send` y `read` sobre un socket bloqueante, sin plazo. |
+| Resultado esperado | Una interfaz de línea de comandos: el usuario no escribe el protocolo ni lee sus respuestas crudas (§2.5); E/S no bloqueante (§2.2, §3). |
+| Resultado obtenido | (1) Cada línea de stdin viajaba tal cual y la respuesta se mostraba cruda. (2) Código 2: "argumento no aceptado". (3) Un servidor que aceptaba y no respondía dejaba al cliente esperando para siempre. (4) En la auditoría del 7b v1: `+OKAY` pasaba por `+OK` (en `AUTH` y como respuesta: código 0), `-ERR` sin código daba 1, una línea con LF solo o con un NUL se aceptaba, `conns_total n/a` daba 0, y con el plazo vencido se aceptaban respuestas que ya estaban en el buffer, porque el plazo se miraba solo al entrar en `poll`. |
+| Decisión | Decisión 8 nueva: un subcomando por invocación (`add-user`, `del-user`, `passwd`, `users`, `metrics`, `config`, `set`), operandos validados antes de conectar, socket no bloqueante con `poll` y un único plazo de 10 s con `CLOCK_MONOTONIC`, `-L` solo numérica (como el servidor: sin DNS), salida para personas y `clave valor` para `metrics` y `config`, y códigos 0 (completo), 1 (rechazado), 2 (uso) y 3 (sin sesión o sin resultado confirmado). Las respuestas se validan antes de interpretarlas (CRLF, `0x20`–`0x7E`, `+OK` y `-ERR CÓDIGO` como tokens completos, el punto final, los valores decimales de las métricas conocidas): una mal formada da 3. El plazo se mira en cada vuelta de la E/S, aunque avance sin esperar. Los arneses que usaban el cliente por stdin (`socks_check.py`, `escenarios.py`, `jmeter.sh`) pasan a los subcomandos; las pruebas del protocolo, a `mng_proto_test.sh`, directo al puerto. |
+| Prueba que lo verifica | `mng_test.sh` reescrito: cada subcomando y su salida, los códigos 0 a 3, la inyección de un `DELUSER` en un operando (código 2, sin conectar), servidores falsos (mudo, `AUTH` confirmado a los 6 s y después mudo, lista sin punto final, corte antes de confirmar, `-ERR TIMEOUT`, `QUIT` perdido, respuestas de a un byte) y envíos parciales con `EAGAIN` forzados con una biblioteca precargada; respuestas mal formadas (`+OKAY` en `AUTH` y en el comando, `-ERR` sin código, LF solo, un NUL, una métrica no decimal: código 3, stdout vacío y "sin confirmar"); un reloj adelantado con otra biblioteca precargada, con las respuestas ya en el buffer (código 3); y un `QUIT` sin respuesta hasta el final del plazo (conserva el 0). `mng_proto_test.sh`: saludo, autorización, listas, dot-stuffing, errores, pipelining y cierre. |
+| Estado | Resuelto en `tony/paso7a/cierre`, pendiente de la auditoría del grupo. |

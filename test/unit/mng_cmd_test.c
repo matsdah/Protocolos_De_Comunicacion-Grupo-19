@@ -1,3 +1,6 @@
+/**
+ * mng_cmd_test.c - pruebas de mng_cmd.c. Dueño: Mats.
+ */
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,8 +16,7 @@ static enum mng_cmd_result    last;
 /** respuesta del último comando, terminada en cero */
 static char                   reply[8192];
 
-static void
-setup(void) {
+static void setup(void){
     const struct socks5args args = { .disectors_enabled = true };
     config_init(&args, 5056);
     users_init();
@@ -23,15 +25,13 @@ setup(void) {
     out = (struct mng_cmd_out) { 0 };
 }
 
-static void
-teardown(void) {
+static void teardown(void){
     mng_cmd_out_free(&out);
     users_destroy();
 }
 
 /** ejecuta una línea y deja su respuesta en `reply` */
-static const char *
-run(const char *line) {
+static const char *run(const char *line){
     out.len = 0;
     last = mng_cmd_execute(&session, line, strlen(line), &out);
     ck_assert(!out.failed);
@@ -41,19 +41,18 @@ run(const char *line) {
     return reply;
 }
 
-static void
-login(void) {
+static void login(void){
     ck_assert_str_eq(run("AUTH admin s3cr3t"), "+OK autenticado\r\n");
 }
 
-START_TEST(test_greeting) {
+START_TEST(test_greeting){
     mng_cmd_greeting(&out);
     ck_assert_uint_eq(out.len, strlen("+OK SOCKS5-ADMIN 1\r\n"));
     ck_assert(memcmp(out.data, "+OK SOCKS5-ADMIN 1\r\n", out.len) == 0);
 }
 END_TEST
 
-START_TEST(test_auth_ok) {
+START_TEST(test_auth_ok){
     login();
     ck_assert_int_eq(last, MNG_CMD_CONTINUE);
     ck_assert_int_eq(session.state, MNG_CMD_TRANSACTION);
@@ -61,7 +60,7 @@ START_TEST(test_auth_ok) {
 }
 END_TEST
 
-START_TEST(test_auth_three_failures_close) {
+START_TEST(test_auth_three_failures_close){
     ck_assert_str_eq(run("AUTH admin mal"), "-ERR AUTH_FAILED credenciales invalidas\r\n");
     ck_assert_int_eq(last, MNG_CMD_CONTINUE);
     run("AUTH otro s3cr3t");
@@ -72,7 +71,7 @@ START_TEST(test_auth_three_failures_close) {
 }
 END_TEST
 
-START_TEST(test_requires_auth) {
+START_TEST(test_requires_auth){
     ck_assert_str_eq(run("USERS"), "-ERR AUTH_REQUIRED autenticarse con AUTH\r\n");
     ck_assert_str_eq(run("METRICS"), "-ERR AUTH_REQUIRED autenticarse con AUTH\r\n");
     ck_assert_str_eq(run("ADDUSER a b"), "-ERR AUTH_REQUIRED autenticarse con AUTH\r\n");
@@ -83,7 +82,7 @@ START_TEST(test_requires_auth) {
 }
 END_TEST
 
-START_TEST(test_syntax_and_unknown) {
+START_TEST(test_syntax_and_unknown){
     ck_assert_str_eq(run(""), "-ERR SYNTAX linea vacia\r\n");
     ck_assert_str_eq(run("    "), "-ERR SYNTAX linea vacia\r\n");
     ck_assert_str_eq(run("FOO"), "-ERR UNKNOWN_COMMAND comando desconocido\r\n");
@@ -95,7 +94,7 @@ START_TEST(test_syntax_and_unknown) {
 }
 END_TEST
 
-START_TEST(test_embedded_zero_is_syntax) {
+START_TEST(test_embedded_zero_is_syntax){
     const char line[] = "AUTH admin s3cr3t\0x";
     out.len = 0;
     mng_cmd_execute(&session, line, sizeof(line) - 1, &out);
@@ -104,7 +103,7 @@ START_TEST(test_embedded_zero_is_syntax) {
 }
 END_TEST
 
-START_TEST(test_case_and_spaces) {
+START_TEST(test_case_and_spaces){
     ck_assert_str_eq(run("  auth   admin  s3cr3t  "), "+OK autenticado\r\n");
     ck_assert(strncmp(run("users"), "+OK 0 usuarios\r\n", 16) == 0);
     // Los argumentos sí distinguen mayúsculas.
@@ -113,7 +112,7 @@ START_TEST(test_case_and_spaces) {
 }
 END_TEST
 
-START_TEST(test_user_commands) {
+START_TEST(test_user_commands){
     login();
     ck_assert_str_eq(run("ADDUSER juan clave"), "+OK usuario agregado\r\n");
     ck_assert_str_eq(run("ADDUSER juan otra"), "-ERR USER_EXISTS el usuario ya existe\r\n");
@@ -130,7 +129,7 @@ START_TEST(test_user_commands) {
 }
 END_TEST
 
-START_TEST(test_dot_stuffing) {
+START_TEST(test_dot_stuffing){
     login();
     run("ADDUSER . x");
     run("ADDUSER .hidden x");
@@ -139,7 +138,7 @@ START_TEST(test_dot_stuffing) {
 }
 END_TEST
 
-START_TEST(test_metrics) {
+START_TEST(test_metrics){
     login();
     metrics_conn_opened();
     metrics_bytes(DIR_O2C, 1234);
@@ -158,7 +157,7 @@ START_TEST(test_metrics) {
 }
 END_TEST
 
-START_TEST(test_config_commands) {
+START_TEST(test_config_commands){
     login();
     // Los rangos de cada opción los prueba config_test.c: acá, que el protocolo los traduzca.
     const char *r = run("CONFIG");
@@ -185,17 +184,17 @@ START_TEST(test_config_commands) {
 }
 END_TEST
 
-START_TEST(test_help_lists_commands) {
+START_TEST(test_help_lists_commands){
     const char *r = run("HELP");
     ck_assert_ptr_nonnull(strstr(r, "\r\nAUTH <usuario> <clave>\r\n"));
     ck_assert_ptr_nonnull(strstr(r, "\r\nQUIT\r\n.\r\n"));
 }
 END_TEST
 
-START_TEST(test_out_limit) {
+START_TEST(test_out_limit){
     struct mng_cmd_out o = { 0 };
     static char chunk[1024 * 1024];
-    for(int i = 0; i < 4; i++) {
+    for(int i = 0; i < 4; i++){
         ck_assert(mng_cmd_out_append(&o, chunk, sizeof(chunk)));
     }
     ck_assert(!mng_cmd_out_append(&o, "x", 1));
@@ -204,7 +203,7 @@ START_TEST(test_out_limit) {
 }
 END_TEST
 
-START_TEST(test_out_consume) {
+START_TEST(test_out_consume){
     struct mng_cmd_out o = { 0 };
     mng_cmd_out_append(&o, "abcdef", 6);
     mng_cmd_out_consume(&o, 2);
@@ -216,8 +215,7 @@ START_TEST(test_out_consume) {
 }
 END_TEST
 
-static Suite *
-suite(void) {
+static Suite *suite(void){
     Suite *s  = suite_create("mng_cmd");
     TCase *tc = tcase_create("mng_cmd");
     tcase_add_checked_fixture(tc, setup, teardown);
@@ -240,10 +238,10 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void){
     SRunner *sr = srunner_create(suite());
-    srunner_run_all(sr, CK_NORMAL);
+    // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
+    srunner_run_all(sr, CK_ENV);
     const int failed = srunner_ntests_failed(sr);
     srunner_free(sr);
     return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
