@@ -84,6 +84,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 - [x] Aplicación cliente en C11 que implemente el protocolo de §5
 - [x] Argumentos de línea de comandos uniformes con el servidor y según POSIX Utility Conventions (§2.4)
 - [x] Linkear `bin/client` en el `Makefile`
+- [x] Devolución de la cátedra (R-64): subcomandos (`client add-user pablito pass1234`), sin modo stdin, socket no bloqueante con un plazo de 10 s y códigos de salida 0–3. Pruebas: `mng_test.sh` (el cliente) y `mng_proto_test.sh` (el protocolo, directo al puerto)
 
 ## 7. Registro de accesos (§1.8)
 - [x] Log por conexión: fecha/hora, usuario, IP/puerto origen, destino (host/IP y puerto), resultado (código de reply)
@@ -103,7 +104,7 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
 - [ ] Pruebas funcionales con `curl` y `nc`; casos de error (destino caído, DNS inexistente, auth inválida). Los casos de error ya están automatizados en `socks_test.sh`; falta probar a mano con `nc`
   - [ ] `curl` y `nc -X 5 -x` a mano, con la salida para el informe (§7.2)
 - [x] Pruebas de lecturas/escrituras parciales (clientes que mandan de a 1 byte)
-- [x] Pruebas de integración: SOCKS de punta a punta y 500 clientes (`socks_test.sh`), administración (`mng_test.sh`) y cierre ante señales (`signals_test.sh`)
+- [x] Pruebas de integración: SOCKS de punta a punta y 500 clientes (`socks_test.sh`), administración (`mng_test.sh` para el cliente y `mng_proto_test.sh` para el protocolo) y cierre ante señales (`signals_test.sh`)
 - [ ] Stress tests: máxima cantidad de conexiones simultáneas y degradación del throughput (resultados para el informe). Plan en `docs/pruebas-de-carga.md`:
   - [x] Planes de JMeter (`test/stress/jmeter/`: concurrencia, justicia, tasa, throughput)
   - [x] Entorno con tres network namespaces: generador, proxy y origen (§3 del plan): `test/stress/netns.sh`; muestreo del §6 del plan con `test/stress/observe.sh`

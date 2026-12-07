@@ -735,12 +735,18 @@ def main():
         ports = json.loads(origin.stdout.readline())
         proxy = sc.Proxy(a.server, a.client, work, [])
         try:
-            buf_size = 0
-            for line in proxy.admin("CONFIG").splitlines():
-                if line.startswith("buffer_size"):
-                    buf_size = int(line.split()[1])
-            ok, results = asyncio.run(run(a, proxy, ports, buf_size,
-                                          {"origen": origin.pid, "dns": procs[0].pid}))
+            # Sin un buffer_size confirmado no se mide: el escenario 5 lo usa para saber cuánto
+            # puede retener el proxy por conexión.
+            try:
+                buf_size = int(proxy.config().get("buffer_size", "0"))
+            except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+                print("config no respondió: %s" % e)
+                buf_size = 0
+            if buf_size <= 0:
+                print("sin un buffer_size positivo en config: no se mide")
+            else:
+                ok, results = asyncio.run(run(a, proxy, ports, buf_size,
+                                              {"origen": origin.pid, "dns": procs[0].pid}))
         finally:
             code = proxy.stop()
         results["entorno"] = env

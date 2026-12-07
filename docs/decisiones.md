@@ -226,9 +226,27 @@ definir qué destinos son "locales" para la regla 3 de la decisión 15.
 - *Limitación:* `-L` puede ser una IP concreta que no sea loopback (por ejemplo, la de la LAN).
   Funciona, pero la administración queda expuesta en esa interfaz sin cifrado.
 
-**Cliente (8).** Interactivo, con `poll` sobre stdin y el socket para detectar si el servidor
-cierra. El prompt aparece solo si stdin es una terminal, así `./client < comandos.txt` sirve para
-automatizar. En ese modo el código de salida es distinto de 0 si hubo algún `-ERR`.
+**Cliente (8).** Un subcomando por invocación (`client add-user pablito pass1234`, `del-user`,
+`passwd`, `users`, `metrics`, `config`, `set`): el usuario no escribe el protocolo, el cliente lo arma
+y muestra la respuesta para una persona (confirmaciones breves, un usuario por línea, errores con el
+código del protocolo) o para un script (`metrics` y `config` en `clave valor`). Cada invocación es
+una sesión: saludo, `AUTH` con las credenciales del entorno, el comando y `QUIT`.
+- *Operandos:* se validan antes de conectar (no vacíos, solo `0x21`–`0x7E`, la línea en 1022 bytes),
+  así un operando no puede agregar argumentos ni otro comando. Las reglas propias de los usuarios
+  (el `:`) las valida el servidor.
+- *Transporte:* socket no bloqueante con `poll` (`connect` con `EINPROGRESS` y `SO_ERROR`, envíos y
+  lecturas parciales) y un único plazo de 10 s, con `CLOCK_MONOTONIC`, para toda la sesión, mirado en
+  cada vuelta aunque la E/S avance sin esperar. `-L` acepta solo IPs numéricas, como el servidor: sin
+  DNS, nada queda fuera del plazo.
+- *Respuestas:* se validan antes de interpretarlas: CRLF, solo `0x20`–`0x7E`, `+OK` y `-ERR CÓDIGO`
+  como tokens completos (`+OKAY` o `-ERR` sin código no confirman nada), el punto final de las listas
+  y los valores decimales de las métricas conocidas. Una respuesta mal formada da 3.
+- *Códigos de salida:* 0 completo; 1 el servidor rechazó el subcomando; 2 uso incorrecto; 3 sin
+  sesión o sin resultado confirmado (también `BUSY` o `TIMEOUT` antes de la respuesta, y un `-ERR`
+  en el saludo o en `AUTH`). Fijado el 0 o el 1, una falla en el `QUIT` no lo cambia: así no se
+  repite una operación que el servidor ya confirmó.
+- *Descartado (R-64):* el cliente interactivo que mandaba cada línea de stdin tal cual. La cátedra
+  observó que el usuario no debería tener que hablar en el formato del protocolo.
 
 **Argumentos.** Vale `args.c`: `-p` es SOCKS y `-P` administración (el ejemplo del enunciado usa
 `-p` para administración). El cliente usa los mismos `-L` y `-P`.

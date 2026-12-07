@@ -1,311 +1,371 @@
 /**
  * main.c - cliente de administración. Dueño: Mats.
  *
- * Se conecta, verifica el saludo y se autentica con las credenciales del entorno.
- * Después atiende a la vez la entrada estándar y el socket con poll(): cada línea
- * de la entrada es un comando, y cada respuesta se muestra sin el punto final de
- * las listas ni el dot-stuffing. Protocolo: docs/protocolo-mng.txt.
+ * Ejecuta un subcomando por invocación (decisión 8): valida los operandos, abre la sesión
+ * (saludo y AUTH con las credenciales del entorno), envía el comando que corresponde, lee la
+ * respuesta completa y la muestra en un formato pensado para el usuario. El usuario nunca
+ * escribe el protocolo (docs/protocolo-mng.txt).
  *
- * El prompt aparece solo si la entrada es una terminal, así sirve para
- * automatizar: `./client < comandos.txt` (decisión 8).
+ * Plazo: 10 s en total para toda la sesión. Una vez que llega la respuesta completa del
+ * comando, el código de salida queda fijado: si después falla el QUIT, se conserva.
  */
-#include <poll.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#include <unistd.h>
 
 #include "client_args.h"
 #include "mng_conn.h"
 #include "mng_proto.h"
 
-/** códigos de salida */
-#define EXIT_ERR_REPLY 1
-#define EXIT_NO_SESSION 2
+/** plazo de la sesión entera, desde que arranca el programa */
+#define CLIENT_TIMEOUT_MS 10000
 
-/** largo máximo de un comando, sin el CRLF */
-#define CMD_MAX (MNG_LINE_MAX - 2)
+/** largo máximo de las credenciales del administrador (como en el servidor) */
+#define ADMIN_STR_MAX 255
 
-/** comandos enviados sin respuesta todavía. Si se llena se deja de leer la entrada */
-#define PENDING_MAX 256
-
-enum reply_kind {
-    /** una línea */
-    REPLY_SIMPLE,
-    /** +OK seguida de una lista terminada en "." */
-    REPLY_LIST,
+/** texto en castellano de cada código de error del protocolo (§5) */
+static const struct {
+    const char *code;
+    const char *text;
+} error_texts[] = {
+    { MNG_E_SYNTAX,          "sintaxis inválida" },
+    { MNG_E_UNKNOWN_COMMAND, "comando desconocido" },
+    { MNG_E_AUTH_REQUIRED,   "hace falta autenticarse" },
+    { MNG_E_AUTH_FAILED,     "credenciales de administración rechazadas" },
+    { MNG_E_BAD_STATE,       "comando no permitido en este estado" },
+    { MNG_E_LINE_TOO_LONG,   "línea demasiado larga" },
+    { MNG_E_USER_EXISTS,     "el usuario ya existe" },
+    { MNG_E_USER_NOT_FOUND,  "el usuario no existe" },
+    { MNG_E_USER_INVALID,    "usuario o clave inválidos (de 1 a 255 imprimibles, sin ':')" },
+    { MNG_E_NO_MEMORY,       "el servidor no tiene memoria" },
+    { MNG_E_UNKNOWN_OPTION,  "la opción no existe" },
+    { MNG_E_INVALID_VALUE,   "valor inválido" },
+    { MNG_E_OUT_OF_RANGE,    "valor fuera de rango" },
+    { MNG_E_BUSY,            "el servidor alcanzó el máximo de sesiones" },
+    { MNG_E_TIMEOUT,         "venció el plazo del servidor" },
 };
 
-static struct {
-    enum reply_kind kinds[PENDING_MAX];
-    size_t          head;
-    size_t          count;
-} pending;
+/** métricas que conoce este cliente (protocolo §4.2); las demás se ignoran */
+static const char *known_metrics[] = {
+    "conns_total", "conns_current", "conns_peak", "tunnels_total", "tunnels_current",
+    "bytes_c2o", "bytes_o2c", "auth_failed", "log_lost", "uptime_ms",
+};
 
-static void pending_push(enum reply_kind k){
-    pending.kinds[(pending.head + pending.count) % PENDING_MAX] = k;
-    pending.count++;
-}
+/** respuesta de una lista: las líneas de datos, ya sin dot-stuffing */
+struct list {
+    char  *data;
+    size_t len;
+    size_t cap;
+};
 
-static void pending_pop(void){
-    if(pending.count > 0){
-        pending.head = (pending.head + 1) % PENDING_MAX;
-        pending.count--;
-    }
-}
-
-/** primera palabra de `line`, para saber qué forma tiene la respuesta */
-static enum reply_kind classify(const char *line, bool *is_quit){
-    static const char *const lists[] = {
-        MNG_CMD_METRICS, MNG_CMD_USERS, MNG_CMD_CONFIG, MNG_CMD_HELP,
-    };
-    char word[16];
-    size_t n = 0;
-
-    while(*line == ' '){
-        line++;
-    }
-    while(line[n] != ' ' && line[n] != '\0' && n < sizeof(word) - 1){
-        word[n] = line[n];
-        n++;
-    }
-    word[n] = '\0';
-
-    *is_quit = strcasecmp(word, MNG_CMD_QUIT) == 0;
-    for(size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++){
-        if(strcasecmp(word, lists[i]) == 0){
-            return REPLY_LIST;
+static bool list_add(struct list *l, const char *line){
+    const size_t n = strlen(line);
+    if(l->len + n + 2 > l->cap){
+        size_t cap = l->cap == 0 ? 4096 : l->cap * 2;
+        while(cap < l->len + n + 2){
+            cap *= 2;
         }
-    }
-    return REPLY_SIMPLE;
-}
-
-static bool blank(const char *line){
-    return line[strspn(line, " ")] == '\0';
-}
-
-static bool starts_with(const char *s, const char *prefix){
-    return strncmp(s, prefix, strlen(prefix)) == 0;
-}
-
-/** lee una línea del servidor bloqueando. Retorna false si se cerró la conexión */
-static bool read_line(int fd, struct mng_conn_reader *r, char *line, size_t cap){
-    for(;;){
-        const enum mng_conn_line st = mng_conn_next(r, line, cap);
-        if(st == MNG_CONN_LINE){
-            return true;
-        }
-        if(st == MNG_CONN_NONE && mng_conn_fill(r, fd) <= 0){
+        char *p = realloc(l->data, cap);
+        if(p == NULL){
             return false;
         }
+        l->data = p;
+        l->cap  = cap;
     }
+    memcpy(l->data + l->len, line, n);
+    l->len += n;
+    l->data[l->len++] = '\n';
+    l->data[l->len]   = '\0';
+    return true;
 }
 
-/** saludo y AUTH con la línea ya armada. Retorna false explicando el motivo por stderr */
-static bool open_session(int fd, struct mng_conn_reader *srv, const char *auth){
-    char line[MNG_LINE_MAX];
+/* ---- Errores ---------------------------------------------------------------- */
 
-    if(!read_line(fd, srv, line, sizeof(line))){
-        fprintf(stderr, "el servidor cerró la conexión sin saludar\n");
-        return false;
-    }
-    if(strcmp(line, MNG_OK " " MNG_GREETING_NAME " " MNG_PROTO_VERSION) != 0){
-        fprintf(stderr, starts_with(line, MNG_ERR) ? "el servidor rechazó la conexión: %s\n"
-                                                   : "saludo inesperado: %s\n", line);
-        return false;
-    }
+/** largo máximo de un código de error del protocolo */
+#define CODE_MAX 31
 
-    if(!mng_conn_send_line(fd, auth) || !read_line(fd, srv, line, sizeof(line))){
-        fprintf(stderr, "se perdió la conexión al autenticarse\n");
+enum reply {
+    /** "+OK" o "+OK texto" */
+    REPLY_OK,
+    /** "-ERR CÓDIGO" o "-ERR CÓDIGO texto", con CÓDIGO de A-Z y "_" */
+    REPLY_ERR,
+    /** cualquier otra cosa ("+OKAY", "-ERR" sin código...): no confirma nada */
+    REPLY_INVALID,
+};
+
+/**
+ * Clasifica una línea de estado (protocolo §2.3 y §5). Los tokens tienen que estar completos:
+ * "+OKAY" no es "+OK", y "-ERR" sin código no es un error del protocolo. Con REPLY_ERR deja el
+ * código en `code` (CODE_MAX + 1 bytes).
+ */
+static enum reply classify(const char *line, char *code){
+    const size_t ok = strlen(MNG_OK);
+    if(strncmp(line, MNG_OK, ok) == 0 && (line[ok] == '\0' || line[ok] == ' ')){
+        return REPLY_OK;
+    }
+    const size_t err = strlen(MNG_ERR);
+    if(strncmp(line, MNG_ERR, err) != 0 || line[err] != ' '){
+        return REPLY_INVALID;
+    }
+    const char *p = line + err + 1;
+    size_t n = 0;
+    while((p[n] >= 'A' && p[n] <= 'Z') || p[n] == '_'){
+        n++;
+    }
+    if(n == 0 || n > CODE_MAX || (p[n] != '\0' && p[n] != ' ')){
+        return REPLY_INVALID;
+    }
+    memcpy(code, p, n);
+    code[n] = '\0';
+    return REPLY_ERR;
+}
+
+static const char *err_text(const char *code, const char *line){
+    for(size_t i = 0; i < sizeof(error_texts) / sizeof(error_texts[0]); i++){
+        if(strcmp(error_texts[i].code, code) == 0){
+            return error_texts[i].text;
+        }
+    }
+    return line;    // código que este cliente no conoce: el texto del servidor
+}
+
+/** solo dígitos decimales, al menos uno: un valor de METRICS (protocolo §4.2) */
+static bool decimal(const char *s){
+    if(*s == '\0'){
         return false;
     }
-    if(!starts_with(line, MNG_OK)){
-        fprintf(stderr, "autenticación rechazada: %s\n", line);
-        return false;
+    for(; *s != '\0'; s++){
+        if(*s < '0' || *s > '9'){
+            return false;
+        }
     }
     return true;
 }
 
-/** estado de la sesión interactiva */
-struct session {
-    int                    fd;
-    bool                   tty;
-    struct mng_conn_reader srv;
-    struct mng_conn_reader in;
-    /** la entrada llegó a EOF (puede quedar una línea sin '\n' en el buffer) */
-    bool                   in_eof;
-    bool                   quit_sent;
-    /** se está mostrando el cuerpo de una lista */
-    bool                   in_list;
-    unsigned               errors;
-    bool                   prompt;
-};
+/** termina la sesión fallida: mensaje por stderr y código 3 */
+static int session_failed(struct mng_conn *c, const char *stage, const char *why,
+                          bool unconfirmed){
+    fprintf(stderr, "Error: %s: %s.%s\n", stage, why,
+            unconfirmed ? " El resultado quedó sin confirmar." : "");
+    mng_conn_close(c);
+    return CLIENT_EXIT_SESSION;
+}
 
-/** muestra una línea de respuesta y avanza la cola de pendientes */
-static void on_server_line(struct session *s, const char *line){
-    if(s->in_list){
-        if(strcmp(line, MNG_END) == 0){
-            s->in_list = false;
-            pending_pop();
-            s->prompt = true;
-        }else{
-            // dot-stuffing: una línea que empieza con "." llega con otro adelante
-            puts(line[0] == '.' ? line + 1 : line);
+/* ---- Credenciales -------------------------------------------------------------- */
+
+/** 1 a 255 bytes entre 0x21 y 0x7E, como las valida el servidor (mng.c) */
+static bool valid_credential(const char *s){
+    return client_args_valid_token(s) && strlen(s) <= ADMIN_STR_MAX;
+}
+
+/* ---- Salida --------------------------------------------------------------------- */
+
+static bool known_metric(const char *name, size_t len){
+    for(size_t i = 0; i < sizeof(known_metrics) / sizeof(known_metrics[0]); i++){
+        if(strlen(known_metrics[i]) == len && strncmp(known_metrics[i], name, len) == 0){
+            return true;
         }
-        return;
     }
-    puts(line);
-    if(starts_with(line, MNG_OK)){
-        if(pending.count > 0 && pending.kinds[pending.head] == REPLY_LIST){
-            s->in_list = true;
-            return;
-        }
-    }else{
-        s->errors++;
-    }
-    pending_pop();
-    s->prompt = true;
+    // replies_XX: una por código de respuesta SOCKS, en hexadecimal
+    return len == 10 && strncmp(name, "replies_", 8) == 0
+        && strchr("0123456789abcdef", name[8]) != NULL && name[8] != '\0'
+        && strchr("0123456789abcdef", name[9]) != NULL && name[9] != '\0';
 }
 
 /**
- * Envía las líneas completas de la entrada mientras haya lugar en la cola. Después
- * de QUIT no envía nada más: el servidor cierra y esos comandos no tendrían respuesta.
+ * Una línea de datos ya sin dot-stuffing. users: un nombre (un token). metrics: "nombre valor";
+ * si el nombre es conocido, el valor tiene que ser decimal (las desconocidas se ignoran).
+ * config: "nombre valor", dos tokens.
  */
-static bool send_input_lines(struct session *s){
-    char line[CMD_MAX + 1];
-
-    while(!s->quit_sent && pending.count < PENDING_MAX){
-        const enum mng_conn_line st = mng_conn_next(&s->in, line, sizeof(line));
-        if(st == MNG_CONN_NONE){
-            break;
-        }
-        if(st == MNG_CONN_TOO_LONG){
-            fprintf(stderr, "comando demasiado largo (máximo %d caracteres)\n", CMD_MAX);
-            s->errors++;
-            s->prompt = true;
-            continue;
-        }
-        if(blank(line)){
-            s->prompt = true;
-            continue;
-        }
-        bool is_quit;
-        pending_push(classify(line, &is_quit));
-        if(!mng_conn_send_line(s->fd, line)){
-            return false;
-        }
-        s->quit_sent |= is_quit;
+static bool valid_data(const struct client_args *a, const char *data){
+    if(strcmp(a->cmd->keyword, MNG_CMD_USERS) == 0){
+        return client_args_valid_token(data);
     }
-    // Con la entrada terminada y todo enviado, se cierra la sesión con QUIT.
-    if(s->in_eof && s->in.len == 0 && !s->quit_sent && pending.count < PENDING_MAX){
-        pending_push(REPLY_SIMPLE);
-        s->quit_sent = true;
-        return mng_conn_send_line(s->fd, MNG_CMD_QUIT);
+    const char *sp = strchr(data, ' ');
+    if(sp == NULL || sp == data){
+        return false;
     }
-    return true;
+    if(strcmp(a->cmd->keyword, MNG_CMD_METRICS) == 0){
+        return !known_metric(data, (size_t)(sp - data)) || decimal(sp + 1);
+    }
+    return client_args_valid_token(sp + 1) && strchr(sp + 1, ' ') == NULL;
 }
 
-static void read_input(struct session *s){
-    if(mng_conn_fill(&s->in, STDIN_FILENO) > 0){
+/** metrics: solo las métricas conocidas, como "clave valor"; config: todas las claves */
+static void print_list(const struct client_args *a, const struct list *l){
+    if(l->data == NULL){
         return;
     }
-    s->in_eof = true;
-    if(s->in.len > 0){
-        // Una última línea sin '\n' también es un comando. Siempre hay lugar para el
-        // '\n': mng_conn_fill vacía el buffer lleno antes de leer.
-        s->in.buf[s->in.len++] = '\n';
-    }else if(s->in.discarding){
-        // La entrada terminó en medio de una línea demasiado larga que ya se descartó
-        // entera: no queda nada en el buffer que la reporte.
-        s->in.discarding = false;
-        fprintf(stderr, "comando demasiado largo (máximo %d caracteres)\n", CMD_MAX);
-        s->errors++;
+    const bool metrics = strcmp(a->cmd->keyword, MNG_CMD_METRICS) == 0;
+    for(const char *line = l->data; *line != '\0';){
+        const char *end = strchr(line, '\n');
+        const size_t len = (size_t)(end - line);
+        if(!metrics || known_metric(line, strcspn(line, " \n"))){
+            fwrite(line, 1, len + 1, stdout);
+        }
+        line = end + 1;
     }
 }
 
-/** atiende hasta que el servidor cierre. Retorna el código de salida */
-static int run(struct session *s){
-    char line[MNG_LINE_MAX];
-
-    for(;;){
-        if(s->tty && s->prompt && !s->in_eof && !s->quit_sent && pending.count == 0){
-            fputs("> ", stdout);
-            s->prompt = false;
-        }
-        fflush(stdout);
-
-        const bool want_input = !s->in_eof && !s->quit_sent && pending.count < PENDING_MAX;
-        struct pollfd fds[2] = {
-            { .fd = s->fd, .events = POLLIN },
-            { .fd = want_input ? STDIN_FILENO : -1, .events = POLLIN },
-        };
-        if(poll(fds, 2, -1) < 0){
-            continue;   // EINTR
-        }
-
-        if(fds[1].revents != 0){
-            read_input(s);
-        }
-        if(fds[0].revents != 0){
-            const bool open = mng_conn_fill(&s->srv, s->fd) > 0;
-            enum mng_conn_line st;
-            while((st = mng_conn_next(&s->srv, line, sizeof(line))) != MNG_CONN_NONE){
-                if(st == MNG_CONN_LINE){
-                    on_server_line(s, line);
-                }
-            }
-            if(!open){
-                break;
-            }
-        }
-        if(!send_input_lines(s)){
-            fprintf(stderr, "se perdió la conexión con el servidor\n");
-            return EXIT_NO_SESSION;
-        }
+static void print_done(const struct client_args *a){
+    const char *k = a->cmd->keyword;
+    char **o = a->operands;
+    if(strcmp(k, MNG_CMD_ADDUSER) == 0){
+        printf("Usuario %s agregado.\n", o[0]);
+    }else if(strcmp(k, MNG_CMD_DELUSER) == 0){
+        printf("Usuario %s borrado.\n", o[0]);
+    }else if(strcmp(k, MNG_CMD_PASSWD) == 0){
+        printf("Clave de %s cambiada.\n", o[0]);
+    }else if(strcmp(k, MNG_CMD_SET) == 0){
+        printf("%s = %s.\n", o[0], o[1]);
     }
-    fflush(stdout);
-
-    if(!s->quit_sent || pending.count > 0){
-        fprintf(stderr, "el servidor cerró la conexión\n");
-        return EXIT_NO_SESSION;
-    }
-    // Interactivo no importa; redirigido, un -ERR debe poder detectarse.
-    return s->errors > 0 && !s->tty ? EXIT_ERR_REPLY : EXIT_SUCCESS;
 }
+
+/* ---- Sesión ---------------------------------------------------------------------- */
 
 int main(int argc, char **argv){
-    struct client_args args;
-    client_args_parse(argc, argv, &args);
+    const int64_t deadline = mng_conn_now_ms() + CLIENT_TIMEOUT_MS;
+    struct client_args a;
+    client_args_parse(argc, argv, &a);
 
-    // Las credenciales se revisan antes de conectarse: sin ellas no hay sesión posible.
     const char *user = getenv(MNG_ENV_USER);
     const char *pass = getenv(MNG_ENV_PASS);
     if(user == NULL || pass == NULL){
-        fprintf(stderr, "faltan las variables de entorno %s y %s\n", MNG_ENV_USER, MNG_ENV_PASS);
-        return EXIT_NO_SESSION;
+        fprintf(stderr, "Error: faltan las credenciales del administrador: definir %s y %s.\n",
+                MNG_ENV_USER, MNG_ENV_PASS);
+        return CLIENT_EXIT_SESSION;
     }
+    if(!valid_credential(user) || !valid_credential(pass)){
+        fprintf(stderr, "Error: %s y %s deben tener de 1 a %d caracteres imprimibles, sin "
+                "espacios.\n", MNG_ENV_USER, MNG_ENV_PASS, ADMIN_STR_MAX);
+        return CLIENT_EXIT_SESSION;
+    }
+
+    // La línea del comando, ya validada (client_args.c): entra en MNG_LINE_MAX con su CRLF.
+    char cmd[MNG_LINE_MAX];
+    size_t len = (size_t)snprintf(cmd, sizeof(cmd), "%s", a.cmd->keyword);
+    for(int i = 0; i < a.cmd->nargs; i++){
+        len += (size_t)snprintf(cmd + len, sizeof(cmd) - len, " %s", a.operands[i]);
+    }
+
+    struct mng_conn c;
+    char line[MNG_LINE_MAX];
+    enum mng_conn_status st = mng_conn_open(&c, a.addr, a.port, deadline);
+    if(st != MNG_CONN_OK){
+        char where[96];
+        snprintf(where, sizeof(where), "no se pudo conectar a %s puerto %u", a.addr,
+                 (unsigned)a.port);
+        return session_failed(&c, where, mng_conn_strerror(&c, st), false);
+    }
+
+    // Saludo: "+OK SOCKS5-ADMIN 1". Un -ERR (BUSY) también es una sesión que no se abrió.
+    st = mng_conn_read_line(&c, line, sizeof(line));
+    if(st != MNG_CONN_OK){
+        return session_failed(&c, "saludo", mng_conn_strerror(&c, st), false);
+    }
+    char code[CODE_MAX + 1] = "";
+    if(strcmp(line, MNG_OK " " MNG_GREETING_NAME " " MNG_PROTO_VERSION) != 0){
+        if(classify(line, code) == REPLY_ERR){
+            fprintf(stderr, "Error: saludo: %s (%s).\n", err_text(code, line), code);
+        }else{
+            fprintf(stderr, "Error: saludo inesperado: %s\n", line);
+        }
+        mng_conn_close(&c);
+        return CLIENT_EXIT_SESSION;
+    }
+
+    // AUTH con las credenciales del entorno. Un -ERR acá es una sesión que no se abrió: 3.
     char auth[MNG_LINE_MAX];
-    const int n = snprintf(auth, sizeof(auth), MNG_CMD_AUTH " %s %s", user, pass);
-    if(n < 0 || n > CMD_MAX){
-        fprintf(stderr, "credenciales demasiado largas\n");
-        return EXIT_NO_SESSION;
+    snprintf(auth, sizeof(auth), MNG_CMD_AUTH " %s %s", user, pass);
+    st = mng_conn_send_line(&c, auth);
+    if(st == MNG_CONN_OK){
+        st = mng_conn_read_line(&c, line, sizeof(line));
+    }
+    if(st != MNG_CONN_OK){
+        return session_failed(&c, "autenticación", mng_conn_strerror(&c, st), false);
+    }
+    switch(classify(line, code)){
+        case REPLY_OK:
+            break;
+        case REPLY_ERR:
+            fprintf(stderr, "Error: autenticación: %s (%s).\n", err_text(code, line), code);
+            mng_conn_close(&c);
+            return CLIENT_EXIT_SESSION;
+        case REPLY_INVALID:
+            return session_failed(&c, "autenticación", "respuesta mal formada", false);
     }
 
-    static struct session s;
-    s.tty    = isatty(STDIN_FILENO);
-    s.prompt = true;
+    // El comando. Hasta que llega su respuesta completa, un corte deja el resultado sin
+    // confirmar si el subcomando cambiaba algo.
+    const bool unconfirmed = a.cmd->modifies;
+    st = mng_conn_send_line(&c, cmd);
+    if(st == MNG_CONN_OK){
+        st = mng_conn_read_line(&c, line, sizeof(line));
+    }
+    if(st != MNG_CONN_OK){
+        return session_failed(&c, a.cmd->name, mng_conn_strerror(&c, st), unconfirmed);
+    }
 
-    s.fd = mng_conn_connect(args.addr, args.port);
-    if(s.fd == -1){
-        return EXIT_NO_SESSION;
+    int result;
+    struct list l = { 0 };
+    const enum reply reply = classify(line, code);
+    if(reply == REPLY_ERR){
+        if(strcmp(code, MNG_E_BUSY) == 0 || strcmp(code, MNG_E_TIMEOUT) == 0){
+            // Avisos de cierre del servidor, no una respuesta al comando.
+            char why[128];
+            snprintf(why, sizeof(why), "%s (%s)", err_text(code, line), code);
+            return session_failed(&c, a.cmd->name, why, unconfirmed);
+        }
+        fprintf(stderr, "Error: %s (%s)\n", err_text(code, line), code);
+        result = CLIENT_EXIT_REFUSED;
+    }else if(reply == REPLY_OK){
+        if(a.cmd->list){
+            // La lista está completa solo cuando llega el punto final.
+            for(;;){
+                st = mng_conn_read_line(&c, line, sizeof(line));
+                if(st != MNG_CONN_OK){
+                    free(l.data);
+                    return session_failed(&c, a.cmd->name, mng_conn_strerror(&c, st), false);
+                }
+                if(strcmp(line, MNG_END) == 0){
+                    break;
+                }
+                // dot-stuffing (protocolo §2.3): una línea de datos que empieza con "." llega
+                // con otro "." adelante, que se quita. Un "." solo al principio no es válido.
+                if(line[0] == '.' && line[1] != '.'){
+                    free(l.data);
+                    return session_failed(&c, a.cmd->name, "respuesta mal formada", false);
+                }
+                const char *data = line[0] == '.' ? line + 1 : line;
+                if(!valid_data(&a, data)){
+                    free(l.data);
+                    return session_failed(&c, a.cmd->name, "respuesta mal formada", false);
+                }
+                if(!list_add(&l, data)){
+                    free(l.data);
+                    return session_failed(&c, a.cmd->name, "sin memoria", false);
+                }
+            }
+        }
+        result = CLIENT_EXIT_OK;
+    }else{
+        return session_failed(&c, a.cmd->name, "respuesta mal formada", unconfirmed);
     }
-    if(!open_session(s.fd, &s.srv, auth)){
-        close(s.fd);
-        return EXIT_NO_SESSION;
+
+    // Resultado fijado: el QUIT es de cortesía. Si falla, se cierra igual y el código queda.
+    if(mng_conn_send_line(&c, MNG_CMD_QUIT) == MNG_CONN_OK){
+        (void)mng_conn_read_line(&c, line, sizeof(line));
     }
-    const int ret = run(&s);
-    close(s.fd);
-    return ret;
+    mng_conn_close(&c);
+
+    if(result == CLIENT_EXIT_OK){
+        if(a.cmd->list){
+            print_list(&a, &l);
+        }else{
+            print_done(&a);
+        }
+    }
+    free(l.data);
+    return result;
 }

@@ -3,47 +3,71 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include <sys/types.h>
+#include <stdint.h>
+
+#include "mng_proto.h"
 
 /**
- * mng_conn.h - conexión y lectura por líneas del cliente. Dueño: Mats.
+ * mng_conn.h - transporte del cliente de administración. Dueño: Mats.
  *
- * El cliente es un programa interactivo de un solo usuario: puede bloquear. La
- * restricción de E/S no bloqueante es del servidor.
+ * Socket no bloqueante y poll (decisión 8): connect con EINPROGRESS y SO_ERROR, envíos y
+ * lecturas parciales según POLLOUT y POLLIN. Todas las operaciones comparten un único
+ * vencimiento, en milisegundos de CLOCK_MONOTONIC, fijado al abrir: la sesión entera
+ * (conexión, saludo, AUTH, comando y QUIT) tiene un solo plazo, no uno por etapa. El
+ * vencimiento se mira en cada vuelta, también cuando la E/S avanza sin esperar: una línea que
+ * ya estaba en el buffer no se entrega con el plazo vencido.
+ *
+ * Las líneas del servidor se validan como pide el protocolo (§2.1): terminadas en CRLF, de
+ * MNG_LINE_MAX bytes como máximo y solo con bytes 0x20 a 0x7E.
  */
+
+enum mng_conn_status {
+    MNG_CONN_OK,
+    /** venció el plazo de la sesión */
+    MNG_CONN_TIMEOUT,
+    /** el servidor cerró la conexión (o la reinició) */
+    MNG_CONN_CLOSED,
+    /** error del sistema; el detalle queda en mng_conn.err */
+    MNG_CONN_ERROR,
+    /** una línea del servidor superó MNG_LINE_MAX, contando el fin de línea */
+    MNG_CONN_TOO_LONG,
+    /** una línea del servidor sin CRLF, o con bytes fuera de 0x20 a 0x7E (un NUL, por ejemplo) */
+    MNG_CONN_INVALID,
+};
+
+struct mng_conn {
+    int     fd;
+    /** vencimiento de la sesión, en ms de CLOCK_MONOTONIC */
+    int64_t deadline;
+    /** errno del último MNG_CONN_ERROR */
+    int     err;
+    /** bytes recibidos que todavía no forman una línea completa */
+    char    in[MNG_LINE_MAX];
+    size_t  in_len;
+};
+
+/** milisegundos de CLOCK_MONOTONIC */
+int64_t mng_conn_now_ms(void);
+
+/** true si venció el plazo de la sesión */
+bool mng_conn_expired(const struct mng_conn *c);
 
 /**
- * Se conecta por TCP a `host` (IP o nombre), probando cada dirección que resuelva.
- * Retorna el descriptor, o -1 explicando el error por stderr.
+ * Se conecta a `addr`, una IPv4 o IPv6 numérica (no consulta el DNS), con un socket no
+ * bloqueante. El plazo de la sesión vence en `deadline`.
  */
-int mng_conn_connect(const char *host, unsigned short port);
+enum mng_conn_status mng_conn_open(struct mng_conn *c, const char *addr, unsigned short port,
+                                   int64_t deadline);
 
-/** envía `line` seguida de CRLF, completa. Retorna false si falla el envío */
-bool mng_conn_send_line(int fd, const char *line);
+/** envía `line` seguida de CRLF, completa, aunque el socket acepte de a partes */
+enum mng_conn_status mng_conn_send_line(struct mng_conn *c, const char *line);
 
-/** buffer de entrada que separa líneas terminadas en LF (con o sin CR) */
-#define MNG_CONN_READER_SIZE 8192
+/** lee la próxima línea sin su CRLF y la deja en `out`, terminada en cero */
+enum mng_conn_status mng_conn_read_line(struct mng_conn *c, char *out, size_t cap);
 
-struct mng_conn_reader {
-    char   buf[MNG_CONN_READER_SIZE];
-    size_t len;
-    /** se está descartando una línea que no entraba, hasta su LF */
-    bool   discarding;
-};
+void mng_conn_close(struct mng_conn *c);
 
-enum mng_conn_line {
-    /** hay una línea en `out` */
-    MNG_CONN_LINE,
-    /** no hay una línea completa todavía */
-    MNG_CONN_NONE,
-    /** se descartó una línea más larga que `cap` */
-    MNG_CONN_TOO_LONG,
-};
-
-/** lee lo disponible de `fd`. Retorna lo que retorna read(): 0 es EOF */
-ssize_t mng_conn_fill(struct mng_conn_reader *r, int fd);
-
-/** extrae la próxima línea sin su fin de línea, terminada en cero */
-enum mng_conn_line mng_conn_next(struct mng_conn_reader *r, char *out, size_t cap);
+/** descripción para mostrar, en castellano */
+const char *mng_conn_strerror(const struct mng_conn *c, enum mng_conn_status st);
 
 #endif

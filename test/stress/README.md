@@ -246,10 +246,10 @@ reportes no se versionan: van al informe las curvas y sus conclusiones.
 
 ## Contrastar con las métricas del proxy (regla 6)
 
-Tomar `METRICS` con el cliente antes y después de cada corrida:
+Tomar las métricas con el cliente antes y después de cada corrida:
 
 ```sh
-printf 'METRICS\n' | ./bin/client -P 8080
+./bin/client -P 8080 metrics
 ```
 
 | JMeter | Métrica del proxy | Debe cumplirse |

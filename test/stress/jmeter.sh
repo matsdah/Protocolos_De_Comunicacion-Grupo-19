@@ -93,12 +93,12 @@ ns() {
     sh "$ST/netns.sh" "$@"
 }
 
-# metrics [PLAZO]: METRICS del proxy, con un plazo de PLAZO segundos (por defecto CONSULTA_S).
-# Sin respuesta, falla.
+# metrics [PLAZO]: `client metrics` del proxy, con un plazo de PLAZO segundos (por defecto
+# CONSULTA_S; el drenaje pasa fracciones). Sin respuesta o con un código distinto de 0, falla.
 metrics() {
     # shellcheck disable=SC2086
-    printf 'METRICS\n' | timeout "${1:-$CONSULTA_S}" sh "$ST/netns.sh" exec proxy env $ADMIN \
-        "$RAIZ/bin/client" 2>/dev/null
+    timeout "${1:-$CONSULTA_S}" sh "$ST/netns.sh" exec proxy env $ADMIN \
+        "$RAIZ/bin/client" metrics 2>/dev/null </dev/null
 }
 
 # Muestrea un proceso con observe.sh dentro del namespace donde corre. Sin la función ns: así $!

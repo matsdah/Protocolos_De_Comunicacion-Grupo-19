@@ -18,7 +18,8 @@ Terminología
    "PUEDE" se interpretan como en el RFC 2119.
 
    Servidor: el proceso socks5d, en su puerto de administración.
-   Cliente: el programa que usa el administrador (bin/client u otro).
+   Cliente: el programa que usa el administrador (bin/client, que arma
+            estos mensajes a partir de subcomandos, u otro).
    SP: el byte 0x20 (espacio).  CRLF: los bytes 0x0D 0x0A.
 
 Índice

@@ -238,20 +238,28 @@ class Proxy:
             self.stop()
             raise
 
-    def admin(self, *commands, timeout=60, check=False):
-        """Corre bin/client con los comandos; la sesión termina antes de retornar. Con `timeout`
-        vencido, subprocess.TimeoutExpired (el cliente se termina). Con `check`, OSError si
-        bin/client no terminó con código 0 (sin sesión, o alguna respuesta de error)."""
-        r = subprocess.run([self.client, "-P", str(self.mport)], input="\n".join(commands) + "\n",
-                           capture_output=True, text=True, env=self.env, timeout=max(0.01, timeout))
+    def admin(self, *args, timeout=60, check=False):
+        """Corre `bin/client <subcomando> [operandos]` (decisión 8); la sesión termina antes de
+        retornar. Con `timeout` vencido, subprocess.TimeoutExpired (el cliente se termina). Con
+        `check`, OSError si bin/client no terminó con código 0 (1: el servidor rechazó el
+        subcomando; 3: sin sesión o sin resultado confirmado)."""
+        r = subprocess.run([self.client, "-P", str(self.mport)] + list(args),
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, env=self.env,
+                           timeout=max(0.01, timeout))
         if check and r.returncode != 0:
-            raise OSError("bin/client salió con código %d" % r.returncode)
+            raise OSError("bin/client %s salió con código %d: %s"
+                          % (" ".join(args), r.returncode, r.stderr.strip()))
         return r.stdout
 
+    def config(self, timeout=60):
+        """`client config` como diccionario de textos; OSError si no terminó con código 0."""
+        out = self.admin("config", timeout=timeout, check=True)
+        return dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
+
     def metrics(self, timeout=60):
-        """METRICS como diccionario; OSError si bin/client no terminó con código 0 o si la
-        administración no respondió con métricas (R-50)."""
-        out = self.admin("METRICS", timeout=timeout, check=True)
+        """`client metrics` como diccionario; OSError si bin/client no terminó con código 0 o
+        si la administración no respondió con métricas (R-50)."""
+        out = self.admin("metrics", timeout=timeout, check=True)
         m = {}
         for line in out.splitlines():
             parts = line.split()
@@ -627,8 +635,7 @@ def functional(r, proxy, origins, dns, v6):
     r.case("cierre parcial", half_close, "parcial")
 
     def timeout():
-        out = proxy.admin("SET handshake_timeout_ms 1000")
-        assert "+OK" in out, "SET: %r" % out
+        proxy.admin("set", "handshake_timeout_ms", "1000", check=True)
         try:
             s = socket.create_connection(("127.0.0.1", proxy.port), timeout=REPLY_TIMEOUT)
             s.sendall(b"\x05")                          # saludo incompleto
@@ -643,7 +650,7 @@ def functional(r, proxy, origins, dns, v6):
             assert 900 <= ms <= 3000, "cerró a los %d ms" % ms
             r.ok("plazo del handshake vencido (SET a 1000 ms; cerró con FIN a los %d ms)" % ms)
         finally:
-            proxy.admin("SET handshake_timeout_ms 10000")
+            proxy.admin("set", "handshake_timeout_ms", "10000", check=True)
     r.case("plazo vencido", timeout, "plazo")
 
     def curl():

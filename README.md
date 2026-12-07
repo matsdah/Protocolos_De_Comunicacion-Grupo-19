@@ -50,10 +50,12 @@ make clean          # borra los artefactos
 
 Pruebas de integración (después de `make`). `socks_test.sh` necesita además `python3` y, para un
 caso, `curl`; si el sistema permite `unshare -rn --mount`, corre aislado con un DNS propio.
-`signals_test.sh` necesita `nc`, `curl` y `python3`:
+`signals_test.sh` necesita `nc`, `curl` y `python3`; `mng_test.sh`, `nc`, `python3` y `cc`;
+`mng_proto_test.sh`, `nc`:
 
 ```sh
-test/integration/mng_test.sh
+test/integration/mng_test.sh                   # el cliente: subcomandos y códigos de salida (~40 s)
+test/integration/mng_proto_test.sh             # el protocolo de administración, directo al puerto
 test/integration/mng_addr_test.sh              # -L en un comodín no arranca (R-11)
 test/integration/socks_test.sh                 # protocolo SOCKS y 500 clientes simultáneos
 test/integration/signals_test.sh               # cierre ordenado ante SIGTERM y SIGINT (~1 min)
@@ -95,28 +97,38 @@ Archivos que escribe en el directorio actual:
 
 ### Cliente de administración
 
+`bin/client` ejecuta un subcomando por invocación y termina. El usuario no escribe el protocolo: el
+cliente arma los mensajes de `docs/protocolo-mng.txt`, interpreta las respuestas y las muestra.
+
 ```sh
 export SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto
-./bin/client                         # interactivo
-printf 'METRICS\nUSERS\n' | ./bin/client   # automatizado
+./bin/client add-user pablito pass1234      # Usuario pablito agregado.
+./bin/client users                          # un usuario por línea
+./bin/client metrics                        # una línea "clave valor" por métrica
+./bin/client -P 9090 set idle_timeout_ms 60000
 ```
 
-Opciones: `-L <dir>` y `-P <puerto>` (por defecto `127.0.0.1:8080`), `-h` y `-v`. Código de salida:
-0 si todo salió bien, 1 si algún comando respondió `-ERR` (con la entrada redirigida) y 2 si no se pudo
-conectar, autenticar o se perdió la conexión.
+| Subcomando | Qué hace | Salida |
+|------------|----------|--------|
+| `add-user <usuario> <clave>` | Agrega un usuario del proxy | `Usuario <usuario> agregado.` |
+| `del-user <usuario>` | Borra un usuario (sus conexiones abiertas siguen) | `Usuario <usuario> borrado.` |
+| `passwd <usuario> <clave>` | Cambia la contraseña | `Clave de <usuario> cambiada.` |
+| `users` | Lista los usuarios | Un usuario por línea |
+| `metrics` | Conexiones, túneles, bytes, respuestas por código, uptime | `clave valor` por línea |
+| `config` | La configuración modificable | `clave valor` por línea |
+| `set <opción> <valor>` | Cambia una opción sin reiniciar | `<opción> = <valor>.` |
 
-Comandos (detalle en `docs/protocolo-mng.txt`):
+Opciones: `-L <dirección>` y `-P <puerto>` (por defecto `127.0.0.1:8080`), `-h` y `-v`. `-L` acepta
+solo una IPv4 o IPv6 numérica, igual que el servidor: un nombre (por ejemplo `localhost`) da código 2.
+Así el cliente no consulta el DNS y la sesión entera tiene un único plazo de 10 s. Los errores van a
+la salida de errores con el código del protocolo: `Error: el usuario ya existe (USER_EXISTS)`.
 
-| Comando | Qué hace |
-|---------|----------|
-| `METRICS` | Métricas: conexiones, túneles, bytes, respuestas por código, uptime |
-| `USERS` | Lista los usuarios del proxy |
-| `ADDUSER <user> <pass>` | Agrega un usuario |
-| `DELUSER <user>` | Borra un usuario (sus conexiones abiertas siguen) |
-| `PASSWD <user> <pass>` | Cambia la contraseña |
-| `CONFIG` | Lista la configuración modificable |
-| `SET <opción> <valor>` | Cambia una opción sin reiniciar |
-| `HELP`, `QUIT` | Ayuda y salida |
+| Código de salida | Significado |
+|------------------|-------------|
+| 0 | El subcomando se completó (también `-h` y `-v`) |
+| 1 | El servidor rechazó el subcomando (`-ERR`, por ejemplo `USER_EXISTS`) |
+| 2 | Uso incorrecto, subcomando desconocido u operando inválido: no se envía nada |
+| 3 | Sin conexión, credenciales ausentes o rechazadas, saludo inválido, plazo vencido o respuesta incompleta o mal formada. Si el subcomando cambiaba algo, el resultado quedó sin confirmar |
 
 ## Código de terceros
 
