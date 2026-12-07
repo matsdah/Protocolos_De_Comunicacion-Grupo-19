@@ -247,6 +247,9 @@ fecha, usuario, IP y puerto de origen, FQDN, IP y puerto de destino, resultado y
 origen hace falta para identificar al cliente detrás de un NAT. Se usa un buffer de 1 MiB que se
 vuelca en cada vuelta del loop; si se llena, se vuelca antes de seguir. Si el disco falla se cuentan
 las líneas perdidas.
+- *Limitación:* el volcado es un `write` desde el hilo principal, así que un disco lento frena a
+  todo el proxy. Con un disco local no se nota; en el disco de Windows desde WSL llegó a ~1 s
+  (R-61).
 
 **POP3 (19, segunda entrega).** Se analizan solo las conexiones cuyo puerto de destino es el 110. En
 ellas se buscan `USER` y `PASS` y se mira si el servidor respondió `+OK` o `-ERR`, para registrar si

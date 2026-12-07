@@ -942,3 +942,33 @@ ejemplos reproducibles pasan al §7 y los comportamientos SOCKS que se verifican
 | Decisión | (1) Cada eco se mide desde cuándo tocaba enviarlo (omisión coordinada): los ecos atrasados suman la espera. (2) Cada fase medida registra la CPU del generador y del proxy, y con el generador sobre el 80 % de un core la fase no vale. Se documenta en `pruebas-de-carga.md` §2 junto con las demás salvaguardas. |
 | Prueba que lo verifica | Corrida corta de `escenarios.sh todo` (4 s por fase): los dos escenarios dan `OK` y cada fase trae `cpu_generador_pct`, `cpu_proxy_pct` y `generador_ok`. |
 | Estado | Resuelto. Las corridas finales se hacen con esta versión. |
+
+## R-61 · Con los registros en el disco de Windows, el proxy se trababa ~1 s y el escenario 2 fallaba
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | Corrida de JMeter, `santi/carga-y-entrega` |
+| Responsable | A (Santi) |
+| Base y entorno | `3411d54` + cambios de `7187258`. WSL2; `jmeter.sh` con `--out` en `/mnt/e` (disco de Windows, DrvFs). |
+| Caso reproducible | Escenario 2 a 100 túneles/s con el directorio de la corrida en `/mnt/e`: el proxy corre ahí y escribe `access.log` y `credentials.log`. |
+| Resultado esperado | p99 parejo, como en la línea base: en la corrida directa (sin proxy) no hubo ninguna pausa. |
+| Resultado obtenido | p99 896 ms (p95 149). En `access.log` hay 14 huecos de 0,3 a 1,4 s sin ningún túnel nuevo, y en cada uno los 50 hilos de JMeter quedan esperando a la vez; 0 desbordes de la cola de `accept`. El volcado de `log_buffer` (un `write` por vuelta del loop, en el hilo principal) tarda hasta ~1 s en DrvFs y frena todo el proxy. |
+| Decisión | `jmeter.sh` corre cada medición en un directorio temporal del disco de WSL y la copia a `--out` al terminar. `escenarios.py` ya lo hacía (`tempfile.mkdtemp`). En el proxy no se cambia nada: con un disco local la escritura no se nota (escenario 2: p99 154 ms a 100/s, igual que a 50/s). Limitación declarada: un disco que se traba frena al proxy, porque los registros se escriben desde el hilo principal (`decisiones.md` §5, "Registro de acceso"). |
+| Prueba que lo verifica | El mismo escenario con el directorio en el disco de WSL: 50 y 100/s dan OK con p99 151 y 154 ms. Lote `resultados/jmeter-2`. |
+| Estado | Resuelto en el arnés. |
+
+## R-62 · El resumen de JMeter culpaba al proxy de límites del entorno y no veía el núcleo del proxy lleno
+
+| Campo | Contenido |
+|-------|-----------|
+| Fecha | 2026-12-06 |
+| Paso y rama | Corrida de JMeter, `santi/carga-y-entrega` |
+| Responsable | A (Santi) |
+| Base y entorno | `7187258`. No depende del entorno. |
+| Caso reproducible | (1) Escenario 3 con 500 descargas: un `Connection reset` del origen en la corrida directa. (2) Escenario 2 a 400/s: ni la corrida directa ni la del proxy llegan a la tasa (325 y 323/s). (3) Escenario 3 con 10 descargas o más: el proceso del proxy marca 65 a 80 % de CPU. |
+| Resultado esperado | (1) y (2): que una falla de la línea base no cuente como falla del proxy (regla 2: si los dos se frenan igual, el límite no es del proxy). (3) Saber si el núcleo del proxy está lleno (regla 4). |
+| Resultado obtenido | (1) y (2) daban FALLA. (3) `observe.sh` mide `utime + stime` del proceso, que no incluye el softirq: el trabajo del kernel para entregar los paquetes por veth y netem corre en el núcleo del que envía y no se le cuenta a nadie. |
+| Decisión | (1) y (2) Un tercer veredicto, NO CONCLUYE: la línea base tiene errores, no llega a la tasa o JMeter falla. En el 2, si la línea base no llega a la tasa, el proxy tiene que lograr el 95 % de lo que logró ella. (3) `jmeter.sh` registra `nucleos.csv` (uso de cada núcleo desde `/proc/stat`, con irq y softirq) y el escenario 3 informa el núcleo del proxy. |
+| Prueba que lo verifica | Lote `resultados/jmeter-1` resumido otra vez: el 3 con 500 descargas da NO CONCLUYE. Lote `jmeter-2`: el 2 a 400/s da NO CONCLUYE y el núcleo del proxy llega al 94-100 %, del que ~65 % es softirq, desde 10 descargas. |
+| Estado | Resuelto. |

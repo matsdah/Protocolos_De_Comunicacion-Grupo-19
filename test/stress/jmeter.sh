@@ -76,6 +76,9 @@ export HEAP="-Xms1g -Xmx3g"
 # Preferencias de Java en un directorio sin espacios: JVM_ARGS se parte en palabras.
 PREFS=$(mktemp -d)
 export JVM_ARGS="-Djava.util.prefs.userRoot=$PREFS"
+# Cada corrida escribe en un disco local y después se copia a OUT. En /mnt/* (disco de Windows en
+# WSL) una escritura de access.log puede tardar ~1 s y frenar al proxy entero.
+TRABAJO=$(mktemp -d)
 SOCKS_USER=juan
 SOCKS_PASS=clave
 ADMIN="SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto"
@@ -98,6 +101,34 @@ metric() {
 observar() {
     sh "$ST/netns.sh" exec "$1" sh "$ST/observe.sh" "$2" 5 > "$3" 2>/dev/null &
     echo $!
+}
+
+# Uso de cada núcleo cada 5 s, con irq y softirq (observe.sh solo ve el tiempo del proceso).
+# Regla 4: el núcleo del proxy puede estar lleno aunque el proceso no llegue al 100 %.
+nucleos() {
+    prev=$(grep '^cpu[0-9]' /proc/stat)
+    n=$(printf '%s\n' "$prev" | wc -l)
+    echo "epoch,proxy_pct,proxy_softirq_pct,origen_pct,generador_pct"
+    while sleep 5; do
+        cur=$(grep '^cpu[0-9]' /proc/stat)
+        printf '%s\n%s\n' "$prev" "$cur" | awk -v n="$n" -v px="$CPU_PROXY" -v org="$CPU_ORIGEN" \
+            -v t="$(date +%s)" '
+            { tot = 0; for (i = 2; i <= 9; i++) tot += $i
+              c = substr($1, 4) + 0; ocio = $5 + $6
+              if (NR <= n) { T[c] = tot; O[c] = ocio; S[c] = $8; next }
+              dt = tot - T[c]; uso[c] = dt ? 100 * (dt - (ocio - O[c])) / dt : 0
+              sirq[c] = dt ? 100 * ($8 - S[c]) / dt : 0 }
+            END { g = 0; for (c = 4; c < n; c++) g += uso[c]
+                  printf "%s,%.1f,%.1f,%.1f,%.1f\n", t, uso[px], sirq[px], uso[org], g }'
+        prev=$cur
+    done
+}
+
+# guardar DIR NOMBRE: copia una corrida terminada de TRABAJO a OUT.
+guardar() {
+    mkdir -p "$OUT/$2"
+    cp -r "$1" "$OUT/$2/"
+    rm -rf "$1"
 }
 
 PROXY_PID=
@@ -167,11 +198,13 @@ medir() {
     modos=$3
     shift 3
     for modo in $modos; do
-        dir="$OUT/$nombre/$modo"
+        dir="$TRABAJO/$modo"
         mkdir -p "$dir"
         printf '%s\n' "$plan" "$@" > "$dir/parametros.txt"
         echo "$(date +%T) $nombre $modo"
         obs_org=$(observar origin "$ORIGEN_PID" "$dir/origen.csv")
+        nucleos > "$dir/nucleos.csv" &
+        obs_cpu=$!
         if [ "$modo" = proxy ]; then
             arrancar_proxy "$dir"
             metrics > "$dir/metrics-antes.txt"
@@ -185,7 +218,8 @@ medir() {
         else
             jmeter_corrida "$dir" "$plan" "$modo" "$@"
         fi
-        kill "$obs_org" 2>/dev/null || true
+        kill "$obs_org" "$obs_cpu" 2>/dev/null || true
+        guardar "$dir" "$nombre"
         # Que el TIME_WAIT de una corrida no le quite puertos a la siguiente.
         sleep 5
     done
@@ -231,12 +265,14 @@ esc7() {
     # 500 túneles largos (concurrencia) y, a la vez, 50 túneles cortos por segundo (tasa): así
     # hay altas y bajas todo el tiempo, que es donde aparece una fuga.
     # jmeter_corrida y parar_proxy usan la variable dir: el directorio del escenario va en d7.
-    d7="$OUT/esc7/proxy"
+    d7="$TRABAJO/proxy"
     mkdir -p "$d7/largos" "$d7/cortos"
     printf '%s\n' "concurrencia -Jthreads=500 + tasa -Jrate=50" "-Jduration=$ESC7_DURACION" \
         > "$d7/parametros.txt"
     echo "$(date +%T) esc7 proxy ($ESC7_DURACION s)"
     obs_org=$(observar origin "$ORIGEN_PID" "$d7/origen.csv")
+    nucleos > "$d7/nucleos.csv" &
+    obs_cpu=$!
     arrancar_proxy "$d7"
     metrics > "$d7/metrics-antes.txt"
     ls "/proc/$PROXY_PID/fd" | wc -l > "$d7/fds-antes.txt"
@@ -251,12 +287,13 @@ esc7() {
     wait "$largos" || true
     metrics > "$d7/metrics-despues.txt"
     parar_proxy "$d7"
-    kill "$obs_px" "$obs_org" 2>/dev/null || true
+    kill "$obs_px" "$obs_org" "$obs_cpu" 2>/dev/null || true
+    guardar "$d7" esc7
 }
 
 limpiar() {
     ns down 2>/dev/null || true
-    rm -rf "$PREFS"
+    rm -rf "$PREFS" "$TRABAJO"
 }
 trap limpiar EXIT
 trap 'exit 130' INT TERM

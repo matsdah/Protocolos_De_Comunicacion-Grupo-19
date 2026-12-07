@@ -3,9 +3,10 @@
 Planes para los escenarios de [pruebas-de-carga.md](../../docs/pruebas-de-carga.md). Ese documento
 define **qué** medir y cómo evitar medir mal; este explica cómo correr los planes.
 
-> Estado: los planes se corren con `jmeter.sh` (abajo), que no necesita root. La autenticación SOCKS
-> de Java funciona con el `Authenticator` del setUp: el proxy registra `CONNECT` con el usuario y
-> `auth_failed` queda en 0.
+> Estado: los escenarios 1 a 4 y 7 se corrieron con `jmeter.sh` (abajo), que no necesita root. Los
+> resultados y las conclusiones están en [pruebas-de-carga.md](../../docs/pruebas-de-carga.md) §8. La
+> autenticación SOCKS de Java funciona con el `Authenticator` del setUp: el proxy registra `CONNECT`
+> con el usuario y `auth_failed` queda en 0.
 
 | Plan | Escenario | Qué mide |
 |------|-----------|----------|
@@ -77,14 +78,20 @@ test/stress/jmeter.sh --out test/stress/resultados/jmeter-1 1 2 3 4 7   # ~3 h; 
 - **Cores fijos** (regla 3): proxy en el core 1, origen en el 2 y JMeter del 4 en adelante.
 - Cada medición es una corrida **directa** y otra **por el proxy**, con un `socks5d` nuevo, de
   `DURACION` segundos (180). Por cada una quedan el `.jtl`, `METRICS` antes, después y al drenar,
-  descriptores y `VmRSS`, y `observe.sh` del proxy, del origen y de JMeter.
+  descriptores y `VmRSS`, `observe.sh` del proxy, del origen y de JMeter, y `nucleos.csv`: el uso
+  de cada núcleo con irq y softirq, que la CPU del proceso no incluye (R-62).
+- **Disco local.** Cada medición corre en un directorio temporal de WSL y se copia a `--out` al
+  terminar: con el proxy escribiendo `access.log` en `/mnt/*`, el disco de Windows lo trababa ~1 s
+  (R-61).
 - **Escalones:** escenario 1 con 100, 250, 500, 1000, 2000 y 4000 túneles; escenario 2 con 50, 100,
   200, 400 y 800 túneles/s. Los dos cortan en el primer escalón que no aprueba. Escenario 3 con 1, 10,
   50, 100, 250 y 500 descargas: de 100 MiB hasta 50, y de 50, 20 y 10 MiB después, para que cada una
   dure ~10 s y no se mida el plazo de JMeter. Escenario 4: con 100 descargas de fondo (directo y por
   el proxy) y sin descargas (por el proxy). Escenario 7: 500 túneles largos y 50 túneles cortos por
   segundo durante una hora, para tener altas y bajas todo el tiempo.
-- Al final, `resumen-jmeter.py` escribe `resumen.md` y sale con 1 si algún criterio falla.
+- Al final, `resumen-jmeter.py` escribe `resumen.md` y sale con 1 si algún escalón no da OK. Un
+  escalón da **NO CONCLUYE** si falla la línea base (errores, tasa o JMeter): el límite es del
+  entorno y no se compara contra él (regla 2).
 
 Criterios, fijados antes de medir (el detalle está en el encabezado de `resumen-jmeter.py`):
 
@@ -100,9 +107,12 @@ En todos, los túneles de JMeter tienen que coincidir con `tunnels_total` del pr
 
 - **Escenario 1:** la primera muestra de cada túnel incluye el saludo, la autenticación y el CONNECT,
   y se informa aparte como "establecimiento". El túnel se identifica por el hilo de JMeter, no por la
-  columna `Connect`, que a veces vale 1 ms en una conexión ya abierta.
+  columna `Connect`, que a veces vale 1 ms en una conexión ya abierta. Para ver el tope del proxy
+  (`max_clients`, 5056 con el límite de descriptores por defecto): `ESC1_PASOS="5000 6000"`. El
+  escalón de 6000 da FALLA a propósito; lo que importa es `conns_peak` y el p99 de los admitidos.
 - **Escenario 2:** se compara contra el propio proxy porque, con 20 ms de RTT por tramo, el handshake
-  suma unos 100 ms por diseño: un túnel tarda ~140 ms por el proxy y ~40 ms directo.
+  suma unos 100 ms por diseño: un túnel tarda ~140 ms por el proxy y ~40 ms directo. Si la línea
+  base no llega a la tasa pedida, el proxy tiene que lograr el 95 % de lo que logró ella.
 - **Escenario 7:** `VmRSS` al final se informa, pero no decide. glibc puede quedarse con la memoria
   liberada, así que no distingue una fuga de un caché del asignador. El crecimiento con carga
   constante sí la distingue.

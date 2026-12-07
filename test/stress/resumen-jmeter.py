@@ -11,12 +11,15 @@ Criterios:
      túnel incluye el establecimiento (con el proxy: saludo, autenticación y CONNECT) y se informa
      aparte: no es la latencia de un túnel abierto.
   2  0 errores, al menos el 95 % de la tasa pedida (regla 5) y p99 por el proxy <= p99 por el proxy
-     del primer escalón + 100 ms (contra el directo no: el handshake suma RTT por diseño).
+     del primer escalón + 100 ms (contra el directo no: el handshake suma RTT por diseño). Si la
+     línea base no llega a la tasa, el proxy tiene que lograr el 95 % de lo que logró ella.
   3  0 errores; throughput informativo.
   4  0 errores en los ecos y p99 del eco con descargas <= p99 sin descargas + 100 ms (ambos por el proxy).
   7  0 errores, 0 conexiones al final, los descriptores vuelven al valor inicial y VmRSS no crece en
      régimen (mediana del último décimo - mediana del segundo décimo <= 5 MiB).
 Contraste (regla 6): túneles según JMeter contra tunnels_total del proxy; si no cuadran, falla.
+Si la línea base (directo) tiene errores, no alcanza la tasa o JMeter falla, el escalón NO CONCLUYE:
+el límite es del entorno (regla 2) y no se compara contra él.
 Solo biblioteca estándar.
 """
 
@@ -31,6 +34,7 @@ UMBRAL_MS = 100
 TASA_MIN = 0.95
 RSS_MAX_KIB = 5 * 1024
 SETUP = "Authenticator SOCKS"
+OK, FALLA, NO_CONCLUYE = "OK", "FALLA", "NO CONCLUYE"
 
 
 def pct(values, p):
@@ -128,6 +132,7 @@ def proxy_extra(d):
     despues = leer_metrics(os.path.join(d, "metrics-despues.txt"))
     dren = leer_metrics(os.path.join(d, "metrics-drenado.txt"))
     px = leer_csv(os.path.join(d, "proxy.csv"))
+    nucleos = leer_csv(os.path.join(d, "nucleos.csv"))
     rss = [int(r["rss_kib"]) for r in px if r.get("rss_kib")]
     return {
         "delta": {k: despues.get(k, 0) - antes.get(k, 0) for k in despues},
@@ -139,6 +144,8 @@ def proxy_extra(d):
         "rss": rss,
         "cpu": cpu(px),
         "origen": cpu(leer_csv(os.path.join(d, "origen.csv"))),
+        "nucleo": cpu([{"cpu_pct": r["proxy_pct"]} for r in nucleos]),
+        "softirq": cpu([{"cpu_pct": r["proxy_softirq_pct"]} for r in nucleos]),
         "salida": leer_int(os.path.join(d, "socks5d-salida.txt")),
     }
 
@@ -151,6 +158,11 @@ def fmt(x, nd=0):
 
 def fcpu(c):
     return "–" if not c else f"{c['max']:.0f} % ({c['media']:.0f} % medio)"
+
+
+def fnucleo(p):
+    n, s = p["nucleo"], p["softirq"]
+    return "–" if not n else f"{n['max']:.0f} % ({s['max']:.0f} %)"
 
 
 def param(d, nombre, defecto=None):
@@ -181,23 +193,28 @@ def eco_label(c):
     return None
 
 
+def destino(modo, fallas, entorno):
+    """Un problema de la línea base no es del proxy: deja el escalón sin concluir."""
+    return entorno if modo == "directo" else fallas
+
+
 def medicion(d):
-    """Evalúa un escalón. Devuelve (ok, filas de texto, datos)."""
+    """Evalúa un escalón. Devuelve (estado, motivos, datos)."""
     nombre = os.path.basename(d.rstrip("/"))
     esc = nombre.split("-")[0]
     dd, dp = os.path.join(d, "directo"), os.path.join(d, "proxy")
     cd = corrida(dd) if os.path.isdir(dd) else None
     cp = corrida(dp) if os.path.isdir(dp) else None
     p = proxy_extra(dp) if cp else None
-    fallas = []
+    fallas, entorno = [], []
     datos = {"nombre": nombre, "directo": cd, "proxy": cp, "px": p}
     if cp is None:
-        return False, ["sin corrida por el proxy"], datos
+        return FALLA, ["sin corrida por el proxy"], datos
     for modo, c in (("directo", cd), ("proxy", cp)):
         if esc == "esc7":
             break           # sus corridas están en proxy/largos y proxy/cortos
         if c and c["jmeter_salida"] not in (0, None):
-            fallas.append(f"JMeter ({modo}) salió con {c['jmeter_salida']}")
+            destino(modo, fallas, entorno).append(f"JMeter ({modo}) salió con {c['jmeter_salida']}")
         if c and not c["labels"]:
             fallas.append(f"sin muestras ({modo})")
 
@@ -208,7 +225,7 @@ def medicion(d):
         else:
             for modo, e in (("directo", ed), ("proxy", ep)):
                 if e["todas"]["err"]:
-                    fallas.append(f"{e['todas']['err']} errores ({modo})")
+                    destino(modo, fallas, entorno).append(f"{e['todas']['err']} errores ({modo})")
             lim = ed["abiertos"]["p99"] + UMBRAL_MS
             if not ep["abiertos"]["p99"] <= lim:
                 fallas.append(f"p99 {ep['abiertos']['p99']} ms > {lim} ms")
@@ -221,12 +238,20 @@ def medicion(d):
         else:
             rate = float(param(dp, "rate", "0"))
             for modo, e in (("directo", ed), ("proxy", ep)):
+                lista = destino(modo, fallas, entorno)
                 if e["todas"]["err"]:
-                    fallas.append(f"{e['todas']['err']} errores ({modo})")
+                    lista.append(f"{e['todas']['err']} errores ({modo})")
                 lograda = e["todas"]["n"] / e["ventana_s"]
                 e["tasa"] = lograda
                 if lograda < TASA_MIN * rate:
-                    fallas.append(f"tasa {lograda:.0f}/s < {TASA_MIN:.0%} de {rate:.0f}/s ({modo})")
+                    lista.append(f"tasa {lograda:.0f}/s < {TASA_MIN:.0%} de {rate:.0f}/s ({modo})")
+                    # Si la línea base tampoco llega, el tope es del generador: el proxy se
+                    # compara contra lo que logró la línea base.
+                    if modo == "proxy" and ed["tasa"] < TASA_MIN * rate:
+                        lista.pop()
+                        if lograda < TASA_MIN * ed["tasa"]:
+                            lista.append(f"tasa {lograda:.0f}/s < {TASA_MIN:.0%} de la línea base "
+                                         f"({ed['tasa']:.0f}/s)")
             ref = referencia_esc2(d)
             if ref is not None:
                 datos["ref_p99"] = ref
@@ -240,7 +265,7 @@ def medicion(d):
             if not e:
                 fallas.append(f"sin descargas ({modo})")
             elif e["todas"]["err"]:
-                fallas.append(f"{e['todas']['err']} errores ({modo})")
+                destino(modo, fallas, entorno).append(f"{e['todas']['err']} errores ({modo})")
         if p["salida"] not in (0, None):
             fallas.append(f"socks5d salió con {p['salida']}")
         if p["drenado"].get("conns_current", 0) != 0:
@@ -294,8 +319,9 @@ def medicion(d):
             fallas.append("pocas muestras de VmRSS")
         if p["salida"] not in (0, None):
             fallas.append(f"socks5d salió con {p['salida']}")
-    datos["fallas"] = fallas
-    return not fallas, fallas, datos
+    if fallas:
+        return FALLA, fallas + entorno, datos
+    return (NO_CONCLUYE, entorno, datos) if entorno else (OK, [], datos)
 
 
 def referencia_esc2(d):
@@ -324,21 +350,22 @@ def resumen(out):
     lineas += ["Latencias en ms. CPU: pico de un intervalo de 5 s (100 % = un core) y media. "
                "Criterios en el encabezado de `test/stress/resumen-jmeter.py`.", ""]
     grupos = {}
-    for ok, fallas, d in res:
-        grupos.setdefault(d["nombre"].split("-")[0], []).append((ok, fallas, d))
+    for estado, motivos, d in res:
+        grupos.setdefault(d["nombre"].split("-")[0], []).append((estado, motivos, d))
     for esc in sorted(grupos, key=lambda e: int(e[3:])):
         lineas += SECCION[esc](grupos[esc]) + [""]
-    todo_ok = all(ok for ok, _, _ in res)
-    lineas.append(f"**RESULTADO: {'OK' if todo_ok else 'FALLA'}**")
+    estados = {e for e, _, _ in res}
+    total = FALLA if FALLA in estados else NO_CONCLUYE if NO_CONCLUYE in estados else OK
+    lineas.append(f"**RESULTADO: {total}**")
     texto = "\n".join(lineas) + "\n"
     with open(os.path.join(out, "resumen.md"), "w", encoding="utf-8") as f:
         f.write(texto)
     print(texto)
-    return 0 if todo_ok else 1
+    return 0 if total == OK else 1
 
 
-def veredicto(ok, fallas):
-    return "OK" if ok else "FALLA: " + "; ".join(fallas)
+def veredicto(estado, motivos):
+    return estado if estado == OK else f"{estado}: " + "; ".join(motivos)
 
 
 def sec1(items):
@@ -346,16 +373,16 @@ def sec1(items):
          "| Túneles | Ecos | p50 / p99 directo | p50 / p95 / p99 proxy | Establecimiento p99 directo / proxy "
          "| CPU proxy | CPU generador | Veredicto |",
          "|---:|---:|---|---|---|---|---|---|"]
-    for ok, fallas, d in items:
+    for estado, motivos, d in items:
         ed, ep = eco_label(d["directo"] or {"labels": {}}), eco_label(d["proxy"])
         if not ep:
-            l.append(f"| {d['nombre']} | | | | | | | {veredicto(ok, fallas)} |")
+            l.append(f"| {d['nombre']} | | | | | | | {veredicto(estado, motivos)} |")
             continue
         a, b = ep["abiertos"], ed["abiertos"] if ed else None
         l.append(f"| {d['nombre'].split('-')[1]} | {a['n']} | "
                  f"{fmt(b and b['p50'])} / {fmt(b and b['p99'])} | {a['p50']} / {a['p95']} / {a['p99']} | "
                  f"{fmt(ed and ed['establecimiento']['p99'])} / {ep['establecimiento']['p99']} | "
-                 f"{fcpu(d['px']['cpu'])} | {fcpu(d['proxy']['gen'])} | {veredicto(ok, fallas)} |")
+                 f"{fcpu(d['px']['cpu'])} | {fcpu(d['proxy']['gen'])} | {veredicto(estado, motivos)} |")
     return l
 
 
@@ -364,26 +391,26 @@ def sec2(items):
          "| Pedida | Lograda directo / proxy | p50 / p99 directo | p50 / p95 / p99 proxy | CPU proxy "
          "| CPU generador | Veredicto |", "|---:|---|---|---|---|---|---|"]
     lab = "tunel: handshake + eco + cierre"
-    for ok, fallas, d in items:
+    for estado, motivos, d in items:
         ed = d["directo"]["labels"].get(lab) if d["directo"] else None
         ep = d["proxy"]["labels"].get(lab)
         if not ep:
-            l.append(f"| {d['nombre']} | | | | | | {veredicto(ok, fallas)} |")
+            l.append(f"| {d['nombre']} | | | | | | {veredicto(estado, motivos)} |")
             continue
         a = ep["todas"]
         l.append(f"| {d['nombre'].split('-')[1]}/s | {fmt(ed and ed.get('tasa'))} / {fmt(ep.get('tasa'))} | "
                  f"{fmt(ed and ed['todas']['p50'])} / {fmt(ed and ed['todas']['p99'])} | "
                  f"{a['p50']} / {a['p95']} / {a['p99']} | {fcpu(d['px']['cpu'])} | "
-                 f"{fcpu(d['proxy']['gen'])} | {veredicto(ok, fallas)} |")
+                 f"{fcpu(d['proxy']['gen'])} | {veredicto(estado, motivos)} |")
     return l
 
 
 def sec3(items):
     l = ["## Escenario 3: throughput de descargas (100 MiB hasta 50; 50, 20 y 10 MiB después)", "",
          "| Descargas | Total directo (MiB/s) | Total proxy (MiB/s) | Proxy / directo | Por túnel proxy "
-         "mín / mediana / máx | bytes_o2c del proxy (MiB/s) | CPU proxy | CPU origen | CPU generador "
-         "| Veredicto |", "|---:|---:|---:|---:|---|---:|---|---|---|---|"]
-    for ok, fallas, d in items:
+         "mín / mediana / máx | bytes_o2c del proxy (MiB/s) | CPU proxy | Núcleo del proxy (softirq) "
+         "| CPU origen | CPU generador | Veredicto |", "|---:|---:|---:|---:|---|---:|---|---|---|---|---|"]
+    for estado, motivos, d in items:
         ed = d["directo"]["labels"].get("descarga") if d["directo"] else None
         ep = d["proxy"]["labels"].get("descarga")
         td = ed["bytes"] / ed["ventana_s"] / 2**20 if ed else None
@@ -393,8 +420,8 @@ def sec3(items):
         l.append(f"| {d['nombre'].split('-')[1]} | {fmt(td)} | {fmt(tp)} | "
                  f"{fmt(tp / td if td and tp else None, 2)} | "
                  f"{fmt(pt and pt['min'], 1)} / {fmt(pt and pt['mediana'], 1)} / {fmt(pt and pt['max'], 1)} | "
-                 f"{fmt(o2c)} | {fcpu(d['px']['cpu'])} | {fcpu(d['px']['origen'])} | "
-                 f"{fcpu(d['proxy']['gen'])} | {veredicto(ok, fallas)} |")
+                 f"{fmt(o2c)} | {fcpu(d['px']['cpu'])} | {fnucleo(d['px'])} | {fcpu(d['px']['origen'])} | "
+                 f"{fcpu(d['proxy']['gen'])} | {veredicto(estado, motivos)} |")
     return l
 
 
@@ -402,7 +429,7 @@ def sec4(items):
     l = ["## Escenario 4: justicia (20 túneles con eco cada 1 s)", "",
          "| Corrida | Ecos | p50 / p95 / p99 | Descargas completas | CPU proxy | Veredicto |",
          "|---|---:|---|---:|---|---|"]
-    for ok, fallas, d in items:
+    for estado, motivos, d in items:
         for modo in ("directo", "proxy"):
             c = d[modo]
             if not c:
@@ -415,13 +442,13 @@ def sec4(items):
             l.append(f"| {d['nombre'][5:]} ({modo}) | {a['n']} | {a['p50']} / {a['p95']} / {a['p99']} | "
                      f"{bg['todas']['n'] - bg['todas']['err'] if bg else 0} | "
                      f"{fcpu(d['px']['cpu']) if modo == 'proxy' else '–'} | "
-                     f"{veredicto(ok, fallas) if modo == 'proxy' else ''} |")
+                     f"{veredicto(estado, motivos) if modo == 'proxy' else ''} |")
     return l
 
 
 def sec7(items):
     l = ["## Escenario 7: fugas (500 túneles largos + 50 túneles cortos por segundo)", ""]
-    for ok, fallas, d in items:
+    for estado, motivos, d in items:
         p = d["px"]
         for sub in ("largos", "cortos"):
             for lab, e in d.get(sub, {"labels": {}})["labels"].items():
@@ -435,7 +462,7 @@ def sec7(items):
                  f"{p['rss_drenado']} al final; crecimiento en régimen "
                  f"{fmt(d.get('rss_crecimiento_kib'))} KiB")
         l.append(f"- CPU proxy: {fcpu(p['cpu'])}")
-        l.append(f"- Veredicto: {veredicto(ok, fallas)}")
+        l.append(f"- Veredicto: {veredicto(estado, motivos)}")
     return l
 
 
@@ -444,9 +471,9 @@ SECCION = {"esc1": sec1, "esc2": sec2, "esc3": sec3, "esc4": sec4, "esc7": sec7}
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--medicion":
-        ok, fallas, _ = medicion(sys.argv[2])
-        print(veredicto(ok, fallas))
-        return 0 if ok else 1
+        estado, motivos, _ = medicion(sys.argv[2])
+        print(veredicto(estado, motivos))
+        return 0 if estado == OK else 1
     if len(sys.argv) == 2:
         return resumen(sys.argv[1])
     print(__doc__.strip(), file=sys.stderr)
