@@ -32,9 +32,11 @@ make SAN=1           # ASan + UBSan (hacer `make clean` antes; lo mismo al cambi
 make check-headers   # cada header debe compilar solo
 make stubs           # lista los STUB(dueño) pendientes
 make clean
-test/integration/mng_test.sh                  # servidor + cliente de administración (después de make)
+test/integration/mng_test.sh                  # servidor + bin/client (después de make)
+test/integration/mng_proto_test.sh            # protocolo de administración con nc, sin bin/client
 test/integration/mng_addr_test.sh             # -L en un comodín no arranca (R-11)
 test/integration/socks_test.sh                # SOCKS de punta a punta y 500 clientes (python3; curl opcional)
+test/integration/signals_test.sh              # cierre con SIGTERM/SIGINT y segunda señal
 ```
 
 Para ejecutar: el servidor **no arranca** sin `SOCKS5_ADMIN_USER` y `SOCKS5_ADMIN_PASS` en el entorno
@@ -43,15 +45,17 @@ el directorio actual: al probar a mano, correrlo desde un directorio temporal.
 
 ```sh
 SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/socks5d -u juan:clave -P 9090
-printf 'METRICS\nUSERS\n' | SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/client -P 9090
+SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/client -P 9090 metrics   # ./bin/client -h: subcomandos
 ```
 
 Pruebas de carga con JMeter: `test/stress/jmeter.sh` (sin root; cómo usarlo en
 `test/stress/README.md`). Resultados y conclusiones en `docs/pruebas-de-carga.md` §8. Al medir, el
 proxy no debe escribir sus registros en `/mnt/*` desde WSL: el disco de Windows lo traba (R-61).
 
-`CFLAGS` es libre (`make CFLAGS=-O2`); los flags obligatorios (`-std=c11 -Wall -Wextra -pedantic
--pthread -D_POSIX_C_SOURCE=200809L`) se agregan siempre. El Makefile descubre los `.c` solos: agregar un
+`CFLAGS` es libre y por defecto vale `-O2 -g`, el valor de la entrega (para depurar: `make clean &&
+make CFLAGS="-g -O0"`). Los flags obligatorios (`-std=c11 -Wall -Wextra -pedantic -pthread
+-D_POSIX_C_SOURCE=200809L`) se agregan siempre. `make` y `make test` deben compilar sin warnings:
+con `-O2` aparecen algunos que con `-O0` no se ven (p. ej. `warn_unused_result`). El Makefile descubre los `.c` solos: agregar un
 archivo no requiere tocarlo. Los tests son `test/unit/*_test.c` y se enlazan contra `obj/libserver.a` +
 `obj/libprotos.a` (algunos incluyen el `.c` que prueban para llegar a funciones `static`).
 
@@ -83,6 +87,11 @@ src/server ─► src/shared ─► src/lib
   - Estados: `HELLO_READ/WRITE → AUTH_READ/WRITE → REQUEST_READ → RESOLVING → CONNECTING →
     REPLY_WRITE → COPY`, más `LINGER` (cerrar escritura y descartar tras un error) y `DONE`/`ERROR`.
     Tabla de intereses y plazos en `contratos.md` §4.
+  - En `COPY` la escritura es optimista: `copy_read` intenta el `send` en el mismo evento y pide
+    `OP_WRITE` solo si quedaron bytes; `copy.c` no repite `selector_set_interest` si el interés no
+    cambió. No volver a esperar `EPOLLOUT` antes de cada `send` (lo marcó la devolución).
+  - Cierre: la primera señal cierra los sockets pasivos (rechazo inmediato) y espera sin plazo a que
+    terminen las conexiones y sesiones abiertas; la segunda corta (decisión 12, `signals_test.sh`).
   - Orden de arranque y cierre en `main.c`, documentado en `contratos.md` §9: no reordenar.
   - Cada métrica y cada línea de `access.log` tiene **un solo lugar de llamada** (`contratos.md` §8).
   - Administración, con el mismo reparto que `conn`/parsers: `mng.c` hace toda la E/S de las sesiones
@@ -92,8 +101,12 @@ src/server ─► src/shared ─► src/lib
   - `access_log` y `credentials_log` escriben con `log_buffer` (buffer de 1 MiB volcado una vez por vuelta
     del loop en `main.c`; los fallos de disco se cuentan con `metrics_log_lost`, nunca se reportan a quien
     llama). Todo texto que venga de la red se escapa con `log_buffer_escape`.
-- `src/client/`: cliente de administración (`poll()` sobre stdin y socket). Puede bloquear: la regla de
-  E/S no bloqueante es del servidor. Salida 0 / 1 (hubo `-ERR` con la entrada redirigida) / 2 (sin sesión).
+- `src/client/`: cliente de administración, un subcomando por invocación (`add-user`, `del-user`,
+  `passwd`, `users`, `metrics`, `config`, `set`; decisión 8). El usuario nunca escribe el protocolo:
+  `client_args.c` valida los operandos, `main.c` arma la línea, lee la respuesta completa (las listas
+  se juntan hasta el `.` y se imprimen recién entonces) y la muestra en castellano, y `mng_conn.c` hace
+  la E/S con `poll()` y un plazo de 10 s para toda la sesión. Salida 0 (ok) / 1 (`-ERR` del comando) /
+  2 (uso incorrecto) / 3 (sin sesión, plazo o respuesta mal formada).
 - `catedra/ejemplo/`: ejemplo original de la cátedra, solo referencia; no se compila.
 
 Los módulos pendientes tienen la macro `STUB(dueño)` y compilan con comportamiento mínimo. Solo queda
@@ -120,3 +133,5 @@ Los módulos pendientes tienen la macro `STUB(dueño)` y compilan con comportami
 - No reescribir la historia de git: se entrega el repo con su historia, y los commits los firma quien
   escribió el código. Código de terceros solo si lo publicó la cátedra en esta cursada (con atribución)
   o fue aprobado en el foro.
+- La entrega es un tarball hecho desde un `git clone` (con `.git` e historia), no el ZIP de GitHub ni
+  un link: la preentrega se observó por eso.
