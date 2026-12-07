@@ -25,7 +25,9 @@ static struct result run_with(rlim_t soft, rlim_t hard){
 
     if(pid == 0){
         close(p[0]);
-        freopen("/dev/null", "w", stderr);
+        if(freopen("/dev/null", "w", stderr) == NULL){
+            _exit(4);
+        }
         const struct rlimit rl = { .rlim_cur = soft, .rlim_max = hard };
         if(setrlimit(RLIMIT_NOFILE, &rl) == -1){
             _exit(2);
