@@ -46,8 +46,9 @@ SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/socks5d -u juan:clave -P
 printf 'METRICS\nUSERS\n' | SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/client -P 9090
 ```
 
-Los planes de JMeter (`test/stress/`) todavía no se ejecutaron; cómo correrlos, en
-`test/stress/README.md`.
+Pruebas de carga con JMeter: `test/stress/jmeter.sh` (sin root; cómo usarlo en
+`test/stress/README.md`). Resultados y conclusiones en `docs/pruebas-de-carga.md` §8. Al medir, el
+proxy no debe escribir sus registros en `/mnt/*` desde WSL: el disco de Windows lo traba (R-61).
 
 `CFLAGS` es libre (`make CFLAGS=-O2`); los flags obligatorios (`-std=c11 -Wall -Wextra -pedantic
 -pthread -D_POSIX_C_SOURCE=200809L`) se agregan siempre. El Makefile descubre los `.c` solos: agregar un

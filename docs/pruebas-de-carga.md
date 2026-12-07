@@ -5,8 +5,9 @@ throughput. La cátedra advirtió que muchas pruebas terminan midiendo **la capa
 operativo de generar pedidos** y no la del servidor de responderlos. Este documento define cómo
 evitarlo.
 
-Estado: los escenarios 5 y 6 están automatizados (`test/stress/escenarios.py`) y se corrieron con
-fases cortas para validar el arnés; faltan sus corridas finales y los escenarios con JMeter.
+Estado: los escenarios con JMeter (1 a 4 y 7) se corrieron; resultados en el §8. Los escenarios 5 y 6
+están automatizados (`test/stress/escenarios.py`) y se corrieron con fases cortas para validar el
+arnés; faltan sus corridas finales.
 
 ## 1. Cómo se mide mal
 
@@ -86,9 +87,10 @@ Los flags obligatorios (`-std=c11`, `-pthread`, `_POSIX_C_SOURCE`) están aparte
 jmeter -n -t plan.jmx -l resultados.jtl -DsocksProxyHost=IP_PROXY -DsocksProxyPort=1080
 ```
 
-- **Lo primero a probar es la autenticación.** La documentación de Java menciona
-  `java.net.socks.username` y `java.net.socks.password`, pero el código de Java 8 consultado usa un
-  `Authenticator` y hay reportes de fallas. Si no funciona, definirlo con un script JSR223.
+- **La autenticación.** La documentación de Java menciona `java.net.socks.username` y
+  `java.net.socks.password`, pero el código de Java 8 consultado usa un `Authenticator`. Los planes
+  lo definen con un script JSR223 en el setUp, y funciona: `access.log` muestra el usuario y
+  `auth_failed` queda en 0.
 - Comprobar con `access.log` que el tráfico pasa por el proxy.
 - Si JMeter se satura antes que el proxy, hace falta un generador propio (epoll o asyncio) para el
   escenario 1.
@@ -146,6 +148,89 @@ Curvas **con y sin proxy** de throughput, p99 y CPU del proxy contra cantidad de
 conclusión con su evidencia:
 
 > El límite fue X porque el core del proxy llegó a N % mientras el generador usaba M %.
+
+## 8. Resultados de JMeter (2026-12-06)
+
+Corridos con `test/stress/jmeter.sh`: una vez cada escalón (regla 7), 180 s por corrida, 10 ms de
+netem por namespace, proxy en el core 1, origen en el 2 y JMeter del 4 al 11 (i5-12400, WSL2,
+kernel 6.6). Binario `-O2 -g` con el código de `7187258`. Latencias en ms. Los datos crudos quedan en
+`test/stress/resultados/` (fuera del repositorio): `jmeter-1` (escenarios 4 y 7), `jmeter-2` (2 y 3,
+repetidos tras R-61 y R-62) y `jmeter-3` (1, con 5000 y 6000 túneles). El 1 hasta 4000 túneles es de
+`jmeter-1`.
+
+**Resumen.** El proxy sostiene **5056 túneles simultáneos**, que es su tope configurado: lo fija el
+presupuesto de 10240 descriptores (`CONFIG_FD_TARGET`), no la CPU. El throughput total por el proxy
+llega a ~680 MiB/s y baja a ~410 MiB/s con 500 descargas; ahí el límite sí es el núcleo del proxy.
+No hay fugas en una hora con altas y bajas continuas.
+
+### Escenario 1: túneles simultáneos
+
+| Túneles | p99 eco directo | p50 / p99 eco proxy | Establecimiento p99 proxy | CPU proxy | Veredicto |
+|---:|---:|---|---:|---:|---|
+| 100 a 2000 | 21 | 40 / 41 | 158 a 176 | ≤ 3 % | OK |
+| 4000 | 21 | 40 / 43 | 171 | 5 % | OK |
+| 5000 | 21 | 40 / 41 | 167 | 5 % | OK |
+| 6000 | 21 | 40 / 44 (los admitidos) | – | 7 % | Tope: entran 5056 |
+
+Con 6000, `conns_peak` llega a 5056 = `max_clients` y el proxy deja de aceptar. Los 944 restantes
+esperan en la cola de `accept` hasta el plazo de 10 s de JMeter (8496 errores al reintentar), y los
+5056 admitidos no se enteran: su eco sigue en p99 44 ms. **Límite: configuración, no el proxy**; el
+núcleo del proxy no pasó del 7 % y el generador del 42 %. Subir `CONFIG_FD_TARGET` sube el tope.
+
+### Escenario 2: túneles nuevos por segundo
+
+| Pedida | Lograda directo / proxy | p50 / p99 proxy | CPU proxy | Veredicto |
+|---:|---|---|---:|---|
+| 50/s | 50 / 50 | 141 / 151 | 1 % | OK |
+| 100/s | 97 / 97 | 141 / 154 | 2 % | OK |
+| 200/s | 195 / 193 | 141 / 161 | 4 % | OK |
+| 400/s | 325 / 323 | 141 / 160 | 6 % | No concluye |
+
+En 400/s ni la línea base llega a la tasa: el tope de ~325/s es de JMeter (su timer de throughput),
+no del proxy, que la iguala con 6 % de CPU y el mismo p99. Cada túnel tarda ~140 ms por el proxy
+contra ~40 directo: son los dos RTT extra del saludo y el CONNECT, por diseño. Medir más arriba
+requiere otro generador.
+
+### Escenario 3: throughput de descargas
+
+| Descargas | Directo (MiB/s) | Proxy (MiB/s) | Proxy / directo | Por túnel proxy mín / mediana | Núcleo del proxy (softirq) | CPU generador |
+|---:|---:|---:|---:|---|---:|---:|
+| 1 | 103 | 88 | 0,85 | 89,8 / 91,8 | 10 % (6 %) | 15 % |
+| 10 | 1072 | 683 | 0,64 | 10,3 / 79,1 | 94 % (60 %) | 154 % |
+| 50 | 2964 | 662 | 0,22 | 9,8 / 14,0 | 100 % (66 %) | 160 % |
+| 100 | 2978 | 618 | 0,21 | 5,2 / 6,6 | 100 % (64 %) | 163 % |
+| 250 | 2842 | 469 | 0,16 | 1,8 / 2,0 | 100 % (66 %) | 164 % |
+| 500 | 2610 | 408 | 0,16 | 0,8 / 0,9 | 100 % (65 %) | 176 % |
+
+**Límite: el núcleo del proxy.** Desde 10 descargas está entre 94 y 100 %, mientras al generador
+(8 cores) y al origen (≤ 27 %) les sobra. Unos dos tercios de ese núcleo son softirq: el kernel
+entrega en el núcleo del que envía los paquetes por veth y netem, así que con todo en una máquina el
+proxy paga también la red simulada. Con más túneles el total baja (683 → 408 MiB/s), probablemente
+porque cada vuelta del loop mueve menos bytes por evento. El reparto es parejo: el mínimo por túnel
+queda cerca de la mediana (0,8 contra 0,9 con 500). El máximo, que no se muestra, es de los primeros
+túneles, que durante la rampa de 10 s descargan casi solos.
+
+### Escenario 4: justicia
+
+| Corrida | Ecos | p50 / p95 / p99 eco | Descargas completas | Veredicto |
+|---|---:|---|---:|---|
+| Proxy, sin descargas | 3230 | 40 / 41 / 41 | – | |
+| Proxy, 100 descargas de fondo | 3216 | 48 / 58 / 62 | 1042 | OK (+21 ms) |
+| Directo, 100 descargas de fondo | 3070 | 104 / 114 / 118 | 5621 | Referencia |
+
+Con 100 descargas de fondo, que en el escenario 3 llenan el núcleo del proxy, un eco tarda 21 ms más
+en el p99: las descargas no acaparan el loop. Directo es peor porque las descargas van ~5 veces más
+rápido y llenan el bridge.
+
+### Escenario 7: fugas
+
+Una hora con 500 túneles largos (eco cada 5 s) y 50 túneles cortos por segundo: 178 522 túneles, 0
+errores (largos p99 44 ms, cortos p99 155 ms), 0 conexiones al final, descriptores 8 antes y 8 al
+final, `VmRSS` 2048 KiB antes, 7184 de máximo, 2188 al final y 16 KiB de crecimiento en régimen.
+CPU del proxy ≤ 2 %. **Sin fugas.**
+
+Los escenarios 4 y 7 se corrieron antes de R-61, con los registros en el disco de Windows. Esa
+traba solo podía empeorar los números del proxy, y los dos aprobaron igual.
 
 ## Fuentes
 
