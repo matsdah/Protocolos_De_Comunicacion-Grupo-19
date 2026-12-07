@@ -104,6 +104,9 @@ Cualquiera puede pasar a `ERROR`. Con `DONE` o `ERROR`, `conn.c` cierra.
 - **Los plazos son del estado.** `conn.c` fija los de `RESOLVING`, `REPLY_WRITE`, `LINGER` y `COPY` al
   entrar. El de `CONNECTING` lo fija `connect.c` por intento (el menor entre el intento y lo que
   queda del total). `copy.c` renueva el de inactividad con cada byte.
+- **En `COPY` el `send` es optimista.** `copy_read` intenta enviar lo leído en el mismo evento; `W`
+  se pide solo si quedan bytes en el buffer. `copy.c` no repite `selector_set_interest` si el
+  interés no cambió.
 - **Al vencer** se llama a `stm_handler_timeout()`: `resolve_timeout()`, `connect_timeout()`;
   `LINGER` pasa a `DONE` y los demás a `ERROR`. Todos los estados no terminales definen `on_timeout`.
 - **`on_arrival` no puede fallar** ni elegir otro estado: `stm` no lo permite. Lo que puede fallar va

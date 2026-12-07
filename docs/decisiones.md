@@ -136,6 +136,14 @@ para el estado siguiente. `EAGAIN` no es un error.
 **Cierre parcial.** Un EOF se propaga con `shutdown(SHUT_WR)` cuando se terminó de enviar lo
 pendiente; el sentido inverso sigue copiando.
 
+**Escritura optimista en el túnel.** En `COPY`, lo que se lee con `recv` se intenta enviar en el
+mismo evento. El interés de escritura se pide solo si el `send` no aceptó todo (parcial o `EAGAIN`).
+El buffer de envío del kernel casi nunca está lleno, así que esperar `EPOLLOUT` antes de cada `send`
+costaba dos `epoll_ctl` y una vuelta de `epoll_pwait` por bloque, para un aviso que llegaba enseguida
+(lo marcó la devolución de la cátedra con un strace). Además `copy.c` guarda el último interés de cada
+fd y no llama al selector si no cambió. Así cada bloque queda en `epoll_pwait → recv → send`.
+- *Descartado:* enviar solo en el evento de escritura; una vuelta del selector de más por bloque.
+
 **Escucha (9).** Por defecto `::` con `IPV6_V6ONLY=0`, que acepta IPv4 e IPv6. Si el sistema no
 tiene IPv6 se usa `0.0.0.0`. Cambia el default de `args.c`. La administración sigue en `127.0.0.1`
 y acepta IPv6 con `-L`. En los registros `::ffff:1.2.3.4` se muestra como `1.2.3.4`.

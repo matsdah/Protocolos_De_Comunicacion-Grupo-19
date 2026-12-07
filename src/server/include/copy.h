@@ -4,6 +4,7 @@
 #include <stdbool.h>
 
 #include "direction.h"
+#include "selector.h"
 
 /**
  * copy.h - copia bidireccional del túnel. Dueño: Santi.
@@ -16,6 +17,11 @@
  *
  * Con eso alcanza para el backpressure: si el destino no lee, el buffer se llena y
  * se deja de leer del origen.
+ *
+ * Escritura optimista: lo que se lee se intenta enviar en el mismo evento, sin esperar
+ * el aviso de escritura. El interés de escritura se pide solo si quedó algo en el
+ * buffer (envío parcial o EAGAIN). Los intereses se guardan para no repetir epoll_ctl
+ * cuando no cambian.
  *
  * Cierre parcial: con EOF de un lado y el buffer de ese sentido vacío se hace
  * shutdown(SHUT_WR) del otro. Termina cuando pasó en los dos sentidos.
@@ -30,6 +36,8 @@ struct copy_ctx {
     bool eof[DIR_COUNT];
     /** ya se hizo shutdown hacia el receptor de ese sentido */
     bool shut[DIR_COUNT];
+    /** último interés fijado en el selector. Índice 0: cliente, 1: origen */
+    fd_interest interest[DIR_COUNT];
 };
 
 /**

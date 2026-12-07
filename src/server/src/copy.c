@@ -11,9 +11,13 @@
 #include "nio.h"
 
 /**
- * Intereses según los buffers (copy.h). Cada send ocurre solo en su evento de
- * escritura, aunque eso cueste una vuelta más del selector.
+ * Intereses según los buffers (copy.h). El send se intenta apenas se lee: el interés
+ * de escritura se pide solo si quedó algo en el buffer, así no se paga una vuelta del
+ * selector por cada recv.
  */
+
+/** valor que ningún interés real tiene: obliga a fijar los dos en el primer update */
+#define INTEREST_UNSET ((fd_interest)0xFF)
 
 static int receiver_fd(const struct conn *c, enum direction dir){
     return dir == DIR_C2O ? c->origin_fd : c->client_fd;
@@ -51,13 +55,44 @@ static unsigned update(struct conn *c){
             interest[1 - d] |= OP_WRITE;
         }
     }
-    selector_set_interest(c->selector, c->client_fd, interest[0]);
-    selector_set_interest(c->selector, c->origin_fd, interest[1]);
+    // Sin cambios no hay epoll_ctl: es lo normal mientras el receptor acepta todo.
+    const int fds[DIR_COUNT] = { c->client_fd, c->origin_fd };
+    for(int i = 0; i < DIR_COUNT; i++){
+        if(interest[i] != ctx->interest[i]){
+            selector_set_interest(c->selector, fds[i], interest[i]);
+            ctx->interest[i] = interest[i];
+        }
+    }
     return CONN_COPY;
+}
+
+/**
+ * envía lo que haya en el buffer de `dir` a su receptor. Lo que no entra queda en el
+ * buffer y update() pide el interés de escritura. Retorna false ante un error real.
+ */
+static bool try_send(struct conn *c, enum direction dir){
+    buffer *b = &c->buf[dir];
+    size_t n;
+    uint8_t *ptr = buffer_read_ptr(b, &n);
+    if(n > 0){
+        const ssize_t sent = send(receiver_fd(c, dir), ptr, n, MSG_NOSIGNAL);
+        if(sent > 0){
+            buffer_read_adv(b, sent);
+            c->bytes[dir] += (uint64_t)sent;
+            metrics_bytes(dir, (uint64_t)sent);
+            conn_set_deadline(c, config_get()->idle_timeout_ms);
+        }else if(sent < 0 && !nio_would_block()){
+            return false;
+        }
+    }
+    propagate_eof(c, dir);
+    return true;
 }
 
 void copy_init(struct conn *c){
     c->copy = (struct copy_ctx) { 0 };
+    c->copy.interest[0] = INTEREST_UNSET;
+    c->copy.interest[1] = INTEREST_UNSET;
     c->copy.eof[DIR_C2O] = c->client_eof;
     c->tunnel = true;
     metrics_tunnel_opened();
@@ -101,6 +136,10 @@ unsigned copy_read(struct conn *c, int fd){
         dissector_feed(c->dissector, dir, ptr, (size_t)n);
         buffer_write_adv(b, n);
         conn_set_deadline(c, config_get()->idle_timeout_ms);
+        // Escritura optimista: casi siempre el receptor acepta todo sin esperar el aviso.
+        if(!try_send(c, dir)){
+            return CONN_ERROR;
+        }
     }else if(n == 0){
         c->copy.eof[dir] = true;
         propagate_eof(c, dir);
@@ -119,21 +158,8 @@ unsigned copy_write(struct conn *c, int fd){
     }else{
         return CONN_COPY;
     }
-    buffer *b = &c->buf[dir];
-
-    size_t n;
-    uint8_t *ptr = buffer_read_ptr(b, &n);
-    if(n > 0){
-        const ssize_t sent = send(fd, ptr, n, MSG_NOSIGNAL);
-        if(sent > 0){
-            buffer_read_adv(b, sent);
-            c->bytes[dir] += (uint64_t)sent;
-            metrics_bytes(dir, (uint64_t)sent);
-            conn_set_deadline(c, config_get()->idle_timeout_ms);
-        }else if(sent < 0 && !nio_would_block()){
-            return CONN_ERROR;
-        }
+    if(!try_send(c, dir)){
+        return CONN_ERROR;
     }
-    propagate_eof(c, dir);
     return update(c);
 }

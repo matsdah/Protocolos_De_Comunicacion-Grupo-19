@@ -62,8 +62,7 @@ bool mng_conn_expired(const struct mng_conn *c);
  * Se conecta a `addr`, una IPv4 o IPv6 numérica (no consulta el DNS), con un socket no
  * bloqueante. El plazo de la sesión vence en `deadline`.
  */
-enum mng_conn_status mng_conn_open(struct mng_conn *c, const char *addr, unsigned short port,
-                                   int64_t deadline);
+enum mng_conn_status mng_conn_open(struct mng_conn *c, const char *addr, unsigned short port, int64_t deadline);
 
 /** envía `line` seguida de CRLF, completa, aunque el socket acepte de a partes */
 enum mng_conn_status mng_conn_send_line(struct mng_conn *c, const char *line);

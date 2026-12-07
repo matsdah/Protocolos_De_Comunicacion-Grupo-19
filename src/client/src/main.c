@@ -1,19 +1,19 @@
 /**
- * main.c - cliente de administración. Dueño: Mats.
+ * main.c - cliente de administración.
  *
- * Ejecuta un subcomando por invocación (decisión 8): valida los operandos, abre la sesión
- * (saludo y AUTH con las credenciales del entorno), envía el comando que corresponde, lee la
- * respuesta completa y la muestra en un formato pensado para el usuario. El usuario nunca
- * escribe el protocolo (docs/protocolo-mng.txt).
+ * Ejecuta un subcomando por invocación.
+ * 
+ * Valida los operandos, abre la sesión, envía el comando que corresponde, lee la
+ * respuesta completa y la muestra en un formato pensado para el usuario.
  *
  * Plazo: 10 s en total para toda la sesión. Una vez que llega la respuesta completa del
  * comando, el código de salida queda fijado: si después falla el QUIT, se conserva.
  */
+
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include "client_args.h"
 #include "mng_conn.h"
 #include "mng_proto.h"
@@ -21,62 +21,69 @@
 /** plazo de la sesión entera, desde que arranca el programa */
 #define CLIENT_TIMEOUT_MS 10000
 
-/** largo máximo de las credenciales del administrador (como en el servidor) */
+/** largo máximo de las credenciales del administrador */
 #define ADMIN_STR_MAX 255
 
-/** texto en castellano de cada código de error del protocolo (§5) */
+/** texto en castellano de cada código de error del protocolo */
 static const struct {
     const char *code;
     const char *text;
 } error_texts[] = {
-    { MNG_E_SYNTAX,          "sintaxis inválida" },
+    { MNG_E_SYNTAX, "sintaxis inválida" },
     { MNG_E_UNKNOWN_COMMAND, "comando desconocido" },
-    { MNG_E_AUTH_REQUIRED,   "hace falta autenticarse" },
-    { MNG_E_AUTH_FAILED,     "credenciales de administración rechazadas" },
-    { MNG_E_BAD_STATE,       "comando no permitido en este estado" },
-    { MNG_E_LINE_TOO_LONG,   "línea demasiado larga" },
-    { MNG_E_USER_EXISTS,     "el usuario ya existe" },
-    { MNG_E_USER_NOT_FOUND,  "el usuario no existe" },
-    { MNG_E_USER_INVALID,    "usuario o clave inválidos (de 1 a 255 imprimibles, sin ':')" },
-    { MNG_E_NO_MEMORY,       "el servidor no tiene memoria" },
-    { MNG_E_UNKNOWN_OPTION,  "la opción no existe" },
-    { MNG_E_INVALID_VALUE,   "valor inválido" },
-    { MNG_E_OUT_OF_RANGE,    "valor fuera de rango" },
-    { MNG_E_BUSY,            "el servidor alcanzó el máximo de sesiones" },
-    { MNG_E_TIMEOUT,         "venció el plazo del servidor" },
+    { MNG_E_AUTH_REQUIRED, "hace falta autenticarse" },
+    { MNG_E_AUTH_FAILED, "credenciales de administración rechazadas" },
+    { MNG_E_BAD_STATE, "comando no permitido en este estado" },
+    { MNG_E_LINE_TOO_LONG, "línea demasiado larga" },
+    { MNG_E_USER_EXISTS, "el usuario ya existe" },
+    { MNG_E_USER_NOT_FOUND, "el usuario no existe" },
+    { MNG_E_USER_INVALID, "usuario o clave inválidos (de 1 a 255 imprimibles, sin ':')" },
+    { MNG_E_NO_MEMORY, "el servidor no tiene memoria" },
+    { MNG_E_UNKNOWN_OPTION, "la opción no existe" },
+    { MNG_E_INVALID_VALUE, "valor inválido" },
+    { MNG_E_OUT_OF_RANGE, "valor fuera de rango" },
+    { MNG_E_BUSY, "el servidor alcanzó el máximo de sesiones" },
+    { MNG_E_TIMEOUT, "venció el plazo del servidor" },
 };
 
-/** métricas que conoce este cliente (protocolo §4.2); las demás se ignoran */
+/** métricas que conoce este cliente */
 static const char *known_metrics[] = {
     "conns_total", "conns_current", "conns_peak", "tunnels_total", "tunnels_current",
     "bytes_c2o", "bytes_o2c", "auth_failed", "log_lost", "uptime_ms",
 };
 
-/** respuesta de una lista: las líneas de datos, ya sin dot-stuffing */
+/** respuesta de una lista: las líneas de datos */
 struct list {
-    char  *data;
+    char *data;
     size_t len;
     size_t cap;
 };
 
+/** Añade una línea a la lista */
 static bool list_add(struct list *l, const char *line){
     const size_t n = strlen(line);
+
     if(l->len + n + 2 > l->cap){
         size_t cap = l->cap == 0 ? 4096 : l->cap * 2;
         while(cap < l->len + n + 2){
             cap *= 2;
         }
+
         char *p = realloc(l->data, cap);
+
         if(p == NULL){
             return false;
         }
+
         l->data = p;
         l->cap  = cap;
     }
+
     memcpy(l->data + l->len, line, n);
     l->len += n;
     l->data[l->len++] = '\n';
     l->data[l->len]   = '\0';
+
     return true;
 }
 
@@ -85,29 +92,37 @@ static bool list_add(struct list *l, const char *line){
 /** largo máximo de un código de error del protocolo */
 #define CODE_MAX 31
 
-enum reply {
+enum reply{
     /** "+OK" o "+OK texto" */
     REPLY_OK,
-    /** "-ERR CÓDIGO" o "-ERR CÓDIGO texto", con CÓDIGO de A-Z y "_" */
+
+    /** "-ERR CÓDIGO" o "-ERR CÓDIGO texto" */
     REPLY_ERR,
-    /** cualquier otra cosa ("+OKAY", "-ERR" sin código...): no confirma nada */
+
+    /** cualquier otra cosa */
     REPLY_INVALID,
 };
 
 /**
- * Clasifica una línea de estado (protocolo §2.3 y §5). Los tokens tienen que estar completos:
- * "+OKAY" no es "+OK", y "-ERR" sin código no es un error del protocolo. Con REPLY_ERR deja el
- * código en `code` (CODE_MAX + 1 bytes).
+ * Clasifica una línea de estado. Los tokens tienen que estar completos:
+ * "+OKAY" no es "+OK", y "-ERR" sin código no es un error del protocolo. 
+ * Con REPLY_ERR deja el código en `code` (CODE_MAX + 1 bytes).
  */
 static enum reply classify(const char *line, char *code){
+
+    /* Comprueba si la línea es un mensaje estoico de éxito */
     const size_t ok = strlen(MNG_OK);
     if(strncmp(line, MNG_OK, ok) == 0 && (line[ok] == '\0' || line[ok] == ' ')){
         return REPLY_OK;
     }
+
+    /* Comprueba si la línea es un mensaje de error poco estoico */
     const size_t err = strlen(MNG_ERR);
     if(strncmp(line, MNG_ERR, err) != 0 || line[err] != ' '){
         return REPLY_INVALID;
     }
+
+    /* Extrae el código del error no estoico */
     const char *p = line + err + 1;
     size_t n = 0;
     while((p[n] >= 'A' && p[n] <= 'Z') || p[n] == '_'){
@@ -224,6 +239,8 @@ static void print_done(const struct client_args *a){
 
 /* ---- Sesión ---------------------------------------------------------------------- */
 
+/* Función principal del cliente */
+/* Una lista solo está completa cuando llega la línea '.' */
 int main(int argc, char **argv){
     const int64_t deadline = mng_conn_now_ms() + CLIENT_TIMEOUT_MS;
     struct client_args a;
