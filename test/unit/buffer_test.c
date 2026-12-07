@@ -96,8 +96,7 @@ START_TEST(test_buffer_misc) {
 }
 END_TEST
 
-static Suite *
-suite(void) {
+static Suite *suite(void) {
     Suite *s   = suite_create("buffer");
     TCase *tc  = tcase_create("buffer");
 
@@ -107,8 +106,7 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void) {
     SRunner *sr = srunner_create(suite());
     // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);

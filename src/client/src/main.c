@@ -2,7 +2,7 @@
  * main.c - cliente de administración.
  *
  * Ejecuta un subcomando por invocación.
- * 
+ *
  * Valida los operandos, abre la sesión, envía el comando que corresponde, lee la
  * respuesta completa y la muestra en un formato pensado para el usuario.
  *
@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
 #include "client_args.h"
 #include "mng_conn.h"
 #include "mng_proto.h"
@@ -92,7 +93,7 @@ static bool list_add(struct list *l, const char *line){
 /** largo máximo de un código de error del protocolo */
 #define CODE_MAX 31
 
-enum reply{
+enum reply {
     /** "+OK" o "+OK texto" */
     REPLY_OK,
 
@@ -105,7 +106,7 @@ enum reply{
 
 /**
  * Clasifica una línea de estado. Los tokens tienen que estar completos:
- * "+OKAY" no es "+OK", y "-ERR" sin código no es un error del protocolo. 
+ * "+OKAY" no es "+OK", y "-ERR" sin código no es un error del protocolo.
  * Con REPLY_ERR deja el código en `code` (CODE_MAX + 1 bytes).
  */
 static enum reply classify(const char *line, char *code){

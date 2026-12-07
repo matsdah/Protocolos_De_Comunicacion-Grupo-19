@@ -1,4 +1,4 @@
-/*
+/**
  * access_log.c - registro de acceso. Dueño: Mats.
  */
 #include "access_log.h"
@@ -8,14 +8,14 @@
 #include "addr.h"
 #include "log_buffer.h"
 
-/*
+/**
  * Formato: docs/contratos.md, "Formato de access.log". Una línea por evento, 11
  * columnas separadas por TAB, '-' en lo que no corresponde.
  */
 
 static struct log_buffer file = { .fd = -1 };
 
-static const char * event_name(enum access_event event){
+static const char *event_name(enum access_event event){
     switch(event){
         case ACCESS_AUTH_FAIL: return "AUTH_FAIL";
         case ACCESS_REJECT: return "REJECT";

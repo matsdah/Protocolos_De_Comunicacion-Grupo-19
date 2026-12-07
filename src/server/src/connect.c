@@ -104,7 +104,7 @@ static bool start_attempt(struct conn *c, const struct addrinfo *ai, int64_t now
         return false;
     }
     // Aunque connect() haya terminado en el acto, se espera el evento (connect.h).
-    if(!conn_attach_origin(c, fd)) {                // si falla, conn.c cierra el fd
+    if(!conn_attach_origin(c, fd)){                 // si falla, conn.c cierra el fd
         ctx->last_error = SOCKS_REPLY_GENERAL_FAILURE;
         return false;
     }

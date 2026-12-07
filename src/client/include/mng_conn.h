@@ -9,13 +9,13 @@
  * mng_conn.h - transporte del cliente de administración.
  *
  * Socket no bloqueante y poll: connect con EINPROGRESS y SO_ERROR, envíos y
- * lecturas parciales según POLLOUT y POLLIN. 
- * 
- * Todas las operaciones comparten un único vencimiento, 
+ * lecturas parciales según POLLOUT y POLLIN.
+ *
+ * Todas las operaciones comparten un único vencimiento,
  * en milisegundos de CLOCK_MONOTONIC, fijado al abrir.
- * 
+ *
  * El vencimiento se mira en cada vuelta, también cuando la E/S avanza sin esperar.
- * 
+ *
  * Las líneas del servidor deben terminar en CRLF y contener solo bytes 0x20 a 0x7E.
  */
 

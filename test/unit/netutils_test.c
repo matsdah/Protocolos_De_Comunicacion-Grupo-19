@@ -60,8 +60,7 @@ START_TEST(test_sockaddr_to_human_ipv6) {
 }
 END_TEST
 
-static Suite *
-suite(void) {
+static Suite *suite(void) {
     Suite *s;
     TCase *tc;
 
@@ -77,8 +76,7 @@ suite(void) {
     return s;
 }
 
-int
-main(void) {
+int main(void) {
     SRunner *sr = srunner_create(suite());
     // CK_ENV: como CK_NORMAL, salvo que CK_VERBOSITY indique otra cosa.
     srunner_run_all(sr, CK_ENV);
