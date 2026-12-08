@@ -5,9 +5,8 @@ throughput. La cátedra advirtió que muchas pruebas terminan midiendo **la capa
 operativo de generar pedidos** y no la del servidor de responderlos. Este documento define cómo
 evitarlo.
 
-Estado: los escenarios con JMeter (1 a 4 y 7) se corrieron; resultados en el §8. Los escenarios 5 y 6
-están automatizados (`test/stress/escenarios.py`) y se corrieron con fases cortas para validar el
-arnés; faltan sus corridas finales.
+Estado: se corrieron todos los escenarios. Los de JMeter (1 a 4 y 7), en el §8; los de scripts (5 y
+6, `test/stress/escenarios.py`), en el §9.
 
 ## 1. Cómo se mide mal
 
@@ -231,6 +230,48 @@ CPU del proxy ≤ 2 %. **Sin fugas.**
 
 Los escenarios 4 y 7 se corrieron antes de R-61, con los registros en el disco de Windows. Esa
 traba solo podía empeorar los números del proxy, y los dos aprobaron igual.
+
+## 9. Resultados de los escenarios 5 y 6 (2026-12-08)
+
+Corridos con `test/stress/corridas-finales.sh`: 5 corridas, 150 s por fase y 15 s de calentamiento
+descartados antes de cada escenario (regla 7). Carga por corrida: 50 clientes de eco de 64 B cada
+100 ms (75 000 ecos por fase), 50 clientes que no leen y 64 pedidos por nombre de 3 s. Otra máquina
+que la del §8: i7-11370H, WSL2, kernel 6.18, solo loopback y sin netem (§2, límite que se declara);
+por eso los valores absolutos no se comparan con los de JMeter, solo los criterios relativos. Binario
+`-O2 -g` con el código de `bd3230d`. Los datos crudos quedan en `~/protos-lote-1/` (fuera del
+repositorio): `resumen.md`, `resumen.json` y `corrida-1` … `corrida-5`.
+
+**Resumen.** Las 5 corridas son válidas y dieron `RESULTADO: OK` en los dos escenarios. Los clientes
+que no leen no hacen crecer la memoria del proxy y un DNS lento no demora a los túneles abiertos.
+
+Mediana de las 5 corridas, en ms (0 errores en todas las fases):
+
+| Fase | p50 | p95 | p99 |
+|---|---:|---:|---:|
+| 5 · directo | 2,93 | 5,09 | 5,94 |
+| 5 · por el proxy, con 50 clientes que no leen | 1,99 | 4,16 | 7,50 |
+| 6 · directo | 3,19 | 5,21 | 6,23 |
+| 6 · fase A (sin DNS) | 1,64 | 3,64 | 5,31 |
+| 6 · fase B (64 consultas DNS de 3 s en vuelo) | 1,91 | 4,16 | 4,81 |
+
+### Escenario 5: backpressure
+
+`VmRSS` del proxy: 3,0 MiB de base y 4,3 MiB de máximo en las 5 corridas, contra un límite de
+22,2 MiB (base + 100 conexiones × 2 × 16 KiB + 16 MiB). Los 50 clientes que no leen tuvieron bytes en
+cola antes y al final de la fase (cola mínima de 124 KiB) y ninguno vio un cierre; el proxy informó
+al menos 50 túneles en cada muestra. Con el buffer lleno deja de leer de la fuente y TCP la frena.
+El p99 de los ecos por el proxy queda 1,6 ms por encima del directo en la mediana; el peor de una
+corrida fue 19,6 ms (corrida 2), muy por debajo del margen de 100 ms. Que el p50 por el proxy dé menos
+que el directo es ruido de loopback: las diferencias son de 1 ms. CPU del proxy en la fase ≤ 2,6 %.
+**Backpressure correcto.**
+
+### Escenario 6: DNS lento
+
+En cada muestra de la fase B hubo entre 60 y 64 consultas lentas en vuelo en el DNS y los 64 pedidos
+por nombre esperando: los 32 hilos del resolver ocupados y el resto en la cola. El p99 de la fase B
+(4,81) no supera al de la A (5,31): los túneles abiertos no se demoran. Lo que espera es cada nombre
+nuevo: un pedido por nombre tardó p50 6,0 s y como máximo 6,2 s (dos turnos de 3 s), sin errores y
+sin pendientes al drenar. CPU del proxy en la fase ≤ 3,6 %. **Aislamiento correcto.**
 
 ## Fuentes
 

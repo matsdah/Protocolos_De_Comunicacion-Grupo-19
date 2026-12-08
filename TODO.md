@@ -102,9 +102,9 @@ Ver notas de clase en [docs/notas-diseno-protocolo.txt](docs/notas-diseno-protoc
   - [x] Entorno con tres network namespaces: generador, proxy y origen (§3 del plan): `test/stress/netns.sh`; muestreo del §6 del plan con `test/stress/observe.sh`
   - [ ] Generador propio (epoll o asyncio) si JMeter se satura antes que el proxy. En el escenario 1 no hizo falta (el tope fue `max_clients`); en el 2, JMeter no pasa de ~325 túneles/s y el proxy los sigue con 6 % de CPU: opcional, para medir su tope de túneles nuevos
   - [x] Origen y scripts de los escenarios 5 (backpressure) y 6 (DNS lento): `test/stress/origen.py`, `escenarios.py` y `escenarios.sh`
-  - [ ] Correr los escenarios (el proxy ya hace túneles) y registrar lo del §6 del plan:
+  - [x] Correr los escenarios (el proxy ya hace túneles) y registrar lo del §6 del plan:
     - [x] Escenarios 5 y 6 con fases de 30 s (validan el arnés; evidencia en las auditorías del paso 6a)
-    - [ ] Escenarios 5 y 6: las cinco corridas finales de 2 a 3 minutos, con calentamiento (regla 7 del plan): `test/stress/corridas-finales.sh`
+    - [x] Escenarios 5 y 6: las cinco corridas finales de 2 a 3 minutos, con calentamiento (regla 7 del plan): `test/stress/corridas-finales.sh`; resultados en `pruebas-de-carga.md` §9
     - [x] Escenarios 1 a 4 y 7 con JMeter: resultados en `pruebas-de-carga.md` §8 (R-61, R-62)
   - [x] Herramienta del escenario 6: solo scripts (JMeter no puede controlar el DNS); corregido en `pruebas-de-carga.md` §5
 - [ ] Preparar casos de prueba propios para la demo (§3)
