@@ -48,7 +48,7 @@ SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto ./bin/client -P 9090 metrics  
 ```
 
 Pruebas de carga con JMeter: `test/stress/jmeter.sh` (sin root; cómo usarlo en
-`test/stress/README.md`). Resultados y conclusiones en `docs/pruebas-de-carga.md` §8. Al medir, el
+`test/stress/README.md`). Resultados y conclusiones en `docs/pruebas-de-carga.md` §8 (JMeter) y §9 (escenarios 5 y 6). Al medir, el
 proxy no debe escribir sus registros en `/mnt/*` desde WSL: el disco de Windows lo traba (R-61).
 
 `CFLAGS` es libre y por defecto vale `-O2 -g`, el valor de la entrega (para depurar: `make clean &&

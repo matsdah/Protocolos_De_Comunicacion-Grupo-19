@@ -3,8 +3,9 @@
 Planes para los escenarios de [pruebas-de-carga.md](../../docs/pruebas-de-carga.md). Ese documento
 define **qué** medir y cómo evitar medir mal; este explica cómo correr los planes.
 
-> Estado: los escenarios 1 a 4 y 7 se corrieron con `jmeter.sh` (abajo), que no necesita root. Los
-> resultados y las conclusiones están en [pruebas-de-carga.md](../../docs/pruebas-de-carga.md) §8. La
+> Estado: los escenarios 1 a 4 y 7 se corrieron con `jmeter.sh` (abajo), que no necesita root, y los 5
+> y 6 con `corridas-finales.sh`. Los resultados y las conclusiones están en
+> [pruebas-de-carga.md](../../docs/pruebas-de-carga.md) §8 (JMeter) y §9 (escenarios 5 y 6). La
 > autenticación SOCKS de Java funciona con el `Authenticator` del setUp: el proxy registra `CONNECT`
 > con el usuario y `auth_failed` queda en 0.
 
