@@ -1,4 +1,4 @@
-# EstoiSocks: proxy SOCKSv5 - Grupo 19
+# EstoiSOCKS: proxy SOCKSv5 - Grupo 19
 
 Trabajo Práctico Especial de **Protocolos de Comunicación** (ITBA), 2º cuatrimestre 2026.
 
