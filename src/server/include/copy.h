@@ -2,7 +2,6 @@
 #define COPY_H
 
 #include <stdbool.h>
-
 #include "direction.h"
 #include "selector.h"
 

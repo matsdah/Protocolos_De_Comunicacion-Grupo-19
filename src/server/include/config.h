@@ -3,7 +3,6 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-
 #include "args.h"
 #include "socks5.h"
 
@@ -18,28 +17,28 @@
 /* ---- Constantes: no cambian en ejecución ------------------------------------- */
 
 /** cada cuánto se revisan los plazos, como máximo */
-#define CONFIG_TICK_MS              1000
+#define CONFIG_TICK_MS 1000
 /** plazo para enviar una respuesta de error y para que el cliente cierre. Suman
  *  menos de los 10 s que exige RFC 1928 */
-#define CONFIG_REPLY_TIMEOUT_MS     6000
-#define CONFIG_LINGER_TIMEOUT_MS    2000
+#define CONFIG_REPLY_TIMEOUT_MS 6000
+#define CONFIG_LINGER_TIMEOUT_MS 2000
 
-#define CONFIG_RESOLVER_WORKERS     32
+#define CONFIG_RESOLVER_WORKERS 32
 /** pedidos de DNS en espera; con la cola llena se responde 0x01 (decisión 5) */
-#define CONFIG_RESOLVER_QUEUE_MAX   1024
-#define CONFIG_MNG_SESSIONS_MAX     16
+#define CONFIG_RESOLVER_QUEUE_MAX 1024
+#define CONFIG_MNG_SESSIONS_MAX 16
 
 /** descriptores que no son de clientes (decisión 20) */
-#define CONFIG_FD_RESERVE           128
+#define CONFIG_FD_RESERVE 128
 /** hasta dónde se sube el límite de descriptores */
-#define CONFIG_FD_TARGET            10240
+#define CONFIG_FD_TARGET 10240
 /** lo que exige el enunciado */
-#define CONFIG_CLIENTS_REQUIRED     500
+#define CONFIG_CLIENTS_REQUIRED 500
 
-#define CONFIG_BUFFER_MIN           1024
-#define CONFIG_BUFFER_MAX           (1024 * 1024)
+#define CONFIG_BUFFER_MIN 1024
+#define CONFIG_BUFFER_MAX (1024 * 1024)
 
-#define CONFIG_ACCESS_LOG_PATH      "access.log"
+#define CONFIG_ACCESS_LOG_PATH "access.log"
 
 _Static_assert(CONFIG_BUFFER_MIN >= SOCKS_MSG_MAX, "el buffer no alcanza para un mensaje");
 /** dos ticks de margen: cada plazo se detecta con hasta un tick de demora */
@@ -66,12 +65,12 @@ struct config {
     unsigned idle_timeout_ms;
 
     /** bytes por sentido, entre CONFIG_BUFFER_MIN y CONFIG_BUFFER_MAX */
-    size_t   buffer_size;
+    size_t buffer_size;
     /** nunca mayor que lo calculado al arrancar (fd_limits.h) */
     unsigned max_clients;
 
     /** permite el método 0x00 (decisión 3) */
-    bool     allow_no_auth;
+    bool allow_no_auth;
 };
 
 enum config_status {

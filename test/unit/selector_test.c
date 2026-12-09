@@ -28,12 +28,12 @@ END_TEST
 
 START_TEST(test_next_capacity) {
     const size_t data[] = {
-         0,  1,
-         1,  2,
-         2,  4,
-         3,  4,
-         4,  8,
-         7,  8,
+         0, 1,
+         1, 2,
+         2, 4,
+         3, 4,
+         4, 8,
+         7, 8,
          8, 16,
         15, 16,
         31, 32,
@@ -93,27 +93,27 @@ START_TEST(test_selector_register_fd) {
     fd_selector s = selector_new(INITIAL_SIZE);
     ck_assert_ptr_nonnull(s);
 
-    ck_assert_uint_eq(SELECTOR_IARGS,   selector_register(0, -1, 0, 0, data_mark));
+    ck_assert_uint_eq(SELECTOR_IARGS, selector_register(0, -1, 0, 0, data_mark));
 
     const struct fd_handler h = {
-        .handle_read   = NULL,
-        .handle_write  = NULL,
-        .handle_close  = destroy_callback,
+        .handle_read = NULL,
+        .handle_write = NULL,
+        .handle_close = destroy_callback,
     };
     // Sin interés no se agrega a epoll: el fd no necesita estar abierto.
     int fd = ITEMS_MAX_SIZE - 1;
     ck_assert_uint_eq(SELECTOR_SUCCESS,
                       selector_register(s, fd, &h, 0, data_mark));
     const struct item *item = s->fds + fd;
-    ck_assert_int_eq (fd,         item->fd);
-    ck_assert_ptr_eq (&h,         item->handler);
-    ck_assert_uint_eq(0,          item->interest);
-    ck_assert_ptr_eq (data_mark,  item->data);
+    ck_assert_int_eq (fd, item->fd);
+    ck_assert_ptr_eq (&h, item->handler);
+    ck_assert_uint_eq(0, item->interest);
+    ck_assert_ptr_eq (data_mark, item->data);
     ck_assert(!item->in_epoll);
 
     selector_destroy(s);
     // destroy desregistró?
-    ck_assert_uint_eq(1,          destroy_count);
+    ck_assert_uint_eq(1, destroy_count);
 
 }
 END_TEST
@@ -124,9 +124,9 @@ START_TEST(test_selector_register_unregister_register) {
     ck_assert_ptr_nonnull(s);
 
     const struct fd_handler h = {
-        .handle_read   = NULL,
-        .handle_write  = NULL,
-        .handle_close  = destroy_callback,
+        .handle_read = NULL,
+        .handle_write = NULL,
+        .handle_close = destroy_callback,
     };
     int fd = ITEMS_MAX_SIZE - 1;
     ck_assert_uint_eq(SELECTOR_SUCCESS,
@@ -136,22 +136,22 @@ START_TEST(test_selector_register_unregister_register) {
                       selector_unregister_fd(s, fd));
 
     const struct item *item = s->fds + fd;
-    ck_assert_int_eq (FD_UNUSED,  item->fd);
-    ck_assert_ptr_eq (0x00,       item->handler);
-    ck_assert_uint_eq(0,          item->interest);
-    ck_assert_ptr_eq (0x00,       item->data);
+    ck_assert_int_eq (FD_UNUSED, item->fd);
+    ck_assert_ptr_eq (0x00, item->handler);
+    ck_assert_uint_eq(0, item->interest);
+    ck_assert_ptr_eq (0x00, item->data);
 
     ck_assert_uint_eq(SELECTOR_SUCCESS,
                       selector_register(s, fd, &h, 0, data_mark));
     item = s->fds + fd;
-    ck_assert_int_eq (fd,         item->fd);
-    ck_assert_ptr_eq (&h,         item->handler);
-    ck_assert_uint_eq(0,          item->interest);
-    ck_assert_ptr_eq (data_mark,  item->data);
+    ck_assert_int_eq (fd, item->fd);
+    ck_assert_ptr_eq (&h, item->handler);
+    ck_assert_uint_eq(0, item->interest);
+    ck_assert_ptr_eq (data_mark, item->data);
     ck_assert_uint_ne(first_generation, item->generation);
 
     selector_destroy(s);
-    ck_assert_uint_eq(2,          destroy_count);
+    ck_assert_uint_eq(2, destroy_count);
 
 }
 END_TEST
@@ -162,7 +162,7 @@ END_TEST
 
 static fd_selector new_selector_sized(size_t initial) {
     const struct selector_init c = {
-        .signal         = SIGALRM,
+        .signal = SIGALRM,
         .select_timeout = { .tv_sec = 0, .tv_nsec = WAIT_MS * 1000 * 1000 },
     };
     ck_assert_int_eq(SELECTOR_SUCCESS, selector_init(&c));
@@ -191,13 +191,13 @@ struct counts {
     unsigned read, write, block, close;
 };
 
-static void count_read (struct selector_key *k) { ((struct counts *)k->data)->read++;  }
+static void count_read (struct selector_key *k) { ((struct counts *)k->data)->read++; }
 static void count_write(struct selector_key *k) { ((struct counts *)k->data)->write++; }
 static void count_block(struct selector_key *k) { ((struct counts *)k->data)->block++; }
 static void count_close(struct selector_key *k) { ((struct counts *)k->data)->close++; }
 
 static const struct fd_handler counting = {
-    .handle_read  = count_read,
+    .handle_read = count_read,
     .handle_write = count_write,
     .handle_block = count_block,
     .handle_close = count_close,
@@ -356,7 +356,7 @@ END_TEST
 /** Una fracción de ms no se redondea a 0: eso sería no esperar nada. */
 START_TEST(test_timeout_rounds_up) {
     const struct selector_init half_ms = {
-        .signal         = SIGALRM,
+        .signal = SIGALRM,
         .select_timeout = { .tv_sec = 0, .tv_nsec = 500 * 1000 },
     };
     ck_assert_int_eq(SELECTOR_SUCCESS, selector_init(&half_ms));
@@ -376,29 +376,29 @@ END_TEST
 
 /* ---- Desregistrar durante una vuelta ------------------------------------------ */
 
-static int         victim_fd;
-static int         replacement_fd;
+static int victim_fd;
+static int replacement_fd;
 static struct counts replacement_counts;
-static unsigned    killer_calls;
+static unsigned killer_calls;
 
 static void close_fd(struct selector_key *key) {
     close(key->fd);
 }
 
 static const struct fd_handler closing = {
-    .handle_read  = count_read,
+    .handle_read = count_read,
     .handle_close = close_fd,
 };
 
 static const struct fd_handler replacement = {
-    .handle_read  = count_read,
+    .handle_read = count_read,
     .handle_write = count_write,
 };
 
 /** El primero que se atiende desregistra (y cierra) al otro y ocupa su número. */
 static void kill_other(struct selector_key *key) {
     if(killer_calls++ > 0) {
-        return;     // sigue legible en las vueltas siguientes
+        return; // sigue legible en las vueltas siguientes
     }
     const int other = key->fd == victim_fd ? replacement_fd : victim_fd;
     selector_unregister_fd(key->s, other);
@@ -414,7 +414,7 @@ static void kill_other(struct selector_key *key) {
 }
 
 static const struct fd_handler killer = {
-    .handle_read  = kill_other,
+    .handle_read = kill_other,
     .handle_close = close_fd,
 };
 
@@ -430,7 +430,7 @@ START_TEST(test_unregistered_during_iteration) {
 
     // Los dos están listos en la misma vuelta: el que se atiende segundo no debe
     // recibir su evento, ni dárselo al fd que ocupó su número.
-    victim_fd      = a[0];
+    victim_fd = a[0];
     replacement_fd = b[0];
     ck_assert_int_eq(SELECTOR_SUCCESS, selector_register(s, a[0], &killer, OP_READ, NULL));
     ck_assert_int_eq(SELECTOR_SUCCESS, selector_register(s, b[0], &killer, OP_READ, NULL));
@@ -472,7 +472,7 @@ END_TEST
 
 /** El handler de lectura reemplaza su propio fd por otro con el mismo número. */
 static struct counts self_counts;
-static int           self_replacement = -1;
+static int self_replacement = -1;
 
 static void replace_self(struct selector_key *key) {
     const int old = key->fd;
@@ -487,7 +487,7 @@ static void replace_self(struct selector_key *key) {
 }
 
 static const struct fd_handler self_replacing = {
-    .handle_read  = replace_self,
+    .handle_read = replace_self,
     .handle_write = count_write,
     .handle_close = close_fd,
 };
@@ -529,7 +529,7 @@ static void grow_table(struct selector_key *key) {
 }
 
 static const struct fd_handler growing = {
-    .handle_read  = grow_table,
+    .handle_read = grow_table,
     .handle_write = count_write,
 };
 
@@ -610,7 +610,7 @@ START_TEST(test_set_interest_failure_keeps_interest) {
     ck_assert_int_eq(0, pipe(p));
     struct counts c = { 0 };
     ck_assert_int_eq(SELECTOR_SUCCESS, selector_register(s, p[0], &counting, OP_READ, &c));
-    close(p[0]);    // a espaldas del selector
+    close(p[0]); // a espaldas del selector
     ck_assert_int_eq(SELECTOR_IO, selector_set_interest(s, p[0], OP_WRITE));
     ck_assert_int_eq(OP_READ, s->fds[p[0]].interest);
     selector_destroy(s);
@@ -652,7 +652,7 @@ START_TEST(test_fd_above_fd_setsize) {
     if(dup2(p[0], high) != high) {
         close(p[0]);
         close(p[1]);
-        return;     // el entorno no deja abrir un fd tan alto
+        return; // el entorno no deja abrir un fd tan alto
     }
     close(p[0]);
 
@@ -672,7 +672,7 @@ END_TEST
 
 struct notifier {
     fd_selector s;
-    int         fd;
+    int fd;
 };
 
 static void *notify_later(void *arg) {
@@ -685,7 +685,7 @@ static void *notify_later(void *arg) {
 START_TEST(test_notify_block_wakes_up) {
     // Plazo largo: si la señal no interrumpiera la espera, tardaría 2 s.
     const struct selector_init conf_long = {
-        .signal         = SIGALRM,
+        .signal = SIGALRM,
         .select_timeout = { .tv_sec = 2 },
     };
     ck_assert_int_eq(SELECTOR_SUCCESS, selector_init(&conf_long));
@@ -718,7 +718,7 @@ START_TEST(test_notify_block_wakes_up) {
 END_TEST
 
 static Suite *suite(void) {
-    Suite *s  = suite_create("nio");
+    Suite *s = suite_create("nio");
     TCase *tc = tcase_create("nio");
 
     tcase_add_test(tc, test_next_capacity);

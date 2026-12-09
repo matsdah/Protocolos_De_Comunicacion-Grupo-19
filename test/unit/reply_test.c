@@ -7,7 +7,6 @@
 #include <netdb.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include "reply.h"
 #include "tests.h"
 
@@ -33,11 +32,11 @@
  * Verifica que en el buffer quedan exactamente `n` bytes iguales a `expected`. Es
  * una macro para que check informe la línea de la prueba y no la de un auxiliar.
  */
-#define ASSERT_LEFTOVER(b, expected, n) do {                    \
-        size_t avail_;                                          \
-        const uint8_t *ptr_ = buffer_read_ptr((b), &avail_);    \
-        ck_assert_uint_eq(avail_, (n));                         \
-        ck_assert_mem_eq(ptr_, (expected), (n));                \
+#define ASSERT_LEFTOVER(b, expected, n) do { \
+        size_t avail_; \
+        const uint8_t *ptr_ = buffer_read_ptr((b), &avail_); \
+        ck_assert_uint_eq(avail_, (n)); \
+        ck_assert_mem_eq(ptr_, (expected), (n)); \
     } while(0)
 
 static struct sockaddr_storage ipv4(const char *ip, const uint16_t port){
@@ -45,7 +44,7 @@ static struct sockaddr_storage ipv4(const char *ip, const uint16_t port){
     memset(&ss, 0, sizeof(ss));
     struct sockaddr_in *in = (struct sockaddr_in *)&ss;
     in->sin_family = AF_INET;
-    in->sin_port   = htons(port);
+    in->sin_port = htons(port);
     ck_assert_int_eq(inet_pton(AF_INET, ip, &in->sin_addr), 1);
     return ss;
 }
@@ -55,7 +54,7 @@ static struct sockaddr_storage ipv6(const char *ip, const uint16_t port){
     memset(&ss, 0, sizeof(ss));
     struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&ss;
     in6->sin6_family = AF_INET6;
-    in6->sin6_port   = htons(port);
+    in6->sin6_port = htons(port);
     ck_assert_int_eq(inet_pton(AF_INET6, ip, &in6->sin6_addr), 1);
     return ss;
 }
@@ -64,7 +63,7 @@ static struct sockaddr_storage ipv6(const char *ip, const uint16_t port){
 
 START_TEST(test_errno_connection_refused){
     ck_assert_int_eq(reply_from_errno(ECONNREFUSED), SOCKS_REPLY_CONNECTION_REFUSED);
-    ck_assert_int_eq(reply_from_errno(ECONNRESET),   SOCKS_REPLY_CONNECTION_REFUSED);
+    ck_assert_int_eq(reply_from_errno(ECONNRESET), SOCKS_REPLY_CONNECTION_REFUSED);
 }
 END_TEST
 

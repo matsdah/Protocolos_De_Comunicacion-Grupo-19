@@ -2,12 +2,10 @@
  * handshake.c - decisiones del handshake SOCKS. Dueño: Tony.
  */
 #include "handshake.h"
-
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <string.h>
 #include <sys/socket.h>
-
 #include "access_log.h"
 #include "clock.h"
 #include "config.h"
@@ -106,7 +104,7 @@ unsigned auth_read_process(struct conn *c){
         // El nombre del parser, con su largo: c->username se corta en el primer cero (R-29).
         struct access_info info;
         conn_access_info(c, &info);
-        info.user     = p->username;
+        info.user = p->username;
         info.user_len = p->ulen;
         access_log_write(ACCESS_AUTH_FAIL, &info);
     }
@@ -131,14 +129,14 @@ static socklen_t handshake_literal(const struct socks_request *r, struct sockadd
     if(r->atyp == SOCKS_ATYP_IPV4){
         struct sockaddr_in *in = (struct sockaddr_in *)ss;
         in->sin_family = AF_INET;
-        in->sin_port   = htons(r->port);
-        in->sin_addr   = r->addr.ipv4;
+        in->sin_port = htons(r->port);
+        in->sin_addr = r->addr.ipv4;
         return sizeof(*in);
     }
     struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)ss;
     in6->sin6_family = AF_INET6;
-    in6->sin6_port   = htons(r->port);
-    in6->sin6_addr   = r->addr.ipv6;
+    in6->sin6_port = htons(r->port);
+    in6->sin6_addr = r->addr.ipv6;
     return sizeof(*in6);
 }
 
@@ -223,7 +221,7 @@ unsigned handshake_succeed(struct conn *c){
     if(!reply_marshall(&c->buf[DIR_O2C], SOCKS_REPLY_SUCCEEDED, (const struct sockaddr *)&bound)){
         return CONN_ERROR;
     }
-    c->reply     = SOCKS_REPLY_SUCCEEDED;
+    c->reply = SOCKS_REPLY_SUCCEEDED;
     c->connected = true;
     metrics_reply(SOCKS_REPLY_SUCCEEDED);
     handshake_log(c, ACCESS_CONNECT);

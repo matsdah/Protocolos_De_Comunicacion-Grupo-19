@@ -4,7 +4,6 @@
 #include <check.h>
 #include <errno.h>
 #include <stdlib.h>
-
 #include "nio.h"
 
 START_TEST(test_would_block){
@@ -29,7 +28,7 @@ START_TEST(test_real_errors){
 END_TEST
 
 static Suite *suite(void){
-    Suite *s  = suite_create("nio");
+    Suite *s = suite_create("nio");
     TCase *tc = tcase_create("nio");
 
     tcase_add_test(tc, test_would_block);

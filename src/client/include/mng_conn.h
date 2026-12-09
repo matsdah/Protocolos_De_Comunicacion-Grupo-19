@@ -49,7 +49,7 @@ struct mng_conn {
 
     /** bytes recibidos que todavía no forman una línea completa */
     char in[MNG_LINE_MAX];
-    size_t  in_len;
+    size_t in_len;
 };
 
 /** milisegundos de CLOCK_MONOTONIC */

@@ -4,7 +4,6 @@
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include "request.h"
 #include "tests.h"
 
@@ -42,11 +41,11 @@ static size_t pending(buffer *b){
  * Verifica que en el buffer quedan exactamente `n` bytes iguales a `expected`. Es
  * una macro para que check informe la línea de la prueba y no la de un auxiliar.
  */
-#define ASSERT_LEFTOVER(b, expected, n) do {                    \
-        size_t avail_;                                          \
-        const uint8_t *ptr_ = buffer_read_ptr((b), &avail_);    \
-        ck_assert_uint_eq(avail_, (n));                         \
-        ck_assert_mem_eq(ptr_, (expected), (n));                \
+#define ASSERT_LEFTOVER(b, expected, n) do { \
+        size_t avail_; \
+        const uint8_t *ptr_ = buffer_read_ptr((b), &avail_); \
+        ck_assert_uint_eq(avail_, (n)); \
+        ck_assert_mem_eq(ptr_, (expected), (n)); \
     } while(0)
 
 /** arma VER CMD RSV ATYP DST.ADDR DST.PORT. Con FQDN antepone el largo */
@@ -67,11 +66,11 @@ static size_t build(uint8_t *dst, const uint8_t cmd, const uint8_t atyp, const u
     return n;
 }
 
-static const uint8_t IP4[4]   = { 127, 0, 0, 1 };
-static const uint8_t IP6[16]  = { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01 };
-static const char    NAME[]   = "example.org";
+static const uint8_t IP4[4] = { 127, 0, 0, 1 };
+static const uint8_t IP6[16] = { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01 };
+static const char NAME[] = "example.org";
 /** datos que el cliente puede mandar pegados al pedido: son del túnel */
-static const uint8_t EXTRA[]  = { 'G', 'E', 'T', ' ', '/', '\r', '\n' };
+static const uint8_t EXTRA[] = { 'G', 'E', 'T', ' ', '/', '\r', '\n' };
 
 /** parsea `msg` de una vez sobre un pedido nuevo */
 static enum parse_status parse_all(const uint8_t *msg, const size_t n, struct request_parser *p,
@@ -152,7 +151,7 @@ START_TEST(test_fqdn_max_len){
     memset(name, 'a', sizeof(name));
     size_t n = build(msg, SOCKS_CMD_CONNECT, SOCKS_ATYP_FQDN, name, sizeof(name), 80);
     ck_assert_uint_eq(n, 262);
-    msg[n++] = 0xAA;  // primer byte del túnel
+    msg[n++] = 0xAA; // primer byte del túnel
     buffer b;
     struct socks_request out = { 0 };
     struct request_parser p;
@@ -335,7 +334,7 @@ START_TEST(test_done_is_sticky){
     buffer b;
     struct socks_request out = { 0 };
     struct request_parser p;
-    const enum parse_status first  = parse_all(msg, n, &p, &out, &b, raw);
+    const enum parse_status first = parse_all(msg, n, &p, &out, &b, raw);
     const enum parse_status second = request_parser_consume(&p, &b);
 
     ck_assert_int_eq(second, PARSE_DONE);

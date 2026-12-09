@@ -4,7 +4,6 @@
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include "auth.h"
 #include "tests.h"
 
@@ -32,11 +31,11 @@ static size_t pending(buffer *b){
 }
 
 /** como macro, para que check informe la línea de la prueba */
-#define ASSERT_LEFTOVER(b, expected, n) do {                    \
-        size_t avail_;                                          \
-        const uint8_t *ptr_ = buffer_read_ptr((b), &avail_);    \
-        ck_assert_uint_eq(avail_, (n));                         \
-        ck_assert_mem_eq(ptr_, (expected), (n));                \
+#define ASSERT_LEFTOVER(b, expected, n) do { \
+        size_t avail_; \
+        const uint8_t *ptr_ = buffer_read_ptr((b), &avail_); \
+        ck_assert_uint_eq(avail_, (n)); \
+        ck_assert_mem_eq(ptr_, (expected), (n)); \
     } while(0)
 
 /** arma VER ULEN UNAME PLEN PASSWD en `out`; retorna el largo */
@@ -60,11 +59,11 @@ static const uint8_t JUAN[] = {
 /** comienzo de un pedido CONNECT: lo que el cliente puede mandar pegado */
 static const uint8_t NEXT_MSG[] = { 0x05, 0x01, 0x00, 0x01, 0x7F };
 
-#define ASSERT_JUAN(p) do {                                     \
-        ck_assert_uint_eq((p)->ulen, 4);                        \
-        ck_assert_uint_eq((p)->plen, 6);                        \
-        ck_assert_mem_eq((p)->username, "juan", 5);             \
-        ck_assert_mem_eq((p)->password, "s3cr3t", 7);           \
+#define ASSERT_JUAN(p) do { \
+        ck_assert_uint_eq((p)->ulen, 4); \
+        ck_assert_uint_eq((p)->plen, 6); \
+        ck_assert_mem_eq((p)->username, "juan", 5); \
+        ck_assert_mem_eq((p)->password, "s3cr3t", 7); \
     } while(0)
 
 /* ---- parseo: mensajes válidos ------------------------------------------------- */

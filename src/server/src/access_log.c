@@ -2,9 +2,7 @@
  * access_log.c - registro de acceso. Dueño: Mats.
  */
 #include "access_log.h"
-
 #include <inttypes.h>
-
 #include "addr.h"
 #include "log_buffer.h"
 

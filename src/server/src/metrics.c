@@ -2,14 +2,12 @@
  * metrics.c - contadores. Dueño: Mats.
  */
 #include "metrics.h"
-
 #include <string.h>
-
 #include "clock.h"
 
 /** contadores vigentes. uptime_ms se calcula al pedirlos */
 static struct metrics_snapshot counters;
-static int64_t                 started_ms;
+static int64_t started_ms;
 
 void metrics_init(void){
     memset(&counters, 0, sizeof(counters));

@@ -11,7 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
 #include "access_log.h"
 #include "addr.h"
 #include "args.h"

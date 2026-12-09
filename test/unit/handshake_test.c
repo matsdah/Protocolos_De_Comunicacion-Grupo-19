@@ -9,7 +9,6 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
-
 #include "access_log.h"
 #include "clock.h"
 #include "config.h"
@@ -58,11 +57,11 @@ static void release(void){
 }
 
 /** check no llama a teardown() si setup() falla: libera y después informa */
-#define SETUP_CHECK(cond, msg) do {                 \
-        if(!(cond)) {                               \
-            release();                              \
-            ck_abort_msg("setup: %s", (msg));       \
-        }                                           \
+#define SETUP_CHECK(cond, msg) do { \
+        if(!(cond)) { \
+            release(); \
+            ck_abort_msg("setup: %s", (msg)); \
+        } \
     } while(0)
 
 static void setup(void){
@@ -97,10 +96,10 @@ static struct conn *new_conn(void){
     }
     c->client_fd = -1;
     c->origin_fd = -1;
-    c->id        = 7;
+    c->id = 7;
     struct sockaddr_in *in = (struct sockaddr_in *)&c->client_addr;
     in->sin_family = AF_INET;
-    in->sin_port   = htons(53882);
+    in->sin_port = htons(53882);
     inet_pton(AF_INET, "192.0.2.50", &in->sin_addr);
     connect_ctx_init(&c->connect);
     return c;
@@ -125,17 +124,17 @@ static void feed(struct conn *c, const uint8_t *data, size_t n){
 }
 
 /** lo que hay en el buffer, como macro para que check informe la línea de la prueba */
-#define ASSERT_BUF(b, expected, n) do {                         \
-        size_t avail_;                                          \
-        const uint8_t *ptr_ = buffer_read_ptr((b), &avail_);    \
-        ck_assert_uint_eq(avail_, (n));                         \
-        ck_assert_mem_eq(ptr_, (expected), (n));                \
+#define ASSERT_BUF(b, expected, n) do { \
+        size_t avail_; \
+        const uint8_t *ptr_ = buffer_read_ptr((b), &avail_); \
+        ck_assert_uint_eq(avail_, (n)); \
+        ck_assert_mem_eq(ptr_, (expected), (n)); \
     } while(0)
 
-#define ASSERT_EMPTY(b) do {                                    \
-        size_t avail_;                                          \
-        buffer_read_ptr((b), &avail_);                          \
-        ck_assert_uint_eq(avail_, 0);                           \
+#define ASSERT_EMPTY(b) do { \
+        size_t avail_; \
+        buffer_read_ptr((b), &avail_); \
+        ck_assert_uint_eq(avail_, 0); \
     } while(0)
 
 /**
@@ -746,7 +745,7 @@ START_TEST(test_succeed_without_local_address_rejects){
         const uint8_t expected[] = { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
         ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
         ck_assert(!c->connected);
-        free_conn(c);                           // cierra fds[i][0]
+        free_conn(c); // cierra fds[i][0]
         close(fds[i][1]);
     }
     ck_assert_uint_eq(replies(SOCKS_REPLY_SUCCEEDED), 0);
@@ -808,8 +807,8 @@ END_TEST
  * el "cliente": el aviso viaja por su número.
  */
 static fd_selector dns_selector;
-static int         dns_fds[2] = { -1, -1 };
-static bool        dns_selector_lib, dns_pool, dns_registered;
+static int dns_fds[2] = { -1, -1 };
+static bool dns_selector_lib, dns_pool, dns_registered;
 
 static void dns_block(struct selector_key *key){
     *(bool *)key->data = true;
@@ -845,11 +844,11 @@ static void dns_release(void){
     release();
 }
 
-#define DNS_CHECK(cond, msg) do {                   \
-        if(!(cond)) {                               \
-            dns_release();                          \
-            ck_abort_msg("setup: %s", (msg));       \
-        }                                           \
+#define DNS_CHECK(cond, msg) do { \
+        if(!(cond)) { \
+            dns_release(); \
+            ck_abort_msg("setup: %s", (msg)); \
+        } \
     } while(0)
 
 static void dns_setup(void){
@@ -857,7 +856,7 @@ static void dns_setup(void){
     dns_selector = NULL;
     dns_selector_lib = dns_pool = dns_registered = dns_arrived = false;
     const struct selector_init conf = {
-        .signal         = SIGALRM,
+        .signal = SIGALRM,
         .select_timeout = { .tv_sec = 0, .tv_nsec = 50 * 1000 * 1000 },
     };
     dns_selector_lib = selector_init(&conf) == SELECTOR_SUCCESS;
@@ -890,14 +889,14 @@ static struct conn *resolving_conn(void){
     static const uint8_t req[] = { 0x05, 0x01, 0x00, 0x03, 9, '1', '2', '7', '.', '0', '.',
                                    '0', '.', '1', 0x00, 0x50 };
     struct conn *c = new_conn();
-    c->selector  = dns_selector;
+    c->selector = dns_selector;
     c->client_fd = dns_fds[0];
     request_read_init(c);
     feed(c, req, sizeof(req));
 
     ck_assert_uint_eq(request_read_process(c), CONN_RESOLVING);
     ck_assert_ptr_nonnull(c->dns_job);
-    for(int i = 0; i < 100 && !dns_arrived; i++){       // hasta 5 s: solo detecta un cuelgue
+    for(int i = 0; i < 100 && !dns_arrived; i++){ // hasta 5 s: solo detecta un cuelgue
         ck_assert_int_eq(selector_select(dns_selector), SELECTOR_SUCCESS);
     }
     ck_assert_msg(dns_arrived, "el aviso del resolver no llegó");
@@ -909,12 +908,12 @@ START_TEST(test_resolve_done_connects_to_result){
     inet_pton(AF_INET, "127.0.0.1", &mng.sin_addr);
     policy_set_management((const struct sockaddr *)&mng);
     struct conn *c = resolving_conn();
-    c->deadline = clock_now_ms() + 60 * 1000;           // como lo fija conn.c al llegar
+    c->deadline = clock_now_ms() + 60 * 1000; // como lo fija conn.c al llegar
 
     const unsigned next = resolve_done(c);
     ck_assert_ptr_null(c->dns_job);
-    ck_assert_ptr_nonnull(c->connect.resolved);         // la lista es de connect_ctx
-    ck_assert_int_eq(c->origin_fd, -1);                 // no se creó ningún socket
+    ck_assert_ptr_nonnull(c->connect.resolved); // la lista es de connect_ctx
+    ck_assert_int_eq(c->origin_fd, -1); // no se creó ningún socket
     const uint8_t expected[] = { 0x05, 0x02, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
     ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));
     ck_assert_uint_eq(next, CONN_REPLY_WRITE);
@@ -937,7 +936,7 @@ START_TEST(test_resolve_done_after_deadline){
 
     const unsigned next = resolve_done(c);
     ck_assert_ptr_null(c->dns_job);
-    ck_assert_ptr_null(c->connect.resolved);            // la lista ya se liberó
+    ck_assert_ptr_null(c->connect.resolved); // la lista ya se liberó
     ck_assert_int_eq(c->origin_fd, -1);
     const uint8_t expected[] = { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
     ASSERT_BUF(&c->buf[DIR_O2C], expected, sizeof(expected));

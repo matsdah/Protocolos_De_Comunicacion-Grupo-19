@@ -318,8 +318,8 @@ Revisarlos: hay que poder defenderlos.
 
 Vale para el código del grupo (`src/server`, `src/client` y sus pruebas). El de la cátedra
 (`src/lib`, `args.c`, `args.h` y las pruebas de `src/lib`) conserva el resto de su formato (`) {`),
-pero también lleva la firma de cada función en una línea. Ejemplo de referencia:
-`src/server/src/users.c`.
+pero también lleva la firma de cada función en una línea, un solo espacio entre tokens y los
+`#include` en un solo bloque. Ejemplo de referencia: `src/server/src/users.c`.
 
 **Formato**
 - 4 espacios de sangría, sin tabs. Hasta 100 columnas. Sin espacios al final de las líneas.
@@ -330,6 +330,10 @@ pero también lleva la firma de cada función en una línea. Ejemplo de referenc
 - Los `case` van sangrados dentro del `switch`. Un `case` por línea solo en tablas de una sentencia
   (`case X: return "...";`).
 - Punteros pegados al nombre: `char *p`, `const char *s`.
+- Nada se alinea en columnas: un solo espacio entre tokens. Vale para declaraciones y campos
+  (`static bool mng_set;`, no `static bool          mng_set;`), prototipos (`unsigned
+  resolve_done(struct conn *c);`), `#define`, inicializadores designados, asignaciones seguidas y
+  comentarios al final de la línea. La sangría al principio de la línea no cambia.
 - Las condiciones que no entran en una línea se cortan antes del operador (`&&`, `||`), alineadas
   con la primera.
 
@@ -349,8 +353,9 @@ pero también lleva la firma de cada función en una línea. Ejemplo de referenc
   `Origen: cátedra (Juan F. Codagnone).` en lugar del dueño. En los `.c` va al principio; en los
   `.h`, después de la guarda y los `#include`. El detalle del módulo se documenta en el `.h`.
 - Guarda: el nombre del archivo en mayúsculas (`USERS_H`).
-- `#include` en tres grupos separados por una línea en blanco: el header propio (en los `.c`), los
-  del sistema y los del proyecto, cada grupo en orden alfabético y sin comentarios al costado.
+- `#include` en un solo bloque, sin líneas en blanco: primero el header propio (en los `.c`),
+  después los del sistema y al final los del proyecto, cada grupo en orden alfabético y sin
+  comentarios al costado.
 
 **Nombres y constantes**
 - `snake_case` para funciones, variables y tipos; los símbolos públicos con el prefijo del módulo.

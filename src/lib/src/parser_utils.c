@@ -2,7 +2,6 @@
  * parser_utils.c - factory de ciertos parsers típicos. Origen: cátedra (Juan F. Codagnone).
  */
 #include "parser_utils.h"
-
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,8 +9,8 @@
 const char *parser_utils_strcmpi_event(const enum string_cmp_event_types type) {
     switch(type) {
         case STRING_CMP_MAYEQ: return "wait(c)";
-        case STRING_CMP_EQ:    return "eq(c)";
-        case STRING_CMP_NEQ:   return "neq(c)";
+        case STRING_CMP_EQ: return "eq(c)";
+        case STRING_CMP_NEQ: return "neq(c)";
     }
     // Sin default: así -Wswitch avisa si se agrega un evento. Un valor fuera del enum
     // retornaba un puntero sin inicializar.
@@ -19,20 +18,20 @@ const char *parser_utils_strcmpi_event(const enum string_cmp_event_types type) {
 }
 
 static void may_eq(struct parser_event *ret, const uint8_t c) {
-    ret->type    = STRING_CMP_MAYEQ;
-    ret->n       = 1;
+    ret->type = STRING_CMP_MAYEQ;
+    ret->n = 1;
     ret->data[0] = c;
 }
 
 static void eq(struct parser_event *ret, const uint8_t c) {
-    ret->type    = STRING_CMP_EQ;
-    ret->n       = 1;
+    ret->type = STRING_CMP_EQ;
+    ret->n = 1;
     ret->data[0] = c;
 }
 
 static void neq(struct parser_event *ret, const uint8_t c) {
-    ret->type    = STRING_CMP_NEQ;
-    ret->n       = 1;
+    ret->type = STRING_CMP_NEQ;
+    ret->n = 1;
     ret->data[0] = c;
 }
 
@@ -67,8 +66,8 @@ static void neq(struct parser_event *ret, const uint8_t c) {
 struct parser_definition parser_utils_strcmpi(const char *s) {
     const size_t n = strlen(s);
 
-    struct parser_state_transition **states   = calloc(n + 2, sizeof(*states));
-    size_t *nstates                           = calloc(n + 2, sizeof(*nstates));
+    struct parser_state_transition **states = calloc(n + 2, sizeof(*states));
+    size_t *nstates = calloc(n + 2, sizeof(*nstates));
     struct parser_state_transition *transitions= calloc(3 *(n + 2),
                                                         sizeof(*transitions));
     if(states == NULL || nstates == NULL || transitions == NULL) {
@@ -77,16 +76,16 @@ struct parser_definition parser_utils_strcmpi(const char *s) {
         free(transitions);
 
         struct parser_definition def = {
-            .start_state   = 0,
-            .states_count  = 0,
-            .states        = NULL,
-            .states_n      = NULL,
+            .start_state = 0,
+            .states_count = 0,
+            .states = NULL,
+            .states_n = NULL,
         };
         return def;
     }
 
     // estados fijos
-    const size_t st_eq  = n;
+    const size_t st_eq = n;
     const size_t st_neq = n + 1;
 
     for(size_t i = 0; i < n; i++) {
@@ -101,28 +100,28 @@ struct parser_definition parser_utils_strcmpi(const char *s) {
         transitions[i * 3 + 2].when = ANY;
         transitions[i * 3 + 2].dest = st_neq;
         transitions[i * 3 + 2].act1 = neq;
-        states     [i]              = transitions + (i * 3 + 0);
-        nstates    [i]              = 3;
+        states [i] = transitions + (i * 3 + 0);
+        nstates [i] = 3;
     }
     // EQ
-    transitions[(n + 0) * 3].when   = ANY;
-    transitions[(n + 0) * 3].dest   = st_neq;
-    transitions[(n + 0) * 3].act1   = neq;
-    states     [(n + 0)]            = transitions + ((n + 0) * 3 + 0);
-    nstates    [(n + 0)]            = 1;
+    transitions[(n + 0) * 3].when = ANY;
+    transitions[(n + 0) * 3].dest = st_neq;
+    transitions[(n + 0) * 3].act1 = neq;
+    states [(n + 0)] = transitions + ((n + 0) * 3 + 0);
+    nstates [(n + 0)] = 1;
     // NEQ
-    transitions[(n + 1) * 3].when   = ANY;
-    transitions[(n + 1) * 3].dest   = st_neq;
-    transitions[(n + 1) * 3].act1   = neq;
-    states     [(n + 1)]            = transitions + ((n + 1) * 3 + 0);
-    nstates    [(n + 1)]            = 1;
+    transitions[(n + 1) * 3].when = ANY;
+    transitions[(n + 1) * 3].dest = st_neq;
+    transitions[(n + 1) * 3].act1 = neq;
+    states [(n + 1)] = transitions + ((n + 1) * 3 + 0);
+    nstates [(n + 1)] = 1;
 
 
     struct parser_definition def = {
-        .start_state   = 0,
-        .states_count  = n + 2,
-        .states        = (const struct parser_state_transition **) states,
-        .states_n      = (const size_t *) nstates,
+        .start_state = 0,
+        .states_count = n + 2,
+        .states = (const struct parser_state_transition **) states,
+        .states_n = (const size_t *) nstates,
     };
 
     return def;

@@ -2,7 +2,6 @@
  * resolver.c - resolución de nombres sin bloquear el selector. Dueño: Tony.
  */
 #include "resolver.h"
-
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -37,26 +36,26 @@ enum job_state {
 struct pool;
 
 struct resolver_job {
-    struct pool          *pool;
-    enum job_state        state;
+    struct pool *pool;
+    enum job_state state;
     /** QUEUED: cola (FIFO). DONE: lista `done`. Doble enlace para sacarlo en O(1) */
-    struct resolver_job  *prev, *next;
-    fd_selector           s;
-    int                   fd;
-    char                  service[sizeof("65535")];
-    int                   error;
-    struct addrinfo      *result;
+    struct resolver_job *prev, *next;
+    fd_selector s;
+    int fd;
+    char service[sizeof("65535")];
+    int error;
+    struct addrinfo *result;
     /** copia del host (regla 2: nada apunta a la conexión) */
-    char                  host[];
+    char host[];
 };
 
 struct worker {
     struct pool *pool;
-    pthread_t    thread;
+    pthread_t thread;
     /** dentro de getaddrinfo: resolver_destroy() no lo puede esperar */
-    bool         busy;
+    bool busy;
     /** lo decide pool_stop() con el mutex tomado: join si estaba ocioso */
-    bool         join;
+    bool join;
 };
 
 struct job_list {
@@ -64,18 +63,18 @@ struct job_list {
 };
 
 struct pool {
-    pthread_mutex_t  mutex;
+    pthread_mutex_t mutex;
     /** hay trabajo o hay que terminar */
-    pthread_cond_t   work;
-    bool             stopping;
-    struct job_list  queue;
-    unsigned         queued;
-    unsigned         queue_max;
-    struct job_list  done;
+    pthread_cond_t work;
+    bool stopping;
+    struct job_list queue;
+    unsigned queued;
+    unsigned queue_max;
+    struct job_list done;
     /** referencias: resolver_init/destroy más cada hilo vivo */
-    unsigned         refs;
-    unsigned         nworkers;
-    struct worker   *workers;
+    unsigned refs;
+    unsigned nworkers;
+    struct worker *workers;
 };
 
 /** el pool en uso; NULL si no hay */
@@ -149,9 +148,9 @@ static void pause_1ms(void){
  */
 static void publish(struct pool *p, struct resolver_job *j, int error, struct addrinfo *result){
     // Primero visible: el evento `block` puede atenderse apenas se notifica.
-    j->error  = error;
+    j->error = error;
     j->result = result;
-    j->state  = JOB_DONE;
+    j->state = JOB_DONE;
     list_push(&p->done, j);
 
     while(selector_notify_block(j->s, j->fd) == SELECTOR_ENOMEM){
@@ -169,13 +168,13 @@ static void publish(struct pool *p, struct resolver_job *j, int error, struct ad
 
 static void *worker_main(void *arg){
     struct worker *w = arg;
-    struct pool   *p = w->pool;
+    struct pool *p = w->pool;
     const struct addrinfo hints = {
-        .ai_family   = AF_UNSPEC,
+        .ai_family = AF_UNSPEC,
         .ai_socktype = SOCK_STREAM,
         .ai_protocol = IPPROTO_TCP,
         // Sin AI_ADDRCONFIG: todas las familias, y connect.c prueba en orden (decisión 13).
-        .ai_flags    = AI_NUMERICSERV,
+        .ai_flags = AI_NUMERICSERV,
     };
 
     pthread_mutex_lock(&p->mutex);
@@ -190,7 +189,7 @@ static void *worker_main(void *arg){
         list_remove(&p->queue, j);
         p->queued--;
         j->state = JOB_RUNNING;
-        w->busy  = true;
+        w->busy = true;
         pthread_mutex_unlock(&p->mutex);
 
         struct addrinfo *result = NULL;
@@ -273,8 +272,8 @@ bool resolver_init(unsigned workers, unsigned queue_max){
         return false;
     }
     p->queue_max = queue_max;
-    p->nworkers  = workers;
-    p->refs      = 1;
+    p->nworkers = workers;
+    p->refs = 1;
 
     // Los hilos nacen con todas las señales bloqueadas: SIGTERM, SIGINT y la del selector
     // son del hilo principal. Se restaura la máscara pase lo que pase.
@@ -326,10 +325,10 @@ enum resolver_status resolver_submit(fd_selector s, int fd, const char *host, ui
     if(j == NULL){
         return RESOLVER_ERROR;
     }
-    j->pool  = p;
+    j->pool = p;
     j->state = JOB_QUEUED;
-    j->s     = s;
-    j->fd    = fd;
+    j->s = s;
+    j->fd = fd;
     memcpy(j->host, host, len + 1);
     // En decimal: AI_NUMERICSERV no consulta /etc/services.
     snprintf(j->service, sizeof(j->service), "%u", (unsigned)port);
@@ -351,7 +350,7 @@ enum resolver_status resolver_submit(fd_selector s, int fd, const char *host, ui
 
 int resolver_take(struct resolver_job **job, struct addrinfo **result){
     struct resolver_job *j = *job;
-    *job    = NULL;
+    *job = NULL;
     *result = NULL;
     if(j == NULL){
         return EAI_FAIL;
@@ -363,7 +362,7 @@ int resolver_take(struct resolver_job **job, struct addrinfo **result){
     pthread_mutex_unlock(&p->mutex);
 
     const int error = j->error;
-    *result   = j->result;
+    *result = j->result;
     j->result = NULL;
     free(j);
     return error;

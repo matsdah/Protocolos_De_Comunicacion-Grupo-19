@@ -22,11 +22,11 @@
 
 /** respuestas en memoria, pendientes de enviar. Crece sola hasta MNG_CMD_OUT_MAX */
 struct mng_cmd_out {
-    char  *data;
+    char *data;
     size_t len;
     size_t cap;
     /** no se pudo agregar algo: la sesión debe cerrarse */
-    bool   failed;
+    bool failed;
 };
 
 /** agrega bytes. Si no hay memoria o se pasa del tope marca `failed` y retorna false */
@@ -42,10 +42,10 @@ enum mng_cmd_state {
 
 struct mng_cmd_session {
     enum mng_cmd_state state;
-    unsigned           failures;
+    unsigned failures;
     /** credenciales del administrador: deben vivir más que la sesión */
-    const char        *admin_user;
-    const char        *admin_pass;
+    const char *admin_user;
+    const char *admin_pass;
 };
 
 enum mng_cmd_result {

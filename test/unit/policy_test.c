@@ -5,7 +5,6 @@
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include "policy.h"
 #include "tests.h"
 
@@ -29,12 +28,12 @@ static struct sockaddr_storage sa(const char *ip, const uint16_t port){
     if(strchr(ip, ':') == NULL){
         struct sockaddr_in *in = (struct sockaddr_in *)&ss;
         in->sin_family = AF_INET;
-        in->sin_port   = htons(port);
+        in->sin_port = htons(port);
         ck_assert_msg(inet_pton(AF_INET, ip, &in->sin_addr) == 1, "IP inválida: %s", ip);
     }else{
         struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&ss;
         in6->sin6_family = AF_INET6;
-        in6->sin6_port   = htons(port);
+        in6->sin6_port = htons(port);
         ck_assert_msg(inet_pton(AF_INET6, ip, &in6->sin6_addr) == 1, "IP inválida: %s", ip);
     }
     return ss;

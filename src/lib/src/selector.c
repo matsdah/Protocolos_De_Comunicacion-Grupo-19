@@ -5,7 +5,6 @@
  * contratos.md §10).
  */
 #include "selector.h"
-
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -59,14 +58,14 @@ static void wake_handler(const int signal) {
 static struct selector_init conf;
 static sigset_t emptyset, blockset;
 
-selector_status selector_init(const struct selector_init  *c) {
+selector_status selector_init(const struct selector_init *c) {
     memcpy(&conf, c, sizeof(conf));
 
     // inicializamos el sistema de comunicación entre threads y el selector
     // principal. La técnica se encuentra descripta en
     // "The new pselect() system call" <https://lwn.net/Articles/176911/>
     //  March 24, 2006. epoll_pwait la admite igual que pselect.
-    selector_status   ret = SELECTOR_SUCCESS;
+    selector_status ret = SELECTOR_SUCCESS;
     struct sigaction act = {
         .sa_handler = wake_handler,
     };
@@ -74,7 +73,7 @@ selector_status selector_init(const struct selector_init  *c) {
     // 0. calculamos mascara para evitar que se interrumpa antes de llegar a
     //    la espera
     sigemptyset(&blockset);
-    sigaddset  (&blockset, conf.signal);
+    sigaddset(&blockset, conf.signal);
     if(-1 == sigprocmask(SIG_BLOCK, &blockset, NULL)) {
         ret = SELECTOR_IO;
         goto finally;
@@ -102,20 +101,20 @@ selector_status selector_close(void) {
 
 // estructuras internas
 struct item {
-   int                 fd;
-   fd_interest         interest;
-   const fd_handler   *handler;
-   void *              data;
+   int fd;
+   fd_interest interest;
+   const fd_handler *handler;
+   void *data;
    /** está en el conjunto de epoll: tiene algún interés */
-   bool                in_epoll;
+   bool in_epoll;
    /** distinta en cada registro: viaja en el evento para descartar los viejos */
-   uint32_t            generation;
+   uint32_t generation;
 };
 
 /** tarea bloqueante */
 struct blocking_job {
     /** selector dueño de la resolucion */
-    fd_selector  s;
+    fd_selector s;
     /** file descriptor dueño de la resolucion */
     int fd;
 
@@ -139,31 +138,31 @@ struct fdselector {
     // almacenamos en una jump table donde la entrada es el file descriptor.
     // Asumimos que el espacio de file descriptors no va a ser esparso; pero
     // esto podría mejorarse utilizando otra estructura de datos
-    struct item    *fds;
-    size_t          fd_size;  // cantidad de elementos posibles de fds
+    struct item *fds;
+    size_t fd_size; // cantidad de elementos posibles de fds
 
-    int                 epfd;
-    struct epoll_event  events[EVENTS_MAX];
+    int epfd;
+    struct epoll_event events[EVENTS_MAX];
     /** plazo de la espera, en ms */
-    int                 timeout_ms;
-    uint32_t            next_generation;
+    int timeout_ms;
+    uint32_t next_generation;
 
     // notificaciónes entre blocking jobs y el selector
-    volatile pthread_t      selector_thread;
+    volatile pthread_t selector_thread;
     /** protege el acceso a resolutions jobs */
-    pthread_mutex_t         resolution_mutex;
+    pthread_mutex_t resolution_mutex;
     /**
      * lista de trabajos blockeantes que finalizaron y que pueden ser
      * notificados.
      */
-    struct blocking_job    *resolution_jobs;
+    struct blocking_job *resolution_jobs;
 };
 
 /**
  * Cantidad máxima de file descriptors. Epoll no tiene FD_SETSIZE; los fds no pasan del
  * límite del proceso (el kernel da el menor libre), y CONFIG_FD_TARGET es 10240.
  */
-#define ITEMS_MAX_SIZE      65536
+#define ITEMS_MAX_SIZE 65536
 
 /**
  * determina el tamaño a crecer, generando algo de slack para no tener
@@ -224,7 +223,7 @@ static selector_status items_update_epoll(fd_selector s, struct item *item) {
     }
 
     struct epoll_event ev = {
-        .events = ((want & OP_READ)  ? EPOLLIN  : 0u)
+        .events = ((want & OP_READ) ? EPOLLIN : 0u)
                 | ((want & OP_WRITE) ? EPOLLOUT : 0u),
         .data.u64 = event_data(item),
     };
@@ -272,7 +271,7 @@ static selector_status ensure_capacity(fd_selector s, const size_t n) {
             if(NULL == tmp) {
                 ret = SELECTOR_ENOMEM;
             } else {
-                s->fds     = tmp;
+                s->fds = tmp;
                 const size_t old_size = s->fd_size;
                 s->fd_size = new_size;
                 // realloc no blanquea lo nuevo
@@ -299,12 +298,12 @@ fd_selector selector_new(const size_t initial_elements) {
     fd_selector ret = malloc(size);
     if(ret != NULL) {
         memset(ret, 0x00, size);
-        ret->epfd             = -1;
-        ret->timeout_ms       = timeout_to_ms(&conf.select_timeout);
-        ret->resolution_jobs  = 0;
+        ret->epfd = -1;
+        ret->timeout_ms = timeout_to_ms(&conf.select_timeout);
+        ret->resolution_jobs = 0;
         // Se fija una sola vez: si se escribiera en cada iteración, competiría con
         // los hilos que la leen para notificar.
-        ret->selector_thread  = pthread_self();
+        ret->selector_thread = pthread_self();
         pthread_mutex_init(&ret->resolution_mutex, 0);
         ret->epfd = epoll_create1(EPOLL_CLOEXEC);
         if(ret->epfd == -1 || 0 != ensure_capacity(ret, initial_elements)) {
@@ -325,7 +324,7 @@ void selector_destroy(fd_selector s) {
                 }
             }
             free(s->fds);
-            s->fds     = NULL;
+            s->fds = NULL;
             s->fd_size = 0;
         }
         pthread_mutex_destroy(&s->resolution_mutex);
@@ -342,7 +341,7 @@ void selector_destroy(fd_selector s) {
     }
 }
 
-#define INVALID_FD(fd)  ((fd) < 0 || (fd) >= ITEMS_MAX_SIZE)
+#define INVALID_FD(fd) ((fd) < 0 || (fd) >= ITEMS_MAX_SIZE)
 
 selector_status selector_register(fd_selector s, const int fd, const fd_handler *handler,
                                   const fd_interest interest, void *data) {
@@ -367,11 +366,11 @@ selector_status selector_register(fd_selector s, const int fd, const fd_handler 
         ret = SELECTOR_FDINUSE;
         goto finally;
     } else {
-        item->fd         = fd;
-        item->handler    = handler;
-        item->interest   = interest;
-        item->data       = data;
-        item->in_epoll   = false;
+        item->fd = fd;
+        item->handler = handler;
+        item->interest = interest;
+        item->data = data;
+        item->in_epoll = false;
         item->generation = s->next_generation++;
 
         ret = items_update_epoll(s, item);
@@ -405,8 +404,8 @@ selector_status selector_unregister_fd(fd_selector s, const int fd) {
 
     if(item->handler->handle_close != NULL) {
         struct selector_key key = {
-            .s    = s,
-            .fd   = item->fd,
+            .s = s,
+            .fd = item->fd,
             .data = item->data,
         };
         item->handler->handle_close(&key);
@@ -481,9 +480,9 @@ static void handle_iteration(fd_selector s, int n) {
     };
 
     for(int i = 0; i < n; i++) {
-        const uint64_t data   = s->events[i].data.u64;
+        const uint64_t data = s->events[i].data.u64;
         const uint32_t events = s->events[i].events;
-        const bool readable = events & (EPOLLIN  | EPOLLERR | EPOLLHUP);
+        const bool readable = events & (EPOLLIN | EPOLLERR | EPOLLHUP);
         const bool writable = events & (EPOLLOUT | EPOLLERR | EPOLLHUP);
 
         struct item *item = event_item(s, data);
@@ -491,7 +490,7 @@ static void handle_iteration(fd_selector s, int n) {
             if(0 == item->handler->handle_read) {
                 assert(("OP_READ arrived but no handler. bug!" == 0));
             } else {
-                key.fd   = item->fd;
+                key.fd = item->fd;
                 key.data = item->data;
                 item->handler->handle_read(&key);
             }
@@ -502,7 +501,7 @@ static void handle_iteration(fd_selector s, int n) {
             if(0 == item->handler->handle_write) {
                 assert(("OP_WRITE arrived but no handler. bug!" == 0));
             } else {
-                key.fd   = item->fd;
+                key.fd = item->fd;
                 key.data = item->data;
                 item->handler->handle_write(&key);
             }
@@ -549,7 +548,7 @@ selector_status selector_notify_block(fd_selector s, const int fd) {
         ret = SELECTOR_ENOMEM;
         goto finally;
     }
-    job->s  = s;
+    job->s = s;
     job->fd = fd;
 
     // encolamos en el selector los resultados

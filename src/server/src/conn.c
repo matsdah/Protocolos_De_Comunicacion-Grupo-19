@@ -2,13 +2,11 @@
  * conn.c - una conexión del proxy. Dueño: Santi.
  */
 #include "conn.h"
-
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
-
 #include "clock.h"
 #include "config.h"
 #include "handshake.h"
@@ -21,20 +19,20 @@
  */
 
 /** por evento; el resto, en la vuelta siguiente */
-#define ACCEPT_BATCH        32
-#define SWEEP_INTERVAL_MS   (CONFIG_TICK_MS / 4)
-#define LINGER_DISCARD      4096
+#define ACCEPT_BATCH 32
+#define SWEEP_INTERVAL_MS (CONFIG_TICK_MS / 4)
+#define LINGER_DISCARD 4096
 
-static fd_selector  selector;
-static int          listener = -1;
-static bool         accepting;
+static fd_selector selector;
+static int listener = -1;
+static bool accepting;
 /** pausa tras un accept() fallido por falta de descriptores o memoria */
-static int64_t      accept_paused_until;
-static int64_t      next_sweep;
+static int64_t accept_paused_until;
+static int64_t next_sweep;
 
 static struct conn *conns;
-static unsigned     count;
-static uint64_t     last_id;
+static unsigned count;
+static uint64_t last_id;
 
 static void conn_close(struct conn *c);
 
@@ -99,13 +97,13 @@ static bool conn_new(int fd, const struct sockaddr_storage *addr){
     }
 
     const int64_t now = clock_now_ms();
-    c->selector    = selector;
-    c->client_fd   = fd;
-    c->origin_fd   = -1;
-    c->opened_at   = now;
+    c->selector = selector;
+    c->client_fd = fd;
+    c->origin_fd = -1;
+    c->opened_at = now;
     // No se renueva en todo el handshake (contratos.md §4).
-    c->deadline    = now + config_get()->handshake_timeout_ms;
-    c->id          = ++last_id;
+    c->deadline = now + config_get()->handshake_timeout_ms;
+    c->id = ++last_id;
     c->client_addr = *addr;
     for(int d = 0; d < DIR_COUNT; d++){
         buffer_init(&c->buf[d], size, c->raw[d]);
@@ -374,87 +372,87 @@ static unsigned linger_read(struct selector_key *key){
 
 static const struct state_definition states[] = {
     {
-        .state          = CONN_HELLO_READ,
-        .on_arrival     = hello_read_arrival,
-        .on_read_ready  = hello_read,
+        .state = CONN_HELLO_READ,
+        .on_arrival = hello_read_arrival,
+        .on_read_ready = hello_read,
         .on_write_ready = ignore_event,
         .on_block_ready = ignore_event,
-        .on_timeout     = to_error,
+        .on_timeout = to_error,
     }, {
-        .state          = CONN_HELLO_WRITE,
-        .on_arrival     = client_write_arrival,
-        .on_read_ready  = ignore_event,
+        .state = CONN_HELLO_WRITE,
+        .on_arrival = client_write_arrival,
+        .on_read_ready = ignore_event,
         .on_write_ready = hello_write,
         .on_block_ready = ignore_event,
-        .on_timeout     = to_error,
+        .on_timeout = to_error,
     }, {
-        .state          = CONN_AUTH_READ,
-        .on_arrival     = auth_read_arrival,
-        .on_read_ready  = auth_read,
+        .state = CONN_AUTH_READ,
+        .on_arrival = auth_read_arrival,
+        .on_read_ready = auth_read,
         .on_write_ready = ignore_event,
         .on_block_ready = ignore_event,
-        .on_timeout     = to_error,
+        .on_timeout = to_error,
     }, {
-        .state          = CONN_AUTH_WRITE,
-        .on_arrival     = client_write_arrival,
-        .on_read_ready  = ignore_event,
+        .state = CONN_AUTH_WRITE,
+        .on_arrival = client_write_arrival,
+        .on_read_ready = ignore_event,
         .on_write_ready = auth_write,
         .on_block_ready = ignore_event,
-        .on_timeout     = to_error,
+        .on_timeout = to_error,
     }, {
-        .state          = CONN_REQUEST_READ,
-        .on_arrival     = request_read_arrival,
-        .on_read_ready  = request_read,
+        .state = CONN_REQUEST_READ,
+        .on_arrival = request_read_arrival,
+        .on_read_ready = request_read,
         .on_write_ready = ignore_event,
         .on_block_ready = ignore_event,
-        .on_timeout     = to_error,
+        .on_timeout = to_error,
     }, {
-        .state          = CONN_RESOLVING,
-        .on_arrival     = resolving_arrival,
-        .on_read_ready  = ignore_event,
+        .state = CONN_RESOLVING,
+        .on_arrival = resolving_arrival,
+        .on_read_ready = ignore_event,
         .on_write_ready = ignore_event,
         .on_block_ready = resolving_block,
-        .on_timeout     = resolving_timeout,
+        .on_timeout = resolving_timeout,
     }, {
-        .state          = CONN_CONNECTING,
-        .on_arrival     = connecting_arrival,
-        .on_read_ready  = ignore_event,
+        .state = CONN_CONNECTING,
+        .on_arrival = connecting_arrival,
+        .on_read_ready = ignore_event,
         .on_write_ready = connecting_write,
         .on_block_ready = ignore_event,
-        .on_timeout     = connecting_timeout,
+        .on_timeout = connecting_timeout,
     }, {
-        .state          = CONN_REPLY_WRITE,
-        .on_arrival     = reply_write_arrival,
-        .on_read_ready  = ignore_event,
+        .state = CONN_REPLY_WRITE,
+        .on_arrival = reply_write_arrival,
+        .on_read_ready = ignore_event,
         .on_write_ready = reply_write,
         .on_block_ready = ignore_event,
-        .on_timeout     = to_error,
+        .on_timeout = to_error,
     }, {
-        .state          = CONN_COPY,
-        .on_arrival     = copy_arrival,
-        .on_read_ready  = copy_on_read,
+        .state = CONN_COPY,
+        .on_arrival = copy_arrival,
+        .on_read_ready = copy_on_read,
         .on_write_ready = copy_on_write,
         .on_block_ready = ignore_event,
-        .on_timeout     = to_error,
+        .on_timeout = to_error,
     }, {
-        .state          = CONN_LINGER,
-        .on_arrival     = linger_arrival,
-        .on_read_ready  = linger_read,
+        .state = CONN_LINGER,
+        .on_arrival = linger_arrival,
+        .on_read_ready = linger_read,
         .on_write_ready = ignore_event,
         .on_block_ready = ignore_event,
-        .on_timeout     = to_done,
+        .on_timeout = to_done,
     }, {
-        .state          = CONN_DONE,
-        .on_read_ready  = ignore_event,
+        .state = CONN_DONE,
+        .on_read_ready = ignore_event,
         .on_write_ready = ignore_event,
         .on_block_ready = ignore_event,
-        .on_timeout     = ignore_event,
+        .on_timeout = ignore_event,
     }, {
-        .state          = CONN_ERROR,
-        .on_read_ready  = ignore_event,
+        .state = CONN_ERROR,
+        .on_read_ready = ignore_event,
         .on_write_ready = ignore_event,
         .on_block_ready = ignore_event,
-        .on_timeout     = ignore_event,
+        .on_timeout = ignore_event,
     },
 };
 
@@ -462,8 +460,8 @@ _Static_assert(sizeof(states) / sizeof(states[0]) == CONN_ERROR + 1,
                "falta la definición de algún estado");
 
 static const struct state_machine conn_stm = {
-    .initial   = CONN_HELLO_READ,
-    .states    = states,
+    .initial = CONN_HELLO_READ,
+    .states = states,
     .max_state = CONN_ERROR,
 };
 
@@ -474,12 +472,12 @@ static const struct state_machine conn_stm = {
  * Cierra si el estado es terminal: `c` puede quedar liberada.
  */
 static void after_event(struct conn *c, unsigned before){
-    unsigned prev  = before;
+    unsigned prev = before;
     unsigned state = current_state(c);
 
     while(state != prev && is_handshake_read(state) && buffer_can_read(&c->buf[DIR_C2O])){
         struct selector_key key = { .s = selector, .fd = c->client_fd, .data = c };
-        prev  = state;
+        prev = state;
         state = stm_handler_read(&c->stm, &key);
     }
     if(state == CONN_DONE || state == CONN_ERROR){
@@ -567,7 +565,7 @@ static void conn_block(struct selector_key *key){
 }
 
 static const struct fd_handler conn_handler = {
-    .handle_read  = conn_read,
+    .handle_read = conn_read,
     .handle_write = conn_write,
     .handle_block = conn_block,
     .handle_close = conn_on_close,
@@ -610,11 +608,11 @@ bool conn_init(fd_selector s, int listener_fd){
     if(selector_register(s, listener_fd, &passive_handler, OP_READ, NULL) != SELECTOR_SUCCESS){
         return false;
     }
-    selector            = s;
-    listener            = listener_fd;
-    accepting           = true;
+    selector = s;
+    listener = listener_fd;
+    accepting = true;
     accept_paused_until = 0;
-    next_sweep          = 0;
+    next_sweep = 0;
     return true;
 }
 
@@ -622,7 +620,7 @@ void conn_stop_accepting(void){
     if(listener != -1){
         // Sin handle_close: el socket es de main.c, que lo cierra con la primera señal.
         selector_unregister_fd(selector, listener);
-        listener  = -1;
+        listener = -1;
         accepting = false;
     }
 }
@@ -638,7 +636,7 @@ void conn_tick(int64_t now_ms){
 
     struct conn *next;
     for(struct conn *c = conns; c != NULL; c = next){
-        next = c->next;     // el plazo puede liberar a `c`
+        next = c->next; // el plazo puede liberar a `c`
         if(c->closing || c->deadline == 0 || now_ms < c->deadline){
             continue;
         }
@@ -656,7 +654,7 @@ unsigned conn_count(void){
 void conn_destroy_all(void){
     while(conns != NULL){
         struct conn *c = conns;
-        c->dns_job = NULL;  // resolver_destroy() ya los invalidó
+        c->dns_job = NULL; // resolver_destroy() ya los invalidó
         if(c->closing){
             release_client(c);
         }else{
@@ -680,7 +678,7 @@ bool conn_attach_origin(struct conn *c, int fd){
 
 void conn_detach_origin(struct conn *c){
     if(c->origin_fd != -1){
-        selector_unregister_fd(selector, c->origin_fd);     // conn_on_close lo cierra
+        selector_unregister_fd(selector, c->origin_fd); // conn_on_close lo cierra
     }
 }
 
@@ -691,16 +689,16 @@ void conn_set_deadline(struct conn *c, int64_t ms){
 void conn_access_info(const struct conn *c, struct access_info *out){
     const bool fqdn = c->has_request && c->request.atyp == SOCKS_ATYP_FQDN;
     *out = (struct access_info) {
-        .conn_id     = c->id,
-        .user        = c->username[0] != '\0' ? c->username : NULL,
-        .client      = (const struct sockaddr *)&c->client_addr,
-        .fqdn        = fqdn ? c->request.addr.fqdn : NULL,
-        .dst_port    = c->has_request ? c->request.port : 0,
-        .origin      = c->origin_addr.ss_family != 0
+        .conn_id = c->id,
+        .user = c->username[0] != '\0' ? c->username : NULL,
+        .client = (const struct sockaddr *)&c->client_addr,
+        .fqdn = fqdn ? c->request.addr.fqdn : NULL,
+        .dst_port = c->has_request ? c->request.port : 0,
+        .origin = c->origin_addr.ss_family != 0
                            ? (const struct sockaddr *)&c->origin_addr : NULL,
-        .reply       = c->reply,
-        .bytes_c2o   = c->bytes[DIR_C2O],
-        .bytes_o2c   = c->bytes[DIR_O2C],
+        .reply = c->reply,
+        .bytes_c2o = c->bytes[DIR_C2O],
+        .bytes_o2c = c->bytes[DIR_O2C],
         .duration_ms = clock_now_ms() - c->opened_at,
     };
 }

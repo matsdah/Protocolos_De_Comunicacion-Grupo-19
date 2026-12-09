@@ -4,7 +4,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <sys/socket.h>
-
 #include "access_log.h"
 #include "auth.h"
 #include "buffer.h"
@@ -59,25 +58,25 @@ enum conn_state {
 struct conn {
     /* ---- Uso interno de conn.c: los demás no lo tocan ------------------------- */
 
-    struct conn          *prev, *next;
-    fd_selector           selector;
+    struct conn *prev, *next;
+    fd_selector selector;
     /** -1 si no está abierto. client_fd no cambia mientras exista la conexión */
-    int                   client_fd;
-    int                   origin_fd;
+    int client_fd;
+    int origin_fd;
     /** descriptores registrados en el selector. Con 0 se libera */
-    unsigned              references;
+    unsigned references;
     /** se pidió cerrar pero hay un job de DNS en vuelo */
-    bool                  closing;
+    bool closing;
     /** vencimiento del estado actual (clock_now_ms) */
-    int64_t               deadline;
-    int64_t               opened_at;
-    struct state_machine  stm;
-    uint8_t              *raw[DIR_COUNT];
+    int64_t deadline;
+    int64_t opened_at;
+    struct state_machine stm;
+    uint8_t *raw[DIR_COUNT];
 
     /* ---- Se fijan al aceptar: solo lectura ------------------------------------ */
 
     /** único en la vida del proceso */
-    uint64_t                id;
+    uint64_t id;
     struct sockaddr_storage client_addr;
 
     /* ---- Compartido ----------------------------------------------------------- */
@@ -87,47 +86,47 @@ struct conn {
      * cliente y DIR_O2C lleva las respuestas. Al pasar a CONN_COPY son los mismos:
      * lo que sobró del handshake ya está donde tiene que estar.
      */
-    buffer                buf[DIR_COUNT];
+    buffer buf[DIR_COUNT];
     /** el cliente cerró su escritura. Lo escribe conn.c */
-    bool                  client_eof;
+    bool client_eof;
 
     /* ---- Handshake: los escribe Tony ------------------------------------------ */
 
     /** parser del mensaje actual. Solo vale durante su estado */
     union {
-        struct hello_parser   hello;
-        struct auth_parser    auth;
+        struct hello_parser hello;
+        struct auth_parser auth;
         struct request_parser request;
     } parser;
 
-    enum socks_method     method;
-    bool                  authenticated;
+    enum socks_method method;
+    bool authenticated;
     /** copia del nombre. Con ACCESS_AUTH_FAIL, el que se intentó. Vacío si es anónimo */
-    char                  username[SOCKS_STR_MAX + 1];
+    char username[SOCKS_STR_MAX + 1];
 
     /** hubo un pedido válido en `request` */
-    bool                  has_request;
-    struct socks_request  request;
+    bool has_request;
+    struct socks_request request;
     /** última respuesta armada. Solo tiene sentido si hubo un pedido */
-    enum socks_reply      reply;
+    enum socks_reply reply;
     /**
      * Se conectó con el origen y se registró ACCESS_CONNECT: al cerrar corresponde
      * ACCESS_CLOSE. No es lo mismo que `tunnel`: el cliente pudo irse antes.
      */
-    bool                  connected;
+    bool connected;
 
     /** job en curso o NULL. conn.c lo consulta al cerrar */
-    struct resolver_job  *dns_job;
-    struct connect_ctx    connect;
+    struct resolver_job *dns_job;
+    struct connect_ctx connect;
     /** última IP que se intentó. ss_family en 0 si ninguna */
     struct sockaddr_storage origin_addr;
 
     /* ---- Túnel: los escribe copy.c -------------------------------------------- */
 
-    struct copy_ctx       copy;
+    struct copy_ctx copy;
     /** hubo túnel: al cerrar hay que contarlo */
-    bool                  tunnel;
-    uint64_t              bytes[DIR_COUNT];
+    bool tunnel;
+    uint64_t bytes[DIR_COUNT];
 };
 
 /* ---- Para main.c ---------------------------------------------------------------- */

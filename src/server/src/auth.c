@@ -50,8 +50,8 @@ static void auth_parser_feed(struct auth_parser *p, const uint8_t c){
             break;
         case AUTH_ST_ULEN:
             // RFC 1929: UNAME ocupa de 1 a 255 bytes (auth.h: cero es error)
-            p->ulen  = c;
-            p->read  = 0;
+            p->ulen = c;
+            p->read = 0;
             p->state = c == 0 ? AUTH_ST_ERROR : AUTH_ST_UNAME;
             break;
         case AUTH_ST_UNAME:
@@ -64,8 +64,8 @@ static void auth_parser_feed(struct auth_parser *p, const uint8_t c){
             }
             break;
         case AUTH_ST_PLEN:
-            p->plen  = c;
-            p->read  = 0;
+            p->plen = c;
+            p->read = 0;
             p->state = c == 0 ? AUTH_ST_ERROR : AUTH_ST_PASSWD;
             break;
         case AUTH_ST_PASSWD:

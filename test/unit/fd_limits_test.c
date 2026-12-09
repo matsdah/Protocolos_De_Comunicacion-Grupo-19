@@ -7,13 +7,12 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
 #include "config.h"
 #include "fd_limits.h"
 
 struct result {
     unsigned clients;
-    rlim_t   soft_after;
+    rlim_t soft_after;
 };
 
 /** Corre fd_limits_init en un hijo: bajar el límite hard no tiene vuelta atrás. */
@@ -61,7 +60,7 @@ static rlim_t current_hard(void){
 
 START_TEST(test_raises_to_target){
     if(current_hard() != RLIM_INFINITY && current_hard() < CONFIG_FD_TARGET){
-        return;     // el entorno no lo permite
+        return; // el entorno no lo permite
     }
     const struct result r = run_with(1024, current_hard());
     ck_assert_uint_eq(r.soft_after, CONFIG_FD_TARGET);
@@ -102,7 +101,7 @@ START_TEST(test_never_zero){
 END_TEST
 
 static Suite *suite(void){
-    Suite *s  = suite_create("fd_limits");
+    Suite *s = suite_create("fd_limits");
     TCase *tc = tcase_create("fd_limits");
 
     tcase_add_test(tc, test_raises_to_target);

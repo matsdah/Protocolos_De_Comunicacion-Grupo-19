@@ -2,7 +2,6 @@
  * parser.c - pequeño motor para parsers/lexers. Origen: cátedra (Juan F. Codagnone).
  */
 #include "parser.h"
-
 #include <assert.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -11,12 +10,12 @@
 /** CDT del parser */
 struct parser {
     /** tipificación para cada caracter */
-    const unsigned     *classes;
+    const unsigned *classes;
     /** definición de estados */
     const struct parser_definition *def;
 
     /** estado actual */
-    unsigned            state;
+    unsigned state;
 
     /** primer evento que se retorna */
     struct parser_event e1;
@@ -35,14 +34,14 @@ struct parser *parser_init(const unsigned *classes, const struct parser_definiti
     if(ret != NULL) {
         memset(ret, 0, sizeof(*ret));
         ret->classes = classes;
-        ret->def     = def;
-        ret->state   = def->start_state;
+        ret->def = def;
+        ret->state = def->start_state;
     }
     return ret;
 }
 
 void parser_reset(struct parser *p) {
-    p->state   = p->def->start_state;
+    p->state = p->def->start_state;
 }
 
 const struct parser_event *parser_feed(struct parser *p, const uint8_t c) {
@@ -51,8 +50,8 @@ const struct parser_event *parser_feed(struct parser *p, const uint8_t c) {
     p->e1.next = p->e2.next = 0;
 
     const struct parser_state_transition *state = p->def->states[p->state];
-    const size_t n                              = p->def->states_n[p->state];
-    bool matched   = false;
+    const size_t n = p->def->states_n[p->state];
+    bool matched = false;
 
     for(unsigned i = 0; i < n ; i++) {
         const int when = state[i].when;

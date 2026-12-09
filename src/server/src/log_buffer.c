@@ -2,7 +2,6 @@
  * log_buffer.c - registro en archivo con buffer en memoria. Dueño: Mats.
  */
 #include "log_buffer.h"
-
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -13,7 +12,6 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-
 #include "metrics.h"
 
 bool log_buffer_open(struct log_buffer *lb, const char *path, mode_t mode, bool enforce_mode){

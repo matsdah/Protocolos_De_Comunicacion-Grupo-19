@@ -5,7 +5,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <sys/socket.h>
-
 #include "socks5.h"
 
 /**
@@ -22,22 +21,22 @@ struct conn;
 /** datos del intento en curso. Vive dentro de struct conn */
 struct connect_ctx {
     /** lista de getaddrinfo, o NULL si el cliente pidió una IP */
-    struct addrinfo        *resolved;
+    struct addrinfo *resolved;
     /** próxima candidata */
-    const struct addrinfo  *next;
+    const struct addrinfo *next;
     /** candidata única cuando el cliente pidió una IP */
-    struct addrinfo         literal;
+    struct addrinfo literal;
     struct sockaddr_storage literal_addr;
     /** vencimiento de todos los intentos (clock_now_ms), 0 si no empezó */
-    int64_t                 total_deadline;
+    int64_t total_deadline;
     /**
      * vencimiento del intento en curso (clock_now_ms), 0 si no hay. connect_ready lo
      * verifica: el barrido de plazos de conn.c corre después de atender los eventos, así
      * que el aviso de escritura puede llegar con el intento ya vencido
      */
-    int64_t                 attempt_deadline;
+    int64_t attempt_deadline;
     /** qué responder si no quedan candidatas: el error del último intento */
-    enum socks_reply        last_error;
+    enum socks_reply last_error;
 };
 
 void connect_ctx_init(struct connect_ctx *ctx);

@@ -2,7 +2,6 @@
  * addr.c - utilidades sobre direcciones. Dueño: Santi.
  */
 #include "addr.h"
-
 #include <arpa/inet.h>
 #include <stdio.h>
 #include <string.h>
@@ -26,7 +25,7 @@ socklen_t addr_normalize(const struct sockaddr *in, struct sockaddr_storage *out
 
     struct sockaddr_in *out4 = (struct sockaddr_in *)out;
     out4->sin_family = AF_INET;
-    out4->sin_port   = in6->sin6_port;
+    out4->sin_port = in6->sin6_port;
     memcpy(&out4->sin_addr, &in6->sin6_addr.s6_addr[12], sizeof(out4->sin_addr));
     return sizeof(*out4);
 }

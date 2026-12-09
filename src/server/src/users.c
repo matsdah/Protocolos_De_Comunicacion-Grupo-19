@@ -2,7 +2,6 @@
  * users.c - usuarios del proxy. Dueño: Mats.
  */
 #include "users.h"
-
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,8 +15,8 @@ struct user {
 };
 
 static struct user *users;
-static size_t       count;
-static size_t       capacity;
+static size_t count;
+static size_t capacity;
 
 /** 1 a USERS_STR_MAX bytes entre 0x21 y 0x7E, sin ':' (args.c separa ahí) */
 static bool valid_str(const char *s){
@@ -66,8 +65,8 @@ bool users_secret_equal(const char *a, size_t a_len, const char *b, size_t b_len
 }
 
 bool users_init(void){
-    users    = NULL;
-    count    = 0;
+    users = NULL;
+    count = 0;
     capacity = 0;
     return true;
 }
@@ -78,8 +77,8 @@ void users_destroy(void){
         free(users[i].pass);
     }
     free(users);
-    users    = NULL;
-    count    = 0;
+    users = NULL;
+    count = 0;
     capacity = 0;
 }
 
@@ -96,7 +95,7 @@ enum users_status users_add(const char *name, const char *pass){
         if(grown == NULL){
             return USERS_NO_MEMORY;
         }
-        users    = grown;
+        users = grown;
         capacity = new_capacity;
     }
 
@@ -170,10 +169,10 @@ void users_foreach(users_visitor visit, void *ctx){
 
 const char *users_strerror(enum users_status status){
     switch(status){
-        case USERS_OK:        return "ok";
-        case USERS_EXISTS:    return "el usuario ya existe";
+        case USERS_OK: return "ok";
+        case USERS_EXISTS: return "el usuario ya existe";
         case USERS_NOT_FOUND: return "el usuario no existe";
-        case USERS_INVALID:   return "nombre o contraseña inválidos";
+        case USERS_INVALID: return "nombre o contraseña inválidos";
         case USERS_NO_MEMORY: return "sin memoria";
     }
     return "error desconocido";

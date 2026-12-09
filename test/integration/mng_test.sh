@@ -461,8 +461,8 @@ expect "lecturas de a un byte: la lista completa" "$CODE $(echo $OUT)" "0 juan p
 # ---- Resultado ----------------------------------------------------------------------------------
 
 if [ $FAILED -eq 0 ]; then
-    echo "PASA"
+    echo "PASA ESTOICAMENTE! :)"
 else
-    echo "FALLA"
+    echo "FALLA POCO ESTOICAMENTE :("
     exit 1
 fi

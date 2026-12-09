@@ -41,7 +41,7 @@ static void hello_parser_feed(struct hello_parser *p, const uint8_t c){
                 p->state = HELLO_ST_DONE;
             }else{
                 p->remaining = c;
-                p->state     = HELLO_ST_METHODS;
+                p->state = HELLO_ST_METHODS;
             }
             break;
         case HELLO_ST_METHODS:

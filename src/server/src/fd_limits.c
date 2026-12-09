@@ -2,12 +2,10 @@
  * fd_limits.c - límite de descriptores y de clientes. Dueño: Santi.
  */
 #include "fd_limits.h"
-
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/resource.h>
-
 #include "config.h"
 
 /** Decisión 20. Si no se puede leer el límite se asume el soft habitual. */

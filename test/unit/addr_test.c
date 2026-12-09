@@ -5,7 +5,6 @@
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include "addr.h"
 
 /** sockaddr a partir de una IP literal, IPv4 o IPv6 */
@@ -46,7 +45,7 @@ START_TEST(test_not_unspecified){
 END_TEST
 
 static Suite *suite(void){
-    Suite *s  = suite_create("addr");
+    Suite *s = suite_create("addr");
     TCase *tc = tcase_create("addr");
 
     tcase_add_test(tc, test_unspecified);

@@ -5,7 +5,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include "users.h"
 
 static void setup(void){
@@ -116,7 +115,7 @@ START_TEST(test_set_password){
 END_TEST
 
 struct visit_ctx {
-    char   names[8][8];
+    char names[8][8];
     size_t n;
 };
 
@@ -157,7 +156,7 @@ START_TEST(test_strerror){
 END_TEST
 
 static Suite *suite(void){
-    Suite *s  = suite_create("users");
+    Suite *s = suite_create("users");
     TCase *tc = tcase_create("users");
     tcase_add_checked_fixture(tc, setup, teardown);
 

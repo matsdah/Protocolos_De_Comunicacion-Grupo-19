@@ -17,7 +17,7 @@ START_TEST(test_buffer_misc) {
     buffer_init(&buf, N(direct_buff), direct_buff);
     ck_assert_ptr_eq(&buf, b);
 
-    ck_assert_int_eq(true,  buffer_can_write(b));
+    ck_assert_int_eq(true, buffer_can_write(b));
     ck_assert_int_eq(false, buffer_can_read(b));
 
     size_t wbytes = 0, rbytes = 0;
@@ -97,8 +97,8 @@ START_TEST(test_buffer_misc) {
 END_TEST
 
 static Suite *suite(void) {
-    Suite *s   = suite_create("buffer");
-    TCase *tc  = tcase_create("buffer");
+    Suite *s = suite_create("buffer");
+    TCase *tc = tcase_create("buffer");
 
     tcase_add_test(tc, test_buffer_misc);
     suite_add_tcase(s, tc);

@@ -16,13 +16,13 @@ struct users {
 };
 
 struct socks5args {
-    char          *socks_addr;
+    char *socks_addr;
     unsigned short socks_port;
 
-    char          *mng_addr;
+    char *mng_addr;
     unsigned short mng_port;
 
-    struct users   users[MAX_USERS];
+    struct users users[MAX_USERS];
 };
 
 /**
