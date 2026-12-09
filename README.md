@@ -40,7 +40,7 @@ la librería [check](https://libcheck.github.io/check/):
 ```sh
 sudo apt install build-essential pkg-config check
 make                # compila bin/socks5d y bin/client (optimizado y con símbolos: -O2 -g)
-make test           # compila y corre los tests unitarios
+make test           # compila y corre los tests unitarios (24 suites)
 make SAN=1          # compila con ASan y UBSan (antes, make clean)
 make CFLAGS="-g -O0"  # compila sin optimizar, para depurar con gdb (antes, make clean)
 make check-headers  # verifica que cada header compile solo
@@ -51,18 +51,20 @@ make clean          # borra los artefactos
 Pruebas de integración (después de `make`). `socks_test.sh` necesita además `python3` y, para un
 caso, `curl`; si el sistema permite `unshare -rn --mount`, corre aislado con un DNS propio.
 `signals_test.sh` necesita `nc`, `curl` y `python3`; `mng_test.sh`, `nc`, `python3` y `cc`;
-`mng_proto_test.sh`, `nc`:
+`mng_proto_test.sh`, `nc`. Con el servidor apagado:
 
 ```sh
-test/integration/mng_test.sh                   # el cliente: subcomandos y códigos de salida (~40 s)
-test/integration/mng_proto_test.sh             # el protocolo de administración, directo al puerto
-test/integration/mng_addr_test.sh              # -L en un comodín no arranca (R-11)
+test/integration/mng_test.sh                   # el cliente: subcomandos y códigos de salida
+test/integration/mng_proto_test.sh             # el protocolo de administración, directo con nc
+test/integration/mng_addr_test.sh              # -L en un comodín no arranca
 test/integration/socks_test.sh                 # protocolo SOCKS y 500 clientes simultáneos
-test/integration/signals_test.sh               # cierre ordenado ante SIGTERM y SIGINT (~1 min)
+test/integration/signals_test.sh               # cierre con Ctrl+C / SIGTERM
 make clean && make SAN=1 && test/integration/socks_test.sh            # con ASan y UBSan
 SOCKS_TEST_WRAPPER="valgrind --error-exitcode=99 --leak-check=full --track-fds=yes" \
     test/integration/socks_test.sh                                      # bajo valgrind
 ```
+
+Cada uno muestra qué casos pasan y cuáles fallan, y termina con un resumen *hopefully* estoico.
 
 ## Ejecución
 
@@ -87,8 +89,10 @@ export SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto
 Las credenciales del administrador se leen de `SOCKS5_ADMIN_USER` y `SOCKS5_ADMIN_PASS` (no de la
 línea de comandos, donde quedarían visibles en `ps`). Si faltan, el servidor no arranca.
 
-Escribe `access.log` en el directorio actual: un registro por acceso, con quién se conectó a dónde y
-cuándo. El formato está en `docs/contratos.md` §8.
+Para apagar el servidor, desde la terminal `Ctrl+C`. Es la señal estoica de `SIGNT`:
+
+- **Una vez**: deja de aceptar clientes nuevos y espera a que terminen las conexiones abiertas. Si no hay ninguna, sale enseguida.
+- **Dos veces**: sale en el acto.
 
 ### Ejemplos de Uso
 
@@ -110,11 +114,16 @@ cliente arma los mensajes de `docs/protocolo-mng.txt`, interpreta las respuestas
 
 ```sh
 export SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto
-./bin/client add-user pablito pass1234      # Usuario pablito agregado.
-./bin/client users                          # un usuario por línea
-./bin/client metrics                        # una línea "clave valor" por métrica
+./bin/client add-user pablito pass1234      # Usuario pablito agregado sin reiniciar el servidor (en caliente).
+./bin/client users                          # lista de usuarios
+./bin/client metrics                        # conexiones, bytes, respuestas por código...
 ./bin/client -P 9090 set idle_timeout_ms 60000
+./bin/client config
 ```
+
+Después de agregar a pablito, ya podés usar `curl -x socks5h://pablito:pass1234@...`.
+
+Para ver el registro de accesos (quién se conectó a dónde y cuándo): `cat /tmp/access.log`
 
 | Subcomando | Qué hace | Salida |
 |------------|----------|--------|
