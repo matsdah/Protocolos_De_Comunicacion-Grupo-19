@@ -1,26 +1,18 @@
-Protos TP 2026/2                                                      
-Mats
-Grupo 19
-Diciembre 2026
-
-Protocolo de administración del proxy SOCKSv5 (SOCKS5-ADMIN)
+Protocolo de administración estoica del proxy SOCKSv5 (SOCKS5-ADMIN)
 Versión 1
 
 Resumen
 
    Este documento especifica el protocolo con el que un administrador
    consulta métricas, maneja usuarios y cambia la configuración del
-   servidor proxy SOCKSv5 en tiempo de ejecución, sin reiniciarlo.
+   servidor proxy SOCKSv5 en tiempo de ejecución, sin reiniciarlo (en caliente).
 
 Terminología
 
-   Las palabras clave "DEBE", "NO DEBE", "DEBERÍA", "NO DEBERÍA" y
-   "PUEDE" se interpretan como en el RFC 2119.
-
    Servidor: el proceso socks5d, en su puerto de administración.
-   Cliente: el programa que usa el administrador (bin/client, que arma
-            estos mensajes a partir de subcomandos, u otro).
-   SP: el byte 0x20 (espacio).  CRLF: los bytes 0x0D 0x0A.
+   Cliente: el programa que usa el administrador.
+   SP: el byte 0x20 (espacio).  
+   CRLF: los bytes 0x0D 0x0A.
 
 Índice
 
@@ -45,8 +37,7 @@ Terminología
    con las opciones -L (dirección) y -P (puerto) del servidor; el
    cliente acepta las mismas opciones.
 
-   El servidor habla primero: apenas acepta la conexión envía un saludo
-   (sección 3.1).
+   El servidor habla primero. Apenas acepta la conexión envía un saludo :).
 
 
 2. Formato de los mensajes
@@ -57,22 +48,22 @@ Terminología
 
    - Una línea DEBE tener como máximo 1024 bytes, contando el CRLF.
    - Fuera del CRLF solo se admiten bytes imprimibles, 0x20 a 0x7E.
-   - El cliente DEBE terminar sus líneas con CRLF.  El servidor también
+   - El cliente DEBE terminar sus líneas con CRLF. El servidor también
      acepta LF solo, para poder usarlo a mano con herramientas como nc.
    - El servidor siempre termina sus líneas con CRLF.
 
    Una línea que supera el máximo se descarta completa, hasta su LF, y
-   se responde -ERR LINE_TOO_LONG.  Una línea con bytes no imprimibles
-   se responde -ERR SYNTAX.
+   se responde -ERR LINE_TOO_LONG.
+   
+   Una línea con bytes no imprimibles se responde -ERR SYNTAX.
 
 2.2. Comandos
 
    comando = PALABRA *( 1*SP ARGUMENTO ) CRLF
 
-   - La palabra clave no distingue mayúsculas de minúsculas: "users" y
-     "USERS" son el mismo comando.
-   - Los argumentos sí las distinguen.
-   - Se separan con uno o más SP.  Los SP al principio y al final de la
+   - La palabra clave no distingue mayúsculas de minúsculas.
+   - Los argumentos sí distinguen mayúsculas de minúsculas.
+   - Se separan con uno o más SP. Los SP al principio y al final de la
      línea se ignoran.
    - Una línea vacía (o solo con SP) se responde -ERR SYNTAX.
    - Como los argumentos no pueden contener SP, ningún nombre de usuario,
@@ -88,9 +79,6 @@ Terminología
       +OK [SP texto] CRLF
       -ERR SP CÓDIGO [SP texto] CRLF
 
-   CÓDIGO es una de las palabras de la sección 5 y es lo que DEBE mirar
-   un programa.  El texto es para personas y puede cambiar; como toda
-   línea del protocolo, es ASCII (sin tildes).
 
    Respuesta de varias líneas: una línea +OK, cero o más líneas de
    datos y una línea con un solo punto:
@@ -101,7 +89,7 @@ Terminología
 
    Si una línea de datos empieza con ".", el servidor le antepone otro
    punto ("dot-stuffing", como en POP3).  El cliente DEBE quitar ese
-   punto agregado.  Así un usuario llamado "." no termina la lista.
+   punto agregado.
 
    Un error siempre es de una sola línea, aunque el comando sea de los
    que responden varias.
@@ -109,12 +97,12 @@ Terminología
 2.4. Pipelining
 
    El cliente PUEDE enviar varios comandos sin esperar las respuestas.
-   El servidor los procesa en orden.  Mientras tiene respuestas sin
+   El servidor los procesa en orden. Mientras tiene respuestas sin
    enviar deja de leer, así que un cliente que no lee sus respuestas no
    hace crecer la memoria del servidor.
 
 
-3. Estados de la sesión
+3. Estados de máquina de la sesión
 
       conexión ──► saludo ──► AUTORIZACIÓN ──AUTH ok──► TRANSACCIÓN
                                    │                        │
@@ -126,16 +114,16 @@ Terminología
 
       +OK SOCKS5-ADMIN 1
 
-   donde "1" es la versión del protocolo.  Un cliente que no reconoce la
+   donde "1" es la versión del protocolo. Un cliente que no reconoce la
    versión DEBERÍA cerrar la conexión.
 
-   Si el servidor ya tiene el máximo de sesiones abiertas (sección 6),
-   en lugar del saludo envía -ERR BUSY y cierra.
+   Si el servidor ya tiene el máximo de sesiones abiertas,
+   en lugar del saludo envía -ERR BUSY y cierra no estoicamente.
 
 3.2. AUTORIZACIÓN
 
-   Solo se aceptan AUTH, HELP y QUIT.  Cualquier otro comando conocido
-   se responde -ERR AUTH_REQUIRED.
+   Solo se aceptan AUTH, HELP y QUIT. Cualquier otro comando conocido
+   se responde -ERR AUTH_REQUIRED D:<
 
 3.3. TRANSACCIÓN
 
@@ -146,18 +134,18 @@ Terminología
 4. Comandos
 
    En los ejemplos, "C:" es lo que envía el cliente y "S:" lo que
-   responde el servidor.  Se omite el CRLF.
+   responde el servidor. Se omite el CRLF por obviedad che.
 
 4.1. AUTH usuario contraseña
 
-   Autentica al administrador.  Las credenciales del administrador no
-   son las de los usuarios del proxy: el servidor las lee al arrancar de
+   Autentica al administrador. Las credenciales del administrador no
+   son las de los usuarios del proxy! El servidor las lee al arrancar de
    las variables de entorno SOCKS5_ADMIN_USER y SOCKS5_ADMIN_PASS.
 
       C: AUTH admin s3cr3t
       S: +OK autenticado
 
-      C: AUTH admin otra
+      C: AUTH admin otraContraPocoEsotica
       S: -ERR AUTH_FAILED credenciales invalidas
 
    Al tercer intento fallido el servidor responde -ERR AUTH_FAILED y
@@ -165,7 +153,7 @@ Terminología
 
 4.2. METRICS
 
-   Lista las métricas, una por línea, como "nombre SP valor".  Los
+   Lista las métricas, una por línea, como "nombre SP valor". Los
    valores son enteros sin signo en decimal.
 
       C: METRICS
@@ -186,8 +174,7 @@ Terminología
       S: uptime_ms 3600123
       S: .
 
-   Significado (las definiciones exactas están en docs/decisiones.md,
-   decisión 16):
+   Significado:
 
       conns_total       conexiones aceptadas desde que arrancó
       conns_current     conexiones abiertas ahora
@@ -206,8 +193,9 @@ Terminología
 
 4.3. USERS
 
-   Lista los nombres de los usuarios del proxy, uno por línea.  Nunca
-   muestra contraseñas.
+   Lista los nombres de los usuarios del proxy, uno por línea. 
+   Nunca muestra contraseñas, a no ser que nos las pidan a nuestro
+   mail personal muejeje.
 
       C: USERS
       S: +OK 2 usuarios
@@ -230,15 +218,15 @@ Terminología
 
 4.5. DELUSER usuario
 
-   Borra un usuario.  Sus conexiones abiertas siguen hasta terminar
-   normalmente (decisión 7); a partir de ahí no puede autenticarse.
+   Borra un usuario. Sus conexiones abiertas siguen hasta terminar
+   normalmente. A partir de ahí no puede autenticarse más claramente.
 
       C: DELUSER pedro
       S: +OK usuario borrado
 
 4.6. PASSWD usuario contraseña
 
-   Cambia la contraseña de un usuario existente.  Las conexiones ya
+   Cambia la contraseña de un usuario existente. Las conexiones ya
    autenticadas no se ven afectadas.
 
       C: PASSWD juan nueva
@@ -261,12 +249,12 @@ Terminología
       S: allow_no_auth false
       S: .
 
-   La lista exacta la define el servidor (src/server/src/config.c).  Un
+   La lista exacta la define el servidor (src/server/src/config.c). Un
    cliente no debe suponer cuáles existen.
 
 4.8. SET opción valor
 
-   Cambia una opción.  Si falla, no cambia nada.
+   Cambia una opción. Si falla no estoicamente, no cambia nada.
 
       C: SET idle_timeout_ms 60000
       S: +OK
@@ -277,14 +265,9 @@ Terminología
       C: SET color azul
       S: -ERR UNKNOWN_OPTION la opcion no existe
 
-   Cuándo hace efecto cada cambio está documentado en
-   src/server/include/config.h (por ejemplo, el tamaño de buffer vale para las
-   conexiones nuevas).
-
 4.9. HELP
 
-   Lista los comandos disponibles, uno por línea.  Se acepta en ambos
-   estados.
+   Lista los comandos disponibles, uno por línea.
 
       C: HELP
       S: +OK comandos
@@ -295,8 +278,7 @@ Terminología
 
 4.10. QUIT
 
-   Termina la sesión.  El servidor responde y cierra.  Se acepta en
-   ambos estados.
+   Termina la sesión. El servidor responde y cierra.
 
       C: QUIT
       S: +OK chau
@@ -320,7 +302,7 @@ Terminología
    INVALID_VALUE     SET con un valor que no se entiende
    OUT_OF_RANGE      SET con un valor fuera de los límites
    BUSY              se alcanzó el máximo de sesiones
-   TIMEOUT           venció un plazo (sección 6)
+   TIMEOUT           venció un plazo
 
    BUSY y TIMEOUT no responden a ningún comando: el servidor los envía
    y cierra la conexión.
@@ -372,22 +354,10 @@ Terminología
 
    - No hay cifrado: credenciales y comandos viajan en texto plano.  Por
      eso el servidor escucha en loopback por defecto, y el acceso remoto
-     DEBERÍA hacerse con un túnel (por ejemplo, ssh -L).  Se declara
-     como limitación.
+     DEBERÍA hacerse con un túnel (por ejemplo, ssh -L).
    - El proxy rechaza los pedidos CONNECT cuyo destino es el propio
-     puerto de administración (decisión 15).  Sin eso, cualquier usuario
+     puerto de administración. Sin eso, cualquier usuario
      del proxy llegaría a la administración aunque escuche en loopback.
    - Las credenciales del administrador se leen del entorno y no de la
-     línea de comandos, donde quedarían visibles en ps.  Si faltan o
+     línea de comandos, donde quedarían visibles en ps. Si faltan o
      tienen un formato inválido, el servidor no arranca.
-   - El límite de 3 intentos por conexión y el plazo de autenticación
-     frenan la fuerza bruta, pero no la impiden con muchas conexiones.
-
-
-10. Extensiones futuras
-
-   - Comandos nuevos: un servidor viejo responde UNKNOWN_COMMAND, y el
-     cliente puede detectarlo sin romper la sesión.
-   - Métricas y opciones nuevas: aparecen en METRICS y CONFIG sin
-     cambiar el protocolo.
-   - Un cambio incompatible incrementa la versión del saludo.

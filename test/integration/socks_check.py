@@ -960,7 +960,7 @@ def run(a, work, webdir, procs):
                         fo.write(fi.read())
         httpd.shutdown()
         httpd.server_close()
-    print("\nRESUMEN: %d OK, %d FALLA, %d OMITIDA" % (r.passed, r.failed, r.skipped), flush=True)
+    print("\nRESUMEN ESTOICO: %d OK, %d FALLA, %d OMITIDA" % (r.passed, r.failed, r.skipped), flush=True)
     return 1 if r.failed else 0
 
 

@@ -89,7 +89,7 @@ check-headers:
 	echo "headers OK"
 
 stubs:
-	@grep -rn "STUB(" src --include=*.c || echo "no quedan stubs"
+	@grep -rn "STUB(" src --include=*.c || echo "no quedan stubs!!!"
 
 $(BIN_DIR):
 	mkdir -p $@

@@ -26,7 +26,13 @@ decisiones a implementar están en [decisiones.md](decisiones.md).
 Las pruebas de carga se detallan en [pruebas-de-carga.md](pruebas-de-carga.md). Los tres analizan
 los resultados.
 
-## 2. Informe
+## 2. Segunda entrega: POP3
+
+| A | B | C |
+|---|---|---|
+| Enganche en la copia, activación por puerto 110 y pruebas (2) | Parser de `USER`/`PASS` y respuestas (2) | Registro, `-N` y activación en caliente (2) |
+
+## 3. Informe
 
 | Sección | Responsable |
 |---------|-------------|
@@ -41,17 +47,18 @@ los resultados.
 | 11. Documento de diseño | A |
 | README | C |
 
-## 3. Archivos de cada uno
+## 4. Archivos de cada uno
 
 ```text
 src/
 ├── lib/       buffer, parser, parser_utils, selector, stm, netutils (cátedra)   A
 ├── shared/    mng_proto.h                                                       C
 ├── server/
-│   ├── main, args, config, fd_limits, listener, conn, copy, nio, addr, clock, direction   A
+│   ├── main, args, config, fd_limits, listener, conn, copy, addr, clock, direction   A
 │   ├── socks5, parse, hello, auth, request, reply, handshake, resolver,
 │   │   connect, policy                                                          B
-│   └── mng, mng_cmd, users, metrics, access_log, log_buffer                     C
+│   ├── mng, mng_cmd, users, metrics, access_log, credentials_log, log_buffer    C
+│   └── dissector                                          B (segunda entrega)
 └── client/      main, client_args, mng_conn                                     C
 test/
 ├── unit/          tests con check: cada uno los de sus módulos
@@ -65,22 +72,21 @@ hay un módulo `timeouts`).
 `config.c` es de A (valores, límites y validación). La "configuración" de C son los comandos de
 administración que la consultan y cambian con `config_foreach` y `config_set`.
 
-## 4. Interfaces
+## 5. Interfaces
 
-Los headers se escribieron primero, con *stubs* que compilaban. Qué garantiza cada uno, quién llama a
-quién y por qué: [contratos.md](contratos.md). `make stubs` lista lo que falta implementar: hoy no
-queda nada.
+Los headers ya están escritos, con *stubs* que compilan. Qué garantiza cada uno, quién llama a quién y
+por qué: [contratos.md](contratos.md). `make stubs` lista lo que falta implementar.
 
-Cambiar un header requiere el acuerdo de los tres.
+Cada dueño revisa sus headers antes de empezar: cambiarlos después requiere el acuerdo de los tres.
 
-## 5. Hitos
+## 6. Hitos
 
 1. CONNECT a IPv4 sin autenticación; la administración responde a un comando.
 2. Autenticación, IPv6, FQDN y reintentos; métricas y usuarios en caliente.
 3. Cierre parcial, timeouts y registro; 500 clientes bajo ASan o Valgrind.
 4. Pruebas de carga, informe y prueba desde un clon limpio.
 
-## 6. Forma de trabajo
+## 7. Forma de trabajo
 
 El enunciado (§3) dice que no aprueba quien no pueda defender su participación.
 
