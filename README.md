@@ -68,7 +68,7 @@ SOCKS_TEST_WRAPPER="valgrind --error-exitcode=99 --leak-check=full --track-fds=y
 
 ### Servidor
 
-El servidor, EstoiSocks, es el ejecutable `bin/socks5d`.
+El servidor, EstoiSOCKSv5, es el ejecutable `bin/socks5d`.
 
 ```sh
 export SOCKS5_ADMIN_USER=admin SOCKS5_ADMIN_PASS=secreto
@@ -89,6 +89,19 @@ línea de comandos, donde quedarían visibles en `ps`). Si faltan, el servidor n
 
 Escribe `access.log` en el directorio actual: un registro por acceso, con quién se conectó a dónde y
 cuándo. El formato está en `docs/contratos.md` §8.
+
+### Ejemplos de Uso
+
+Con el servidor ya arrancado en otra terminal. Navegar a través del proxy con curl:
+
+```sh
+curl -x socks5h://juan:clave@127.0.0.1:1080 http://example.org
+curl -x socks5://juan:clave@127.0.0.1:1080 http://example.org    # curl resuelve el nombre y le pasa una IP al proxy
+curl -x socks5h://juan:mala@127.0.0.1:1080 http://example.org    # contraseña incorrecta: tiene que fallar
+curl -x socks5h://juan:clave@127.0.0.1:1080 http://noexiste.invalid   # nombre inexistente: falla con el código 0x04
+```
+
+`socks5h` hace que el nombre lo resuelva el proxy. Con `socks5`, lo resuelve curl.
 
 ### Cliente de administración
 
