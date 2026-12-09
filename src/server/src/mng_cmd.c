@@ -2,13 +2,11 @@
  * mng_cmd.c - intérprete del protocolo de administración. Dueño: Mats.
  */
 #include "mng_cmd.h"
-
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-
 #include "config.h"
 #include "metrics.h"
 #include "mng_proto.h"
@@ -38,7 +36,7 @@ bool mng_cmd_out_append(struct mng_cmd_out *out, const char *data, size_t len){
             return false;
         }
         out->data = grown;
-        out->cap  = cap;
+        out->cap = cap;
     }
     memcpy(out->data + out->len, data, len);
     out->len += len;
@@ -104,9 +102,9 @@ static void end_list(struct mng_cmd_out *out){
 struct command {
     const char *name;
     /** cantidad exacta de argumentos */
-    int         argc;
+    int argc;
     /** -1: solo sin autenticar (AUTH); 0: cualquier estado; 1: solo autenticado */
-    int         state;
+    int state;
     enum mng_cmd_result (*run)(struct mng_cmd_session *s, char **argv, struct mng_cmd_out *out);
     const char *help;
 };
@@ -271,16 +269,16 @@ static enum mng_cmd_result cmd_quit(struct mng_cmd_session *s, char **argv,
 }
 
 static const struct command commands[] = {
-    { MNG_CMD_AUTH,    2, -1, cmd_auth,    MNG_CMD_AUTH " <usuario> <clave>" },
-    { MNG_CMD_METRICS, 0,  1, cmd_metrics, MNG_CMD_METRICS },
-    { MNG_CMD_USERS,   0,  1, cmd_users,   MNG_CMD_USERS },
-    { MNG_CMD_ADDUSER, 2,  1, cmd_adduser, MNG_CMD_ADDUSER " <usuario> <clave>" },
-    { MNG_CMD_DELUSER, 1,  1, cmd_deluser, MNG_CMD_DELUSER " <usuario>" },
-    { MNG_CMD_PASSWD,  2,  1, cmd_passwd,  MNG_CMD_PASSWD " <usuario> <clave>" },
-    { MNG_CMD_CONFIG,  0,  1, cmd_config,  MNG_CMD_CONFIG },
-    { MNG_CMD_SET,     2,  1, cmd_set,     MNG_CMD_SET " <opcion> <valor>" },
-    { MNG_CMD_HELP,    0,  0, cmd_help,    MNG_CMD_HELP },
-    { MNG_CMD_QUIT,    0,  0, cmd_quit,    MNG_CMD_QUIT },
+    { MNG_CMD_AUTH, 2, -1, cmd_auth, MNG_CMD_AUTH " <usuario> <clave>" },
+    { MNG_CMD_METRICS, 0, 1, cmd_metrics, MNG_CMD_METRICS },
+    { MNG_CMD_USERS, 0, 1, cmd_users, MNG_CMD_USERS },
+    { MNG_CMD_ADDUSER, 2, 1, cmd_adduser, MNG_CMD_ADDUSER " <usuario> <clave>" },
+    { MNG_CMD_DELUSER, 1, 1, cmd_deluser, MNG_CMD_DELUSER " <usuario>" },
+    { MNG_CMD_PASSWD, 2, 1, cmd_passwd, MNG_CMD_PASSWD " <usuario> <clave>" },
+    { MNG_CMD_CONFIG, 0, 1, cmd_config, MNG_CMD_CONFIG },
+    { MNG_CMD_SET, 2, 1, cmd_set, MNG_CMD_SET " <opcion> <valor>" },
+    { MNG_CMD_HELP, 0, 0, cmd_help, MNG_CMD_HELP },
+    { MNG_CMD_QUIT, 0, 0, cmd_quit, MNG_CMD_QUIT },
 };
 
 #define N_COMMANDS (sizeof(commands) / sizeof(commands[0]))
@@ -302,7 +300,7 @@ static enum mng_cmd_result cmd_help(struct mng_cmd_session *s, char **argv,
 void mng_cmd_session_init(struct mng_cmd_session *s, const char *admin_user,
                           const char *admin_pass){
     *s = (struct mng_cmd_session) {
-        .state      = MNG_CMD_AUTHORIZATION,
+        .state = MNG_CMD_AUTHORIZATION,
         .admin_user = admin_user,
         .admin_pass = admin_pass,
     };

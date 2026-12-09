@@ -2,13 +2,11 @@
  * listener.c - sockets pasivos. Dueño: Santi.
  */
 #include "listener.h"
-
 #include <errno.h>
 #include <netdb.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
-
 #include "selector.h"
 
 static int open_one(const struct addrinfo *ai, struct sockaddr_storage *bound){
@@ -45,11 +43,11 @@ fail:;
 
 int listener_open(const char *addr, unsigned short port, struct sockaddr_storage *bound){
     const struct addrinfo hints = {
-        .ai_family   = AF_UNSPEC,
+        .ai_family = AF_UNSPEC,
         .ai_socktype = SOCK_STREAM,
         .ai_protocol = IPPROTO_TCP,
         // Solo literales: no bloquea consultando DNS.
-        .ai_flags    = AI_PASSIVE | AI_NUMERICHOST | AI_NUMERICSERV,
+        .ai_flags = AI_PASSIVE | AI_NUMERICHOST | AI_NUMERICSERV,
     };
     char service[sizeof("65535")];
     snprintf(service, sizeof(service), "%hu", port);

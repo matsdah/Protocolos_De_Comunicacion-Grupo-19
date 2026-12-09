@@ -3,7 +3,6 @@
 
 #include <netinet/in.h>
 #include <stdint.h>
-
 #include "buffer.h"
 #include "parse.h"
 #include "socks5.h"
@@ -14,13 +13,13 @@
 
 /** pedido ya interpretado. Vive en la conexión hasta el final: lo usa el registro */
 struct socks_request {
-    enum socks_cmd  cmd;
+    enum socks_cmd cmd;
     enum socks_atyp atyp;
     union {
-        struct in_addr  ipv4;
+        struct in_addr ipv4;
         struct in6_addr ipv6;
         /** terminado en cero; nunca está vacío ni tiene ceros en el medio */
-        char            fqdn[SOCKS_STR_MAX + 1];
+        char fqdn[SOCKS_STR_MAX + 1];
     } addr;
     /** en orden de host */
     uint16_t port;
@@ -29,9 +28,9 @@ struct socks_request {
 struct request_parser {
     /** estado interno */
     unsigned state;
-    uint8_t  addr_len;
-    uint8_t  read;
-    uint8_t  raw_port[2];
+    uint8_t addr_len;
+    uint8_t read;
+    uint8_t raw_port[2];
     /** dónde deja el resultado */
     struct socks_request *out;
     /** con PARSE_ERROR, qué responder al cliente */

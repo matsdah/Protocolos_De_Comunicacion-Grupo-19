@@ -8,7 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
 #include "access_log.h"
 #include "log_buffer.h"
 #include "metrics.h"
@@ -68,17 +67,17 @@ START_TEST(test_connect_and_close){
     struct sockaddr_in6 client = mapped_v4("200.1.2.3", 53882);
     struct sockaddr_in6 origin = v6("2001:db8::1", 443);
     struct access_info info = {
-        .conn_id     = 412,
-        .user        = "juan",
-        .client      = (struct sockaddr *)&client,
-        .fqdn        = "example.org",
-        .dst_port    = 443,
-        .origin      = (struct sockaddr *)&origin,
-        .reply       = SOCKS_REPLY_SUCCEEDED,
+        .conn_id = 412,
+        .user = "juan",
+        .client = (struct sockaddr *)&client,
+        .fqdn = "example.org",
+        .dst_port = 443,
+        .origin = (struct sockaddr *)&origin,
+        .reply = SOCKS_REPLY_SUCCEEDED,
     };
     access_log_write(ACCESS_CONNECT, &info);
-    info.bytes_c2o   = 517;
-    info.bytes_o2c   = 20481;
+    info.bytes_c2o = 517;
+    info.bytes_o2c = 20481;
     info.duration_ms = 15234;
     access_log_write(ACCESS_CLOSE, &info);
     access_log_flush();
@@ -100,7 +99,7 @@ START_TEST(test_connect_and_close){
     ck_assert_str_eq(c[1], "CONNECT");
     ck_assert_str_eq(c[2], "412");
     ck_assert_str_eq(c[3], "juan");
-    ck_assert_str_eq(c[4], "200.1.2.3:53882");   // IPv4 mapeada se muestra como IPv4
+    ck_assert_str_eq(c[4], "200.1.2.3:53882"); // IPv4 mapeada se muestra como IPv4
     ck_assert_str_eq(c[5], "example.org:443");
     ck_assert_str_eq(c[6], "[2001:db8::1]:443");
     ck_assert_str_eq(c[7], "00");
@@ -120,15 +119,15 @@ START_TEST(test_auth_fail_and_reject){
     struct sockaddr_in6 client = v6("::1", 40000);
     struct access_info info = {
         .conn_id = 7,
-        .user    = "intruso",
-        .client  = (struct sockaddr *)&client,
+        .user = "intruso",
+        .client = (struct sockaddr *)&client,
     };
     access_log_write(ACCESS_AUTH_FAIL, &info);
 
     struct access_info reject = {
         .conn_id = 8,
-        .client  = (struct sockaddr *)&client,
-        .reply   = SOCKS_REPLY_CONNECTION_REFUSED,
+        .client = (struct sockaddr *)&client,
+        .reply = SOCKS_REPLY_CONNECTION_REFUSED,
     };
     access_log_write(ACCESS_REJECT, &reject);
     access_log_flush();
@@ -150,7 +149,7 @@ START_TEST(test_auth_fail_and_reject){
 
     ck_assert_int_eq(split(second, c, 16), 11);
     ck_assert_str_eq(c[1], "REJECT");
-    ck_assert_str_eq(c[3], "-");                 // anónimo
+    ck_assert_str_eq(c[3], "-"); // anónimo
     ck_assert_str_eq(c[7], "05");
 }
 END_TEST
@@ -158,8 +157,8 @@ END_TEST
 START_TEST(test_escapes_network_strings){
     struct access_info info = {
         .conn_id = 1,
-        .user    = "ju\nan\t\\",
-        .fqdn    = "evil.com\n2026-01-01T00:00:00.000Z\tCONNECT",
+        .user = "ju\nan\t\\",
+        .fqdn = "evil.com\n2026-01-01T00:00:00.000Z\tCONNECT",
     };
     access_log_write(ACCESS_REJECT, &info);
     access_log_flush();
@@ -270,7 +269,7 @@ START_TEST(test_appends_to_existing_file){
 END_TEST
 
 static Suite *suite(void){
-    Suite *s  = suite_create("access_log");
+    Suite *s = suite_create("access_log");
     TCase *tc = tcase_create("access_log");
     tcase_add_checked_fixture(tc, setup, teardown);
 

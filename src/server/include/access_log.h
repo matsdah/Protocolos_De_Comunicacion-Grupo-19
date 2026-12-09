@@ -5,7 +5,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/socket.h>
-
 #include "socks5.h"
 
 /**
@@ -38,26 +37,26 @@ enum access_event {
  */
 struct access_info {
     /** identifica la conexión: une ACCESS_CONNECT con ACCESS_CLOSE */
-    uint64_t               conn_id;
+    uint64_t conn_id;
     /** NULL si es anónimo. En ACCESS_AUTH_FAIL, el nombre que intentó */
-    const char            *user;
+    const char *user;
     /**
      * Largo de `user` cuando puede tener bytes cero (el nombre de ACCESS_AUTH_FAIL, R-29).
      * En 0, `user` es una cadena terminada en cero.
      */
-    size_t                 user_len;
+    size_t user_len;
     const struct sockaddr *client;
     /** NULL si pidió una IP o todavía no hubo pedido */
-    const char            *fqdn;
+    const char *fqdn;
     /** 0 si todavía no hubo pedido */
-    uint16_t               dst_port;
+    uint16_t dst_port;
     /** última IP de destino que se intentó. NULL si no se llegó a ninguna */
     const struct sockaddr *origin;
-    enum socks_reply       reply;
+    enum socks_reply reply;
     /** solo con ACCESS_CLOSE */
-    uint64_t               bytes_c2o;
-    uint64_t               bytes_o2c;
-    int64_t                duration_ms;
+    uint64_t bytes_c2o;
+    uint64_t bytes_o2c;
+    int64_t duration_ms;
 };
 
 /** abre el archivo en modo agregar. Retorna false si no se puede */

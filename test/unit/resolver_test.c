@@ -30,7 +30,6 @@
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
-
 #include "resolver.h"
 #include "selector.h"
 #include "tests.h"
@@ -44,12 +43,12 @@ int fake_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(vo
 int fake_pthread_join(pthread_t t, void **ret);
 int fake_pthread_detach(pthread_t t);
 
-#define getaddrinfo           fake_getaddrinfo
-#define freeaddrinfo          fake_freeaddrinfo
+#define getaddrinfo fake_getaddrinfo
+#define freeaddrinfo fake_freeaddrinfo
 #define selector_notify_block fake_notify_block
-#define pthread_create        fake_pthread_create
-#define pthread_join          fake_pthread_join
-#define pthread_detach        fake_pthread_detach
+#define pthread_create fake_pthread_create
+#define pthread_join fake_pthread_join
+#define pthread_detach fake_pthread_detach
 #include "resolver.c"
 #undef getaddrinfo
 #undef freeaddrinfo
@@ -58,32 +57,32 @@ int fake_pthread_detach(pthread_t t);
 #undef pthread_join
 #undef pthread_detach
 
-#define WAIT_MS 5000    /* solo para detectar un cuelgue */
+#define WAIT_MS 5000 /* solo para detectar un cuelgue */
 
 /* ---- funciones de juguete ------------------------------------------------------- */
 
 static pthread_mutex_t fk_mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t  fk_cond  = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t fk_cond = PTHREAD_COND_INITIALIZER;
 
 static struct {
     // getaddrinfo
-    bool     hold;              // los hilos esperan dentro hasta que se suelte
-    unsigned entered;           // llamadas que empezaron
-    unsigned returned;          // llamadas que terminaron
-    char     hosts[8][64];      // hosts recibidos, en orden
-    char     service[16];       // el último
-    struct addrinfo hints;      // las últimas
-    bool     hints_null;
-    bool     signals_blocked;   // todas las señales probadas, bloqueadas en el hilo
+    bool hold; // los hilos esperan dentro hasta que se suelte
+    unsigned entered; // llamadas que empezaron
+    unsigned returned; // llamadas que terminaron
+    char hosts[8][64]; // hosts recibidos, en orden
+    char service[16]; // el último
+    struct addrinfo hints; // las últimas
+    bool hints_null;
+    bool signals_blocked; // todas las señales probadas, bloqueadas en el hilo
     // listas
-    int      lists_alive;
+    int lists_alive;
     // selector_notify_block
-    unsigned enomem_left;       // cuántas veces más responde SELECTOR_ENOMEM
+    unsigned enomem_left; // cuántas veces más responde SELECTOR_ENOMEM
     unsigned notify_calls;
     unsigned notify_delivered;
     // pthread_create
     unsigned create_calls;
-    unsigned create_fail_at;    // 0: nunca
+    unsigned create_fail_at; // 0: nunca
     unsigned joins;
     unsigned detaches;
     /*
@@ -94,8 +93,8 @@ static struct {
      * y no llega al selector, que puede estar destruido. La prueba lo arma para un pool y lo
      * desarma antes de usar otro.
      */
-    bool     armed;
-    unsigned stop_mark;         // joins + detaches al armar
+    bool armed;
+    unsigned stop_mark; // joins + detaches al armar
     unsigned notify_after_stop;
 } fk;
 
@@ -107,7 +106,7 @@ static void fk_reset(void){
 
 /** nodo de una lista de juguete: el addrinfo y su dirección en un solo bloque */
 struct fake_node {
-    struct addrinfo         ai;
+    struct addrinfo ai;
     struct sockaddr_storage ss;
 };
 
@@ -116,20 +115,20 @@ static struct addrinfo *fake_node(int family, const char *ip, uint16_t port){
     if(n == NULL){
         return NULL;
     }
-    n->ai.ai_family   = family;
+    n->ai.ai_family = family;
     n->ai.ai_socktype = SOCK_STREAM;
     n->ai.ai_protocol = IPPROTO_TCP;
-    n->ai.ai_addr     = (struct sockaddr *)&n->ss;
+    n->ai.ai_addr = (struct sockaddr *)&n->ss;
     if(family == AF_INET6){
         struct sockaddr_in6 *a = (struct sockaddr_in6 *)&n->ss;
         a->sin6_family = AF_INET6;
-        a->sin6_port   = htons(port);
+        a->sin6_port = htons(port);
         inet_pton(AF_INET6, ip, &a->sin6_addr);
         n->ai.ai_addrlen = sizeof(*a);
     }else{
         struct sockaddr_in *a = (struct sockaddr_in *)&n->ss;
         a->sin_family = AF_INET;
-        a->sin_port   = htons(port);
+        a->sin_port = htons(port);
         inet_pton(AF_INET, ip, &a->sin_addr);
         n->ai.ai_addrlen = sizeof(*a);
     }
@@ -204,7 +203,7 @@ void fake_freeaddrinfo(struct addrinfo *res){
     }
     while(res != NULL){
         struct addrinfo *next = res->ai_next;
-        free(res);      // el addrinfo es el primer campo del nodo
+        free(res); // el addrinfo es el primer campo del nodo
         res = next;
     }
     pthread_mutex_lock(&fk_mutex);
@@ -217,7 +216,7 @@ void fake_freeaddrinfo(struct addrinfo *res){
 selector_status fake_notify_block(fd_selector s, int fd){
     pthread_mutex_lock(&fk_mutex);
     fk.notify_calls++;
-    pthread_cond_broadcast(&fk_cond);       // también cuando responde ENOMEM (R-34)
+    pthread_cond_broadcast(&fk_cond); // también cuando responde ENOMEM (R-34)
     if(fk.armed && fk.joins + fk.detaches > fk.stop_mark){
         fk.notify_after_stop++;
         pthread_cond_broadcast(&fk_cond);
@@ -282,19 +281,19 @@ static int64_t now_ms(void){
  * El plazo solo detecta un cuelgue: si vence, falla aunque la condición se cumpla al final,
  * porque eso significa que faltó un aviso y la prueba pasó por el plazo (R-34).
  */
-#define ASSERT_FK(cond) do {                                                    \
-        struct timespec dl_;                                                    \
-        clock_gettime(CLOCK_REALTIME, &dl_);                                    \
-        dl_.tv_sec += WAIT_MS / 1000;                                           \
-        bool timedout_ = false;                                                 \
-        pthread_mutex_lock(&fk_mutex);                                          \
-        while(!(cond) && !timedout_) {                                          \
+#define ASSERT_FK(cond) do { \
+        struct timespec dl_; \
+        clock_gettime(CLOCK_REALTIME, &dl_); \
+        dl_.tv_sec += WAIT_MS / 1000; \
+        bool timedout_ = false; \
+        pthread_mutex_lock(&fk_mutex); \
+        while(!(cond) && !timedout_) { \
             timedout_ = pthread_cond_timedwait(&fk_cond, &fk_mutex, &dl_) == ETIMEDOUT; \
-        }                                                                       \
-        const bool ok_ = (cond);                                                \
-        pthread_mutex_unlock(&fk_mutex);                                        \
-        ck_assert_msg(!timedout_, "venció el plazo esperando: %s (%s)", #cond,  \
-                      ok_ ? "se cumplió sin aviso" : "no se cumplió");          \
+        } \
+        const bool ok_ = (cond); \
+        pthread_mutex_unlock(&fk_mutex); \
+        ck_assert_msg(!timedout_, "venció el plazo esperando: %s (%s)", #cond, \
+                      ok_ ? "se cumplió sin aviso" : "no se cumplió"); \
     } while(0)
 
 static void fk_release(void){
@@ -320,7 +319,7 @@ static unsigned fk_get(const unsigned *field){
 /** vigila el cierre del pool en uso (ver `armed`) */
 static void fk_arm(bool on){
     pthread_mutex_lock(&fk_mutex);
-    fk.armed     = on;
+    fk.armed = on;
     fk.stop_mark = fk.joins + fk.detaches;
     pthread_mutex_unlock(&fk_mutex);
 }
@@ -360,10 +359,10 @@ static bool wait_threads(int n){
 #define NFDS 4
 
 static fd_selector sel;
-static bool        sel_lib;
-static int         fds[NFDS][2];
-static unsigned    events[NFDS];        /* eventos `block` recibidos por fd */
-static int         base_threads;
+static bool sel_lib;
+static int fds[NFDS][2];
+static unsigned events[NFDS]; /* eventos `block` recibidos por fd */
+static int base_threads;
 
 static void count_block(struct selector_key *key){
     (*(unsigned *)key->data)++;
@@ -427,11 +426,11 @@ static void release(void){
     }
 }
 
-#define SETUP_CHECK(cond, msg) do {                 \
-        if(!(cond)) {                               \
-            release();                              \
-            ck_abort_msg("setup: %s", (msg));       \
-        }                                           \
+#define SETUP_CHECK(cond, msg) do { \
+        if(!(cond)) { \
+            release(); \
+            ck_abort_msg("setup: %s", (msg)); \
+        } \
     } while(0)
 
 static void setup(void){
@@ -445,7 +444,7 @@ static void setup(void){
     base_threads = threads_now();
     SETUP_CHECK(base_threads > 0, "no se pueden contar los hilos (/proc/self/task)");
     const struct selector_init conf = {
-        .signal         = SIGALRM,
+        .signal = SIGALRM,
         .select_timeout = { .tv_sec = 0, .tv_nsec = 20 * 1000 * 1000 },
     };
     sel_lib = selector_init(&conf) == SELECTOR_SUCCESS;
@@ -566,7 +565,7 @@ START_TEST(test_host_is_copied){
     fk_hold();
     struct resolver_job *first = NULL, *job = NULL;
     ck_assert_int_eq(resolver_submit(sel, FD(0), "primero", 80, &first), RESOLVER_OK);
-    ASSERT_FK(fk.entered == 1);        // el único hilo está ocupado
+    ASSERT_FK(fk.entered == 1); // el único hilo está ocupado
     char host[] = "example.org";
     ck_assert_int_eq(resolver_submit(sel, FD(1), host, 80, &job), RESOLVER_OK);
     memset(host, 'X', sizeof(host) - 1);
@@ -687,7 +686,7 @@ START_TEST(test_destroy_during_notify_retry){
     pthread_mutex_unlock(&fk_mutex);
     struct resolver_job *a = NULL;
     ck_assert_int_eq(resolver_submit(sel, FD(0), "a", 80, &a), RESOLVER_OK);
-    ASSERT_FK(fk.notify_calls >= 3);            // está reintentando
+    ASSERT_FK(fk.notify_calls >= 3); // está reintentando
 
     resolver_destroy();
     ck_assert_uint_eq(fk_get(&fk.joins), 1);
@@ -722,7 +721,7 @@ START_TEST(test_init_twice_fails){
     ck_assert(!resolver_init(2, 4));
     ck_assert_int_eq(threads_now(), base_threads + 1);
     resolver_destroy();
-    ck_assert(!resolver_init(0, 4));            // sin hilos no hay pool
+    ck_assert(!resolver_init(0, 4)); // sin hilos no hay pool
     ck_assert_uint_eq(fk_get(&fk.create_calls), 1);
     ck_assert(wait_threads(base_threads));
 }
@@ -741,13 +740,13 @@ START_TEST(test_signals_blocked_in_workers){
         ck_assert_msg(sigismember(&before, sig) == sigismember(&after, sig),
                       "la máscara del principal cambió en la señal %d", sig);
     }
-    ck_assert(!all_signals_blocked());      // el principal no quedó con todo bloqueado
+    ck_assert(!all_signals_blocked()); // el principal no quedó con todo bloqueado
 
     struct resolver_job *a = NULL, *b = NULL;
     fk_hold();
     ck_assert_int_eq(resolver_submit(sel, FD(0), "a", 80, &a), RESOLVER_OK);
     ck_assert_int_eq(resolver_submit(sel, FD(1), "b", 80, &b), RESOLVER_OK);
-    ASSERT_FK(fk.entered == 2);        // los dos hilos
+    ASSERT_FK(fk.entered == 2); // los dos hilos
     fk_release();
     ck_assert(wait_events(0, 1) && wait_events(1, 1));
     take_and_free(&a, 0);
@@ -772,7 +771,7 @@ START_TEST(test_partial_create_failure){
 
     ck_assert(!resolver_init(4, 4));
     ck_assert_uint_eq(fk_get(&fk.create_calls), 3);
-    ck_assert_uint_eq(fk_get(&fk.joins), 2);         // los 2 creados, esperados
+    ck_assert_uint_eq(fk_get(&fk.joins), 2); // los 2 creados, esperados
     ck_assert_uint_eq(fk_get(&fk.detaches), 0);
     ck_assert(wait_threads(base_threads));
     pthread_sigmask(SIG_SETMASK, NULL, &after);
@@ -803,21 +802,21 @@ START_TEST(test_destroy_frees_pending){
     ck_assert(resolver_init(1, 4));
     struct resolver_job *done = NULL, *a = NULL, *queued = NULL;
     ck_assert_int_eq(resolver_submit(sel, FD(0), "terminado", 80, &done), RESOLVER_OK);
-    ck_assert(wait_events(0, 1));               // terminado y avisado; no se retira
+    ck_assert(wait_events(0, 1)); // terminado y avisado; no se retira
     fk_hold();
     ck_assert_int_eq(resolver_submit(sel, FD(1), "a", 80, &a), RESOLVER_OK);
     ASSERT_FK(fk.entered == 2);
     ck_assert_int_eq(resolver_submit(sel, FD(2), "en cola", 80, &queued), RESOLVER_OK);
     ck_assert_int_eq(fk_lists(), 1);
 
-    resolver_destroy();                         // los tres jobs dejan de ser válidos
-    ck_assert_int_eq(fk_lists(), 0);            // la del terminado, liberada
+    resolver_destroy(); // los tres jobs dejan de ser válidos
+    ck_assert_int_eq(fk_lists(), 0); // la del terminado, liberada
     ck_assert_uint_eq(fk_get(&fk.joins), 0);
     ck_assert_uint_eq(fk_get(&fk.detaches), 1);
     fk_release();
     ASSERT_FK(fk.returned == 2 && fk.lists_alive == 0);
     ck_assert(wait_threads(base_threads));
-    ck_assert_uint_eq(fk_get(&fk.entered), 2);  // el de la cola nunca se resolvió
+    ck_assert_uint_eq(fk_get(&fk.entered), 2); // el de la cola nunca se resolvió
     ck_assert_uint_eq(fk_get(&fk.notify_calls), 1);
     spin(3);
     ck_assert_uint_eq(events[1], 0);
@@ -839,21 +838,21 @@ START_TEST(test_destroy_crossing){
     ck_assert_int_eq(resolver_submit(sel, FD(0), "lento", 80, &a), RESOLVER_OK);
     ASSERT_FK(fk.entered == 1);
 
-    resolver_destroy();                         // el hilo ocupado queda suelto
+    resolver_destroy(); // el hilo ocupado queda suelto
     ck_assert_uint_eq(fk_get(&fk.joins), 0);
     ck_assert_uint_eq(fk_get(&fk.detaches), 1);
-    ck_assert_int_eq(threads_now(), base_threads + 1);   // sigue dentro de getaddrinfo
+    ck_assert_int_eq(threads_now(), base_threads + 1); // sigue dentro de getaddrinfo
     selector_destroy(sel);
     sel = new_selector();
     ck_assert_ptr_nonnull(sel);
     ck_assert(resolver_init(1, 4));
     ck_assert(wait_threads(base_threads + 2));
 
-    fk_release();                               // vuelve el hilo viejo
+    fk_release(); // vuelve el hilo viejo
     ASSERT_FK(fk.returned == 1 && fk.lists_alive == 0);
-    ck_assert(wait_threads(base_threads + 1));  // terminó; queda el del pool nuevo
-    fk_arm(false);                              // el pool nuevo avisa normalmente
-    ck_assert_uint_eq(fk_get(&fk.notify_calls), 0);   // ni siquiera intentó avisar
+    ck_assert(wait_threads(base_threads + 1)); // terminó; queda el del pool nuevo
+    fk_arm(false); // el pool nuevo avisa normalmente
+    ck_assert_uint_eq(fk_get(&fk.notify_calls), 0); // ni siquiera intentó avisar
 
     struct resolver_job *b = NULL;
     ck_assert_int_eq(resolver_submit(sel, FD(1), "b", 80, &b), RESOLVER_OK);

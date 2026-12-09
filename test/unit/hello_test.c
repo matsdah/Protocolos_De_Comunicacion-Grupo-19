@@ -4,7 +4,6 @@
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include "hello.h"
 #include "tests.h"
 
@@ -38,17 +37,17 @@ static size_t pending(buffer *b){
  * Verifica que en el buffer quedan exactamente `n` bytes iguales a `expected`. Es
  * una macro para que check informe la línea de la prueba y no la de un auxiliar.
  */
-#define ASSERT_LEFTOVER(b, expected, n) do {                    \
-        size_t avail_;                                          \
-        const uint8_t *ptr_ = buffer_read_ptr((b), &avail_);    \
-        ck_assert_uint_eq(avail_, (n));                         \
-        ck_assert_mem_eq(ptr_, (expected), (n));                \
+#define ASSERT_LEFTOVER(b, expected, n) do { \
+        size_t avail_; \
+        const uint8_t *ptr_ = buffer_read_ptr((b), &avail_); \
+        ck_assert_uint_eq(avail_, (n)); \
+        ck_assert_mem_eq(ptr_, (expected), (n)); \
     } while(0)
 
 static const uint8_t HELLO_USERPASS[] = { 0x05, 0x01, 0x02 };
-static const uint8_t HELLO_THREE[]    = { 0x05, 0x03, 0x00, 0x01, 0x02 };
+static const uint8_t HELLO_THREE[] = { 0x05, 0x03, 0x00, 0x01, 0x02 };
 /** comienzo de un pedido CONNECT: lo que el cliente puede mandar pegado al saludo */
-static const uint8_t NEXT_MSG[]       = { 0x05, 0x01, 0x00, 0x01, 0x7F };
+static const uint8_t NEXT_MSG[] = { 0x05, 0x01, 0x00, 0x01, 0x7F };
 
 /* ---- parseo: mensajes válidos ------------------------------------------------- */
 
@@ -167,7 +166,7 @@ START_TEST(test_done_is_sticky){
 
     append(&b, HELLO_USERPASS, sizeof(HELLO_USERPASS));
     append(&b, NEXT_MSG, sizeof(NEXT_MSG));
-    const enum parse_status first  = hello_parser_consume(&p, &b);
+    const enum parse_status first = hello_parser_consume(&p, &b);
     const enum parse_status second = hello_parser_consume(&p, &b);
     ck_assert_int_eq(second, PARSE_DONE);
     ASSERT_LEFTOVER(&b, NEXT_MSG, sizeof(NEXT_MSG));
@@ -181,9 +180,9 @@ START_TEST(test_max_methods){
     msg[0] = 0x05;
     msg[1] = 255;
     for(size_t i = 0; i < 255; i++){
-        msg[2 + i] = (uint8_t)i;  // 0x00..0xFE: incluye 0x00 y 0x02
+        msg[2 + i] = (uint8_t)i; // 0x00..0xFE: incluye 0x00 y 0x02
     }
-    msg[2 + 255] = 0xAA;          // primer byte del mensaje siguiente
+    msg[2 + 255] = 0xAA; // primer byte del mensaje siguiente
 
     uint8_t raw[CAP];
     buffer b;
@@ -212,7 +211,7 @@ static enum parse_status parse_offers(const uint8_t *msg, const size_t n, bool *
 
     append(&b, msg, n);
     const enum parse_status st = hello_parser_consume(&p, &b);
-    *no_auth  = p.offers_no_auth;
+    *no_auth = p.offers_no_auth;
     *userpass = p.offers_userpass;
     return st;
 }
@@ -329,20 +328,20 @@ static enum socks_method select_with(const bool no_auth, const bool userpass,
                                      const bool allow_no_auth){
     struct hello_parser p;
     hello_parser_init(&p);
-    p.offers_no_auth  = no_auth;
+    p.offers_no_auth = no_auth;
     p.offers_userpass = userpass;
     return hello_select_method(&p, allow_no_auth);
 }
 
 START_TEST(test_select_prefers_userpass){
-    ck_assert_int_eq(select_with(true, true, true),  SOCKS_METHOD_USERPASS);
+    ck_assert_int_eq(select_with(true, true, true), SOCKS_METHOD_USERPASS);
     ck_assert_int_eq(select_with(true, true, false), SOCKS_METHOD_USERPASS);
 }
 END_TEST
 
 START_TEST(test_select_userpass_only){
     ck_assert_int_eq(select_with(false, true, false), SOCKS_METHOD_USERPASS);
-    ck_assert_int_eq(select_with(false, true, true),  SOCKS_METHOD_USERPASS);
+    ck_assert_int_eq(select_with(false, true, true), SOCKS_METHOD_USERPASS);
 }
 END_TEST
 
@@ -357,7 +356,7 @@ START_TEST(test_select_no_auth_not_allowed){
 END_TEST
 
 START_TEST(test_select_nothing_acceptable){
-    ck_assert_int_eq(select_with(false, false, true),  SOCKS_METHOD_NO_ACCEPTABLE);
+    ck_assert_int_eq(select_with(false, false, true), SOCKS_METHOD_NO_ACCEPTABLE);
     ck_assert_int_eq(select_with(false, false, false), SOCKS_METHOD_NO_ACCEPTABLE);
 }
 END_TEST

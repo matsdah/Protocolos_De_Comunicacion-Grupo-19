@@ -5,7 +5,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include "config.h"
 
 #define CEILING 600
@@ -21,8 +20,8 @@ static void setup(void){
 
 struct seen {
     size_t n;
-    char   name[SEEN_MAX][64];
-    char   value[SEEN_MAX][64];
+    char name[SEEN_MAX][64];
+    char value[SEEN_MAX][64];
 };
 
 static void collect(const char *name, const char *value, void *ctx){
@@ -192,7 +191,7 @@ START_TEST(test_init_resets){
 END_TEST
 
 static Suite *suite(void){
-    Suite *s  = suite_create("config");
+    Suite *s = suite_create("config");
     TCase *tc = tcase_create("config");
     tcase_add_checked_fixture(tc, setup, NULL);
 

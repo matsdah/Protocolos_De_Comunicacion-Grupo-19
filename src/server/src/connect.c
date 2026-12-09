@@ -2,12 +2,10 @@
  * connect.c - conexión al origen con reintentos. Dueño: Tony.
  */
 #include "connect.h"
-
 #include <errno.h>
 #include <netinet/in.h>
 #include <string.h>
 #include <unistd.h>
-
 #include "clock.h"
 #include "config.h"
 #include "conn.h"
@@ -50,18 +48,18 @@ void connect_ctx_set_literal(struct connect_ctx *ctx, const struct sockaddr *sa,
     memset(&ctx->literal_addr, 0, sizeof(ctx->literal_addr));
     memcpy(&ctx->literal_addr, sa, len);
     ctx->literal = (struct addrinfo) {
-        .ai_family   = sa->sa_family,
+        .ai_family = sa->sa_family,
         .ai_socktype = SOCK_STREAM,
         .ai_protocol = IPPROTO_TCP,
-        .ai_addrlen  = len,
-        .ai_addr     = (struct sockaddr *)&ctx->literal_addr,
+        .ai_addrlen = len,
+        .ai_addr = (struct sockaddr *)&ctx->literal_addr,
     };
     ctx->next = &ctx->literal;
 }
 
 void connect_ctx_set_resolved(struct connect_ctx *ctx, struct addrinfo *list){
     ctx->resolved = list;
-    ctx->next     = list;
+    ctx->next = list;
 }
 
 /** columna 7 de access.log: la última IP que se consideró, aunque la política la rechace */
@@ -92,7 +90,7 @@ static bool start_attempt(struct conn *c, const struct addrinfo *ai, int64_t now
 
     const int fd = socket(ai->ai_family, SOCK_STREAM, IPPROTO_TCP);
     if(fd == -1){
-        ctx->last_error = reply_from_errno(errno);   // EMFILE, ENFILE...: 0x01
+        ctx->last_error = reply_from_errno(errno); // EMFILE, ENFILE...: 0x01
         return false;
     }
     // Un connect() no bloqueante interrumpido sigue en curso (POSIX), como EINPROGRESS.
@@ -104,7 +102,7 @@ static bool start_attempt(struct conn *c, const struct addrinfo *ai, int64_t now
         return false;
     }
     // Aunque connect() haya terminado en el acto, se espera el evento (connect.h).
-    if(!conn_attach_origin(c, fd)){                 // si falla, conn.c cierra el fd
+    if(!conn_attach_origin(c, fd)){ // si falla, conn.c cierra el fd
         ctx->last_error = SOCKS_REPLY_GENERAL_FAILURE;
         return false;
     }
@@ -127,7 +125,7 @@ unsigned connect_start(struct conn *c){
         // Una muestra por candidata: probar las anteriores también consume tiempo.
         const int64_t now = clock_now_ms();
         if(now >= ctx->total_deadline){
-            break;      // venció el total: se responde el error del último intento
+            break; // venció el total: se responde el error del último intento
         }
         const struct addrinfo *ai = ctx->next;
         ctx->next = ai->ai_next;

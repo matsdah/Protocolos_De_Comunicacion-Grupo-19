@@ -2,7 +2,6 @@
 #define METRICS_H
 
 #include <stdint.h>
-
 #include "direction.h"
 #include "socks5.h"
 

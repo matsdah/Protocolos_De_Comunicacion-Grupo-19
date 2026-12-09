@@ -2,7 +2,6 @@
  * args.c - línea de comandos del servidor. Origen: cátedra. Dueño: Santi.
  */
 #include "args.h"
-
 #include <errno.h>
 #include <getopt.h>
 #include <limits.h>

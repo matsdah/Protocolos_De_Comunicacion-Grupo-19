@@ -14,7 +14,6 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
-
 #include "clock.h"
 #include "config.h"
 #include "conn.h"
@@ -52,19 +51,19 @@ int64_t clock_now_ms(void){
 /* ---- conn.c y handshake.c de juguete ------------------------------------------ */
 
 static struct {
-    int              attach, detach, deadline, succeed, fail;
-    bool             attach_ok;         // qué responde conn_attach_origin
-    bool             nonblocking;       // el fd llegó con O_NONBLOCK
-    int64_t          deadline_ms;       // último plazo pedido
+    int attach, detach, deadline, succeed, fail;
+    bool attach_ok; // qué responde conn_attach_origin
+    bool nonblocking; // el fd llegó con O_NONBLOCK
+    int64_t deadline_ms; // último plazo pedido
     enum socks_reply fail_code;
-    bool             succeed_connected; // getpeername del origen funcionaba (D8 del 3a)
+    bool succeed_connected; // getpeername del origen funcionaba (D8 del 3a)
 } fk;
 
 bool conn_attach_origin(struct conn *c, int fd){
     fk.attach++;
     fk.nonblocking = (fcntl(fd, F_GETFL) & O_NONBLOCK) != 0;
     if(!fk.attach_ok || c->origin_fd != -1){
-        close(fd);                      // como conn.c: si falla, lo cierra
+        close(fd); // como conn.c: si falla, lo cierra
         return false;
     }
     c->origin_fd = fd;
@@ -109,7 +108,7 @@ static void setup(void){
     policy_set_management(NULL);
     memset(&fk, 0, sizeof(fk));
     fk.attach_ok = true;
-    fake_now  = 1000000;
+    fake_now = 1000000;
     fake_step = 0;
 }
 
@@ -178,7 +177,7 @@ static void pending_origin(struct conn *c, const struct sockaddr_in *a){
     const int r = connect(fd, (const struct sockaddr *)a, sizeof(*a));
     ck_assert(r == 0 || errno == EINPROGRESS);
     c->origin_fd = fd;
-    c->connect.total_deadline   = fake_now + 20000;
+    c->connect.total_deadline = fake_now + 20000;
     c->connect.attempt_deadline = fake_now + 5000;
 }
 
@@ -196,12 +195,12 @@ static void candidate(struct addrinfo *ai, struct sockaddr_in *sa, const struct 
                       struct addrinfo *next){
     *sa = *a;
     *ai = (struct addrinfo) {
-        .ai_family   = AF_INET,
+        .ai_family = AF_INET,
         .ai_socktype = SOCK_STREAM,
         .ai_protocol = IPPROTO_TCP,
-        .ai_addrlen  = sizeof(*sa),
-        .ai_addr     = (struct sockaddr *)sa,
-        .ai_next     = next,
+        .ai_addrlen = sizeof(*sa),
+        .ai_addr = (struct sockaddr *)sa,
+        .ai_next = next,
     };
 }
 
@@ -220,9 +219,9 @@ static unsigned drive(struct conn *c, unsigned st){
     return st;
 }
 
-#define ASSERT_ORIGIN(c, a) do {                                                   \
-        ck_assert_int_eq((c)->origin_addr.ss_family, AF_INET);                     \
-        ck_assert_mem_eq(&(c)->origin_addr, (a), sizeof(struct sockaddr_in));      \
+#define ASSERT_ORIGIN(c, a) do { \
+        ck_assert_int_eq((c)->origin_addr.ss_family, AF_INET); \
+        ck_assert_mem_eq(&(c)->origin_addr, (a), sizeof(struct sockaddr_in)); \
     } while(0)
 
 /* ---- candidata única ---------------------------------------------------------- */
@@ -304,7 +303,7 @@ START_TEST(test_ready_in_progress_keeps_waiting){
     struct sockaddr_in a;
     const int l = listener(0, &a);
     const int first = socket(AF_INET, SOCK_STREAM, 0);
-    ck_assert_int_eq(connect(first, (struct sockaddr *)&a, sizeof(a)), 0);  // llena la cola
+    ck_assert_int_eq(connect(first, (struct sockaddr *)&a, sizeof(a)), 0); // llena la cola
     pending_origin(c, &a);
 
     ck_assert_uint_eq(connect_ready(c), CONN_CONNECTING);
@@ -395,7 +394,7 @@ END_TEST
 
 /** destino prohibido (decisión 15): 0x02 sin abrir un socket; el registro lleva la IP */
 START_TEST(test_policy_denies_management){
-    const struct sockaddr_in mng = loopback(1);  // puerto 1: nunca es efímero
+    const struct sockaddr_in mng = loopback(1); // puerto 1: nunca es efímero
     policy_set_management((const struct sockaddr *)&mng);
     struct conn *c = new_conn();
     set_literal(c, &mng);
@@ -480,7 +479,7 @@ START_TEST(test_attempt_deadline_capped_by_total){
     struct sockaddr_in a;
     const int l = listener(4, &a);
     set_literal(c, &a);
-    c->connect.total_deadline = fake_now + 1500;     // quedan 1,5 s del total
+    c->connect.total_deadline = fake_now + 1500; // quedan 1,5 s del total
 
     const unsigned st = connect_start(c);
     ck_assert_int_eq(fk.deadline, 1);
@@ -516,7 +515,7 @@ START_TEST(test_total_expired_replies_last_error){
     const int l = listener(4, &a);
     set_literal(c, &a);
     c->connect.total_deadline = fake_now - 1;
-    c->connect.last_error     = SOCKS_REPLY_HOST_UNREACHABLE;
+    c->connect.last_error = SOCKS_REPLY_HOST_UNREACHABLE;
 
     const unsigned st = connect_start(c);
     ck_assert_int_eq(fk.fail, 1);
@@ -539,7 +538,7 @@ START_TEST(test_late_ready_is_timeout){
     const int l = listener(4, &a);
     pending_origin(c, &a);
     wait_writable(c->origin_fd);
-    fake_now = c->connect.attempt_deadline;          // justo al vencer
+    fake_now = c->connect.attempt_deadline; // justo al vencer
 
     const unsigned st = connect_ready(c);
     ck_assert_int_eq(fk.fail, 1);
@@ -604,7 +603,7 @@ START_TEST(test_next_candidate_after_immediate_failure){
     const unsigned st = drive(c, connect_start(c));
     ck_assert_int_eq(fk.succeed, 1);
     ck_assert_int_eq(fk.fail, 0);
-    ck_assert_int_eq(fk.attach, 1);                   // la prohibida no abrió socket
+    ck_assert_int_eq(fk.attach, 1); // la prohibida no abrió socket
     ck_assert_uint_eq(st, CONN_REPLY_WRITE);
     ASSERT_ORIGIN(c, &good);
     free_conn(c);
@@ -626,11 +625,11 @@ START_TEST(test_next_candidate_after_timeout){
     const int first = socket(AF_INET, SOCK_STREAM, 0);
     ck_assert_int_eq(connect(first, (struct sockaddr *)&slow, sizeof(slow)), 0);
     const int lg = listener(4, &good);
-    pending_origin(c, &slow);                         // primera candidata, en curso
+    pending_origin(c, &slow); // primera candidata, en curso
     struct sockaddr_in sa2;
     struct addrinfo n2;
     candidate(&n2, &sa2, &good, NULL);
-    c->connect.next = &n2;                            // queda la segunda
+    c->connect.next = &n2; // queda la segunda
 
     const unsigned st = drive(c, connect_timeout(c));
     ck_assert_int_eq(fk.succeed, 1);
@@ -662,21 +661,21 @@ START_TEST(test_resolved_list_is_walked_and_freed){
     char port[8];
     snprintf(port, sizeof(port), "%u", ntohs(a.sin_port));
     const struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM,
-                                    .ai_flags  = AI_NUMERICSERV };
+                                    .ai_flags = AI_NUMERICSERV };
     struct addrinfo *list = NULL;
     ck_assert_int_eq(getaddrinfo(NULL, port, &hints, &list), 0);
     // deja la IPv4 al final
     struct addrinfo **pp = &list, *v4 = NULL;
     while(*pp != NULL){
         if((*pp)->ai_family == AF_INET && v4 == NULL){
-            v4  = *pp;
+            v4 = *pp;
             *pp = v4->ai_next;
         }else{
             pp = &(*pp)->ai_next;
         }
     }
     ck_assert_ptr_nonnull(v4);
-    ck_assert_ptr_nonnull(list);                      // quedó ::1 adelante
+    ck_assert_ptr_nonnull(list); // quedó ::1 adelante
     v4->ai_next = NULL;
     *pp = v4;
     connect_ctx_set_resolved(&c->connect, list);
@@ -686,8 +685,8 @@ START_TEST(test_resolved_list_is_walked_and_freed){
     ck_assert_int_eq(fk.fail, 0);
     ck_assert_uint_eq(st, CONN_REPLY_WRITE);
     ck_assert(fk.succeed_connected);
-    ASSERT_ORIGIN(c, &a);                             // la última que se intentó
-    free_conn(c);                                     // connect_ctx_destroy libera la lista
+    ASSERT_ORIGIN(c, &a); // la última que se intentó
+    free_conn(c); // connect_ctx_destroy libera la lista
     close(l);
 }
 END_TEST

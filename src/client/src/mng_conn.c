@@ -2,7 +2,6 @@
  * mng_conn.c - transporte del cliente de administración. Dueño: Mats.
  */
 #include "mng_conn.h"
-
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -33,7 +32,7 @@ static enum mng_conn_status wait_for(struct mng_conn *c, short events){
         struct pollfd p = { .fd = c->fd, .events = events };
         const int n = poll(&p, 1, left > 1000000 ? 1000000 : (int)left);
         if(n > 0){
-            return MNG_CONN_OK;     // listo, o error o cierre: lo informa la operación
+            return MNG_CONN_OK; // listo, o error o cierre: lo informa la operación
         }
         if(n < 0 && errno != EINTR){
             c->err = errno;
@@ -55,9 +54,9 @@ enum mng_conn_status mng_conn_open(struct mng_conn *c, const char *addr, unsigne
     *c = (struct mng_conn) { .fd = -1, .deadline = deadline };
 
     struct addrinfo hints = {
-        .ai_family   = AF_UNSPEC,
+        .ai_family = AF_UNSPEC,
         .ai_socktype = SOCK_STREAM,
-        .ai_flags    = AI_NUMERICHOST | AI_NUMERICSERV,
+        .ai_flags = AI_NUMERICHOST | AI_NUMERICSERV,
     };
     struct addrinfo *res = NULL;
     char service[8];
@@ -143,13 +142,13 @@ enum mng_conn_status mng_conn_read_line(struct mng_conn *c, char *out, size_t ca
         if(nl != NULL){
             const size_t consumed = (size_t)(nl - c->in) + 1;
             if(consumed < 2 || c->in[consumed - 2] != '\r'){
-                return MNG_CONN_INVALID;        // LF solo: el servidor siempre manda CRLF
+                return MNG_CONN_INVALID; // LF solo: el servidor siempre manda CRLF
             }
             const size_t len = consumed - 2;
             for(size_t i = 0; i < len; i++){
                 const unsigned char b = (unsigned char)c->in[i];
                 if(b < 0x20 || b > 0x7E){
-                    return MNG_CONN_INVALID;    // un NUL, un CR suelto u otro no imprimible
+                    return MNG_CONN_INVALID; // un NUL, un CR suelto u otro no imprimible
                 }
             }
             if(len >= cap){
@@ -162,7 +161,7 @@ enum mng_conn_status mng_conn_read_line(struct mng_conn *c, char *out, size_t ca
             return MNG_CONN_OK;
         }
         if(c->in_len == sizeof(c->in)){
-            return MNG_CONN_TOO_LONG;     // MNG_LINE_MAX bytes sin fin de línea
+            return MNG_CONN_TOO_LONG; // MNG_LINE_MAX bytes sin fin de línea
         }
         const ssize_t r = recv(c->fd, c->in + c->in_len, sizeof(c->in) - c->in_len, 0);
         if(r > 0){
@@ -189,12 +188,12 @@ void mng_conn_close(struct mng_conn *c){
 
 const char *mng_conn_strerror(const struct mng_conn *c, enum mng_conn_status st){
     switch(st){
-        case MNG_CONN_OK:       return "sin error";
-        case MNG_CONN_TIMEOUT:  return "venció el plazo de la sesión";
-        case MNG_CONN_CLOSED:   return "el servidor cerró la conexión";
+        case MNG_CONN_OK: return "sin error";
+        case MNG_CONN_TIMEOUT: return "venció el plazo de la sesión";
+        case MNG_CONN_CLOSED: return "el servidor cerró la conexión";
         case MNG_CONN_TOO_LONG: return "el servidor envió una línea demasiado larga";
-        case MNG_CONN_INVALID:  return "el servidor envió una línea mal formada";
-        case MNG_CONN_ERROR:    return strerror(c->err);
+        case MNG_CONN_INVALID: return "el servidor envió una línea mal formada";
+        case MNG_CONN_ERROR: return strerror(c->err);
     }
     return "error desconocido";
 }

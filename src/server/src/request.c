@@ -2,7 +2,6 @@
  * request.c - pedido SOCKSv5 (RFC 1928 §4). Dueño: Tony.
  */
 #include "request.h"
-
 #include <string.h>
 
 /**
@@ -39,7 +38,7 @@ enum request_state {
 
 void request_parser_init(struct request_parser *p, struct socks_request *out){
     *p = (struct request_parser) {
-        .out   = out,
+        .out = out,
         // Si algún camino de error olvidara fijarlo, se responde una falla y nunca
         // 0x00 (éxito), que es el valor cero del enum.
         .error = SOCKS_REPLY_GENERAL_FAILURE,
@@ -92,15 +91,15 @@ static void request_parser_feed(struct request_parser *p, const uint8_t c){
             break;
         case REQUEST_ST_ATYP:
             out->atyp = (enum socks_atyp)c;
-            p->read   = 0;
+            p->read = 0;
             switch(c){
                 case SOCKS_ATYP_IPV4:
                     p->addr_len = IPV4_LEN;
-                    p->state    = REQUEST_ST_ADDR;
+                    p->state = REQUEST_ST_ADDR;
                     break;
                 case SOCKS_ATYP_IPV6:
                     p->addr_len = IPV6_LEN;
-                    p->state    = REQUEST_ST_ADDR;
+                    p->state = REQUEST_ST_ADDR;
                     break;
                 case SOCKS_ATYP_FQDN:
                     p->state = REQUEST_ST_FQDN_LEN;
@@ -116,7 +115,7 @@ static void request_parser_feed(struct request_parser *p, const uint8_t c){
                 request_fail(p, SOCKS_REPLY_GENERAL_FAILURE);
             }else{
                 p->addr_len = c;
-                p->state    = REQUEST_ST_ADDR;
+                p->state = REQUEST_ST_ADDR;
             }
             break;
         case REQUEST_ST_ADDR:
@@ -131,7 +130,7 @@ static void request_parser_feed(struct request_parser *p, const uint8_t c){
                 if(out->atyp == SOCKS_ATYP_FQDN){
                     out->addr.fqdn[p->addr_len] = '\0';
                 }
-                p->read  = 0;
+                p->read = 0;
                 p->state = REQUEST_ST_PORT;
             }
             break;
@@ -140,7 +139,7 @@ static void request_parser_feed(struct request_parser *p, const uint8_t c){
             if(p->read == sizeof(p->raw_port)){
                 // orden de red (big endian) a orden de host
                 out->port = (uint16_t)((p->raw_port[0] << 8) | p->raw_port[1]);
-                p->state  = REQUEST_ST_DONE;
+                p->state = REQUEST_ST_DONE;
             }
             break;
         default:

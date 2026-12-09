@@ -29,8 +29,8 @@
 #define LOG_TIMESTAMP_MAX 32
 
 struct log_buffer {
-    int    fd;
-    char  *data;
+    int fd;
+    char *data;
     size_t len;
 };
 
@@ -75,7 +75,7 @@ size_t log_buffer_timestamp(char *dst, size_t size);
 
 /** línea en armado. Si algo no entra se trunca: nunca se escribe fuera */
 struct log_buffer_line {
-    char   buf[LOG_LINE_MAX];
+    char buf[LOG_LINE_MAX];
     size_t len;
 };
 

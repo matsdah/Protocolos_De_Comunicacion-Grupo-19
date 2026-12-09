@@ -2,11 +2,9 @@
  * policy.c - destinos prohibidos. Dueño: Tony.
  */
 #include "policy.h"
-
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <string.h>
-
 #include "addr.h"
 
 /**
@@ -26,8 +24,8 @@
 
 /** dirección de la administración, normalizada. Es una copia: no se guardan punteros */
 static struct sockaddr_storage mng;
-static bool                    mng_set;
-static bool                    mng_wildcard;
+static bool mng_set;
+static bool mng_wildcard;
 
 /** 0.0.0.0 o :: (después de normalizar, ::ffff:0.0.0.0 ya es 0.0.0.0) */
 static bool policy_is_unspecified(const struct sockaddr_storage *ss){
@@ -53,7 +51,7 @@ static bool policy_is_loopback6(const struct sockaddr_storage *ss){
 }
 
 void policy_set_management(const struct sockaddr *addr){
-    mng_set      = addr != NULL && addr_normalize(addr, &mng) != 0;
+    mng_set = addr != NULL && addr_normalize(addr, &mng) != 0;
     mng_wildcard = mng_set && policy_is_unspecified(&mng);
 }
 

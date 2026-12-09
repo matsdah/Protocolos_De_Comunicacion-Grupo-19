@@ -25,7 +25,6 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
-
 #include "clock.h"
 #include "config.h"
 #include "conn.h"
@@ -63,9 +62,9 @@ unsigned hello_read_process(struct conn *c){
 
 unsigned hello_write_done(struct conn *c) { (void)c; return CONN_REQUEST_READ; }
 
-void     auth_read_init(struct conn *c)    { (void)c; }
+void auth_read_init(struct conn *c) { (void)c; }
 unsigned auth_read_process(struct conn *c) { (void)c; return CONN_ERROR; }
-unsigned auth_write_done(struct conn *c)   { (void)c; return CONN_ERROR; }
+unsigned auth_write_done(struct conn *c) { (void)c; return CONN_ERROR; }
 
 void request_read_init(struct conn *c) { (void)c; }
 
@@ -91,11 +90,11 @@ unsigned request_read_process(struct conn *c){
     }
 }
 
-unsigned resolve_done(struct conn *c)    { (void)c; return CONN_ERROR; }
+unsigned resolve_done(struct conn *c) { (void)c; return CONN_ERROR; }
 unsigned resolve_timeout(struct conn *c) { (void)c; return CONN_ERROR; }
 
 unsigned handshake_succeed(struct conn *c){
-    c->reply     = SOCKS_REPLY_SUCCEEDED;
+    c->reply = SOCKS_REPLY_SUCCEEDED;
     c->connected = true;
     return respond(c, 'K', CONN_REPLY_WRITE);
 }
@@ -168,9 +167,9 @@ unsigned connect_timeout(struct conn *c){
 
 /* ---- Origen de eco ------------------------------------------------------------- */
 
-static int         echo_listener = -1;
-static pthread_t   echo_thread;
-static atomic_int  echo_active;
+static int echo_listener = -1;
+static pthread_t echo_thread;
+static atomic_int echo_active;
 
 static void *echo_conn(void *arg){
     const int fd = (int)(intptr_t)arg;
@@ -233,8 +232,8 @@ static int listen_loopback(struct sockaddr_in *addr){
 
 #define CLIENTS_CEILING 2000
 
-static fd_selector        selector;
-static int                proxy_listener = -1;
+static fd_selector selector;
+static int proxy_listener = -1;
 static struct sockaddr_in proxy_addr;
 
 /** corre el selector hasta que `done` sea true o pase `timeout_ms`. Retorna `done` */
@@ -257,7 +256,7 @@ static bool no_conns(void *ctx){
 
 static void setup(void){
     const struct selector_init conf = {
-        .signal         = SIGALRM,
+        .signal = SIGALRM,
         .select_timeout = { .tv_sec = 0, .tv_nsec = 20 * 1000 * 1000 },
     };
     ck_assert_int_eq(selector_init(&conf), SELECTOR_SUCCESS);
@@ -360,12 +359,12 @@ static void pause_ms(long ms){
 
 /** un cliente en su hilo */
 struct client {
-    pthread_t   thread;
-    void      *(*body)(void *);
-    size_t      size;
+    pthread_t thread;
+    void *(*body)(void *);
+    size_t size;
     atomic_bool finished;
-    bool        ok;
-    int64_t     elapsed_ms;
+    bool ok;
+    int64_t elapsed_ms;
 };
 
 static void client_start(struct client *cl){
@@ -409,9 +408,9 @@ static uint8_t pattern(size_t i){
 }
 
 struct writer {
-    int    fd;
+    int fd;
     size_t size;
-    bool   ok;
+    bool ok;
 };
 
 /** envía `size` bytes de patrón y cierra la escritura */
@@ -727,10 +726,10 @@ END_TEST
 #define SCALE 600
 
 struct scale {
-    int         fd[SCALE];
-    int         max_fd;
-    bool        ok;
-    atomic_int  phase;      // 1: todos abiertos y probados; 2: el selector ya contó
+    int fd[SCALE];
+    int max_fd;
+    bool ok;
+    atomic_int phase; // 1: todos abiertos y probados; 2: el selector ya contó
 };
 
 static bool scale_phase_1(void *ctx){
@@ -842,7 +841,7 @@ START_TEST(test_destroy_all_with_open_tunnels){
 END_TEST
 
 static Suite *suite(void){
-    Suite *s  = suite_create("conn");
+    Suite *s = suite_create("conn");
     TCase *tc = tcase_create("conn");
     tcase_add_checked_fixture(tc, setup, teardown);
     tcase_set_timeout(tc, 60);

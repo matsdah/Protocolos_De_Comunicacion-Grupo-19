@@ -2,7 +2,6 @@
  * client_args.c - línea de comandos del cliente de administración. Dueño: Mats.
  */
 #include "client_args.h"
-
 #include <errno.h>
 #include <limits.h>
 #include <netdb.h>
@@ -10,18 +9,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
 #include "mng_proto.h"
 
 /** subcomandos, en el orden de la ayuda */
 static const struct client_subcmd subcmds[] = {
-    { "add-user", MNG_CMD_ADDUSER, 2, false, true,  "add-user <usuario> <clave>" },
-    { "del-user", MNG_CMD_DELUSER, 1, false, true,  "del-user <usuario>" },
-    { "passwd",   MNG_CMD_PASSWD,  2, false, true,  "passwd <usuario> <clave>" },
-    { "users",    MNG_CMD_USERS,   0, true,  false, "users" },
-    { "metrics",  MNG_CMD_METRICS, 0, true,  false, "metrics" },
-    { "config",   MNG_CMD_CONFIG,  0, true,  false, "config" },
-    { "set",      MNG_CMD_SET,     2, false, true,  "set <opción> <valor>" },
+    { "add-user", MNG_CMD_ADDUSER, 2, false, true, "add-user <usuario> <clave>" },
+    { "del-user", MNG_CMD_DELUSER, 1, false, true, "del-user <usuario>" },
+    { "passwd", MNG_CMD_PASSWD, 2, false, true, "passwd <usuario> <clave>" },
+    { "users", MNG_CMD_USERS, 0, true, false, "users" },
+    { "metrics", MNG_CMD_METRICS, 0, true, false, "metrics" },
+    { "config", MNG_CMD_CONFIG, 0, true, false, "config" },
+    { "set", MNG_CMD_SET, 2, false, true, "set <opción> <valor>" },
 };
 
 #define SUBCMD_COUNT (sizeof(subcmds) / sizeof(subcmds[0]))
@@ -84,9 +82,9 @@ static unsigned short parse_port(const char *s){
 /** la dirección tiene que ser una IP numérica, como la que acepta el servidor (listener.c) */
 static void check_addr(const char *addr){
     struct addrinfo hints = {
-        .ai_family   = AF_UNSPEC,
+        .ai_family = AF_UNSPEC,
         .ai_socktype = SOCK_STREAM,
-        .ai_flags    = AI_NUMERICHOST,
+        .ai_flags = AI_NUMERICHOST,
     };
     struct addrinfo *res = NULL;
     if(getaddrinfo(addr, NULL, &hints, &res) != 0){

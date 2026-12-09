@@ -3,7 +3,6 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-
 #include "buffer.h"
 #include "parse.h"
 #include "socks5.h"
@@ -16,16 +15,16 @@
 struct auth_parser {
     /** estado interno */
     unsigned state;
-    uint8_t  read;
+    uint8_t read;
 
     /**
      * Terminados en cero por comodidad, pero el largo válido es ulen y plen: el
      * RFC permite cualquier byte, incluido el cero.
      */
-    uint8_t  ulen;
-    uint8_t  plen;
-    char     username[SOCKS_STR_MAX + 1];
-    char     password[SOCKS_STR_MAX + 1];
+    uint8_t ulen;
+    uint8_t plen;
+    char username[SOCKS_STR_MAX + 1];
+    char password[SOCKS_STR_MAX + 1];
 };
 
 void auth_parser_init(struct auth_parser *p);

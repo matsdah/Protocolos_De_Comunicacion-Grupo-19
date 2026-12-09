@@ -2,7 +2,6 @@
  * clock.c - tiempo para plazos y duraciones. Dueño: Santi.
  */
 #include "clock.h"
-
 #include <time.h>
 
 int64_t clock_now_ms(void){

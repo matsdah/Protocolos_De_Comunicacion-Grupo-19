@@ -3,13 +3,12 @@
  * lectura y de escritura. Origen: cátedra (Juan F. Codagnone).
  */
 #include "buffer.h"
-
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
 
 inline void buffer_reset(buffer *b) {
-    b->read  = b->data;
+    b->read = b->data;
     b->write = b->data;
 }
 
@@ -81,12 +80,12 @@ void buffer_compact(buffer *b) {
     if(b->data == b->read) {
         // nada por hacer
     } else if(b->read == b->write) {
-        b->read  = b->data;
+        b->read = b->data;
         b->write = b->data;
     } else {
         const size_t n = b->write - b->read;
         memmove(b->data, b->read, n);
-        b->read  = b->data;
+        b->read = b->data;
         b->write = b->data + n;
     }
 }

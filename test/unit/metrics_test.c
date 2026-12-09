@@ -4,7 +4,6 @@
 #include <check.h>
 #include <stdlib.h>
 #include <time.h>
-
 #include "metrics.h"
 
 static void setup(void){
@@ -59,7 +58,7 @@ START_TEST(test_tunnels_and_bytes){
     metrics_bytes(DIR_C2O, 100);
     metrics_bytes(DIR_O2C, 5000);
     metrics_bytes(DIR_O2C, 1);
-    metrics_bytes((enum direction)7, 99);   // fuera de rango: se ignora
+    metrics_bytes((enum direction)7, 99); // fuera de rango: se ignora
 
     const struct metrics_snapshot m = snapshot();
     ck_assert_uint_eq(m.tunnels_total, 2);
@@ -73,7 +72,7 @@ START_TEST(test_replies_auth_and_log){
     metrics_reply(SOCKS_REPLY_SUCCEEDED);
     metrics_reply(SOCKS_REPLY_CONNECTION_REFUSED);
     metrics_reply(SOCKS_REPLY_CONNECTION_REFUSED);
-    metrics_reply((enum socks_reply)0x42);  // fuera de rango: se ignora
+    metrics_reply((enum socks_reply)0x42); // fuera de rango: se ignora
     metrics_auth_failed();
     metrics_log_lost(3);
     metrics_log_lost(2);
@@ -101,7 +100,7 @@ START_TEST(test_init_resets){
 END_TEST
 
 static Suite *suite(void){
-    Suite *s  = suite_create("metrics");
+    Suite *s = suite_create("metrics");
     TCase *tc = tcase_create("metrics");
     tcase_add_checked_fixture(tc, setup, NULL);
 

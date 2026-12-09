@@ -2,9 +2,7 @@
  * copy.c - copia bidireccional del túnel. Dueño: Santi.
  */
 #include "copy.h"
-
 #include <sys/socket.h>
-
 #include "config.h"
 #include "conn.h"
 #include "metrics.h"
@@ -32,7 +30,7 @@ static bool has_space(const buffer *b){
 static void propagate_eof(struct conn *c, enum direction dir){
     struct copy_ctx *ctx = &c->copy;
     if(ctx->eof[dir] && !ctx->shut[dir] && !buffer_can_read(&c->buf[dir])){
-        shutdown(receiver_fd(c, dir), SHUT_WR);     // si el receptor ya se fue, da igual
+        shutdown(receiver_fd(c, dir), SHUT_WR); // si el receptor ya se fue, da igual
         ctx->shut[dir] = true;
     }
 }

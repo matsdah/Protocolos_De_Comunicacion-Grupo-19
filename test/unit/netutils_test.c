@@ -4,7 +4,6 @@
 #include <check.h>
 #include <stdio.h>
 #include <stdlib.h>
-
 #include "netutils.h"
 
 START_TEST(test_sockaddr_to_human_ipv4) {
@@ -12,16 +11,16 @@ START_TEST(test_sockaddr_to_human_ipv4) {
 
     struct sockaddr_in addr = {
         .sin_family = AF_INET,
-        .sin_port   = htons(9090),
+        .sin_port = htons(9090),
     };
     addr.sin_addr.s_addr = htonl(0x01020304);
     const struct sockaddr *x = (const struct sockaddr *) &addr;
 
     ck_assert_str_eq(sockaddr_to_human(buff, sizeof(buff)/sizeof(buff[0]), x),
                      "1.2.3.4:9090");
-    ck_assert_str_eq(sockaddr_to_human(buff, 5,  x), "unkn");
-    ck_assert_str_eq(sockaddr_to_human(buff, 8,  x), "1.2.3.4");
-    ck_assert_str_eq(sockaddr_to_human(buff, 9,  x), "1.2.3.4:");
+    ck_assert_str_eq(sockaddr_to_human(buff, 5, x), "unkn");
+    ck_assert_str_eq(sockaddr_to_human(buff, 8, x), "1.2.3.4");
+    ck_assert_str_eq(sockaddr_to_human(buff, 9, x), "1.2.3.4:");
     ck_assert_str_eq(sockaddr_to_human(buff, 10, x), "1.2.3.4:9");
     ck_assert_str_eq(sockaddr_to_human(buff, 11, x), "1.2.3.4:90");
     ck_assert_str_eq(sockaddr_to_human(buff, 12, x), "1.2.3.4:909");
@@ -35,7 +34,7 @@ START_TEST(test_sockaddr_to_human_ipv6) {
 
     struct sockaddr_in6 addr = {
         .sin6_family = AF_INET6,
-        .sin6_port   = htons(9090),
+        .sin6_port = htons(9090),
     };
     uint8_t *d = ((uint8_t *)&addr.sin6_addr);
     for(int i = 0; i < 16; i++) {

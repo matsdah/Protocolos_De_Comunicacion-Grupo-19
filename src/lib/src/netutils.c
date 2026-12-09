@@ -2,7 +2,6 @@
  * netutils.c - pequeñas utilidades de red. Origen: cátedra (Juan F. Codagnone).
  */
 #include "netutils.h"
-
 #include <arpa/inet.h>
 #include <errno.h>
 #include <stdbool.h>
@@ -24,18 +23,18 @@ extern const char *sockaddr_to_human(char *buff, const size_t buffsize,
 
     switch(addr->sa_family) {
         case AF_INET:
-            p    = &((struct sockaddr_in *) addr)->sin_addr;
-            port =  ((struct sockaddr_in *) addr)->sin_port;
+            p = &((struct sockaddr_in *) addr)->sin_addr;
+            port = ((struct sockaddr_in *) addr)->sin_port;
             handled = true;
             break;
         case AF_INET6:
-            p    = &((struct sockaddr_in6 *) addr)->sin6_addr;
-            port =  ((struct sockaddr_in6 *) addr)->sin6_port;
+            p = &((struct sockaddr_in6 *) addr)->sin6_addr;
+            port = ((struct sockaddr_in6 *) addr)->sin6_port;
             handled = true;
             break;
     }
     if(handled) {
-        if(inet_ntop(addr->sa_family, p,  buff, buffsize) == 0) {
+        if(inet_ntop(addr->sa_family, p, buff, buffsize) == 0) {
             strncpy(buff, "unknown ip", buffsize);
             buff[buffsize - 1] = 0;
         }
@@ -56,9 +55,9 @@ extern const char *sockaddr_to_human(char *buff, const size_t buffsize,
 }
 
 int sock_blocking_write(const int fd, buffer *b) {
-        int  ret = 0;
-    ssize_t  nwritten;
-     size_t  n;
+        int ret = 0;
+    ssize_t nwritten;
+     size_t n;
     uint8_t *ptr;
 
     do {

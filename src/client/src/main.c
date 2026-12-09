@@ -14,7 +14,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include "client_args.h"
 #include "mng_conn.h"
 #include "mng_proto.h"
@@ -77,13 +76,13 @@ static bool list_add(struct list *l, const char *line){
         }
 
         l->data = p;
-        l->cap  = cap;
+        l->cap = cap;
     }
 
     memcpy(l->data + l->len, line, n);
     l->len += n;
     l->data[l->len++] = '\n';
-    l->data[l->len]   = '\0';
+    l->data[l->len] = '\0';
 
     return true;
 }
@@ -143,7 +142,7 @@ static const char *err_text(const char *code, const char *line){
             return error_texts[i].text;
         }
     }
-    return line;    // código que este cliente no conoce: el texto del servidor
+    return line; // código que este cliente no conoce: el texto del servidor
 }
 
 /** solo dígitos decimales, al menos uno: un valor de METRICS (protocolo §4.2) */

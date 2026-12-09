@@ -46,7 +46,6 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
-
 #include "access_log.h"
 #include "clock.h"
 #include "config.h"
@@ -70,33 +69,33 @@
 #define GRAB_MAX 16
 
 static pthread_mutex_t fk_mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t  fk_cond  = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t fk_cond = PTHREAD_COND_INITIALIZER;
 
 /** un intento del proxy hacia el origen: socket() o connect() */
 struct attempt {
-    char                    op;         // 's' socket, 'c' connect
-    int                     family;
-    int                     error;      // errno, o 0
-    struct sockaddr_storage addr;       // solo connect
+    char op; // 's' socket, 'c' connect
+    int family;
+    int error; // errno, o 0
+    struct sockaddr_storage addr; // solo connect
 };
 
 static struct {
     // getaddrinfo
-    bool            hold;               // "lento.test" espera hasta que se suelte
-    unsigned        entered;            // llamadas que empezaron
-    int             lists_alive;
-    unsigned        frees;
+    bool hold; // "lento.test" espera hasta que se suelte
+    unsigned entered; // llamadas que empezaron
+    int lists_alive;
+    unsigned frees;
     // socket/connect
-    pthread_t       main_thread;        // el que corre el selector
-    bool            grabbing;           // anotar intentos
-    bool            no_ipv6_sockets;    // socket(AF_INET6) del proxy falla con EAFNOSUPPORT
-    uint16_t        marked_port;        // connect a [::1]:marked_port falla con ECONNREFUSED
-    struct attempt  attempts[GRAB_MAX];
-    unsigned        nattempts;
+    pthread_t main_thread; // el que corre el selector
+    bool grabbing; // anotar intentos
+    bool no_ipv6_sockets; // socket(AF_INET6) del proxy falla con EAFNOSUPPORT
+    uint16_t marked_port; // connect a [::1]:marked_port falla con ECONNREFUSED
+    struct attempt attempts[GRAB_MAX];
+    unsigned nattempts;
 } fk;
 
 struct fake_node {
-    struct addrinfo         ai;         // primero: freeaddrinfo libera el nodo con él
+    struct addrinfo ai; // primero: freeaddrinfo libera el nodo con él
     struct sockaddr_storage ss;
 };
 
@@ -107,18 +106,18 @@ static struct addrinfo *fake_node(const char *ip, uint16_t port){
     }
     n->ai.ai_socktype = SOCK_STREAM;
     n->ai.ai_protocol = IPPROTO_TCP;
-    n->ai.ai_addr     = (struct sockaddr *)&n->ss;
-    struct sockaddr_in  *in  = (struct sockaddr_in *)&n->ss;
+    n->ai.ai_addr = (struct sockaddr *)&n->ss;
+    struct sockaddr_in *in = (struct sockaddr_in *)&n->ss;
     struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&n->ss;
     if(inet_pton(AF_INET, ip, &in->sin_addr) == 1){
         in->sin_family = AF_INET;
-        in->sin_port   = htons(port);
-        n->ai.ai_family  = AF_INET;
+        in->sin_port = htons(port);
+        n->ai.ai_family = AF_INET;
         n->ai.ai_addrlen = sizeof(*in);
     }else if(inet_pton(AF_INET6, ip, &in6->sin6_addr) == 1){
         in6->sin6_family = AF_INET6;
-        in6->sin6_port   = htons(port);
-        n->ai.ai_family  = AF_INET6;
+        in6->sin6_port = htons(port);
+        n->ai.ai_family = AF_INET6;
         n->ai.ai_addrlen = sizeof(*in6);
     }else{
         free(n);
@@ -166,7 +165,7 @@ int getaddrinfo(const char *node, const char *service, const struct addrinfo *hi
     }else{
         struct in6_addr probe;
         if(inet_pton(AF_INET, node, &probe) != 1 && inet_pton(AF_INET6, node, &probe) != 1){
-            return EAI_NONAME;      // ningún otro nombre existe
+            return EAI_NONAME; // ningún otro nombre existe
         }
         ips[0] = node;
     }
@@ -174,7 +173,7 @@ int getaddrinfo(const char *node, const char *service, const struct addrinfo *hi
     for(int k = 0; k < LIST_MAX && ips[k] != NULL; k++){
         *tail = fake_node(ips[k], port);
         if(*tail == NULL){
-            while(*res != NULL){    // todavía no cuenta como lista viva
+            while(*res != NULL){ // todavía no cuenta como lista viva
                 struct addrinfo *next = (*res)->ai_next;
                 free(*res);
                 *res = next;
@@ -306,23 +305,23 @@ static unsigned fk_attempts(struct attempt out[GRAB_MAX]){
  */
 #define ECHO_MAX 32
 
-static int                echo_listener = -1;
+static int echo_listener = -1;
 static struct sockaddr_in echo_addr;
-static pthread_t          echo_thread;
+static pthread_t echo_thread;
 /** eco en [::1]; solo lo arranca la prueba de IPv6 literal */
-static int                 echo6_listener = -1;
+static int echo6_listener = -1;
 static struct sockaddr_in6 echo6_addr;
-static pthread_t           echo6_thread;
-static bool                echo6_running;
-static atomic_int         echo_accepted;
-static pthread_mutex_t    echo_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t echo6_thread;
+static bool echo6_running;
+static atomic_int echo_accepted;
+static pthread_mutex_t echo_mutex = PTHREAD_MUTEX_INITIALIZER;
 /** dirección del otro extremo de la última conexión aceptada */
 static struct sockaddr_storage echo_last_peer;
 static struct {
     pthread_t thread;
-    int       fd;           // -1 cuando el hilo ya lo cerró
+    int fd; // -1 cuando el hilo ya lo cerró
 } echo_workers[ECHO_MAX];
-static int                echo_nworkers;
+static int echo_nworkers;
 
 static void *echo_conn(void *arg){
     const int slot = (int)(intptr_t)arg;
@@ -359,7 +358,7 @@ static void *echo_accept(void *arg){
             if(errno == EINTR){
                 continue;
             }
-            return NULL;            // teardown hizo shutdown del socket pasivo
+            return NULL; // teardown hizo shutdown del socket pasivo
         }
         pthread_mutex_lock(&echo_mutex);
         echo_last_peer = peer;
@@ -470,16 +469,16 @@ static int listen_loopback6(struct sockaddr_in6 *addr, int backlog, const char *
 
 /* ---- Proxy --------------------------------------------------------------------- */
 
-static fd_selector        selector;
-static int                proxy_listener = -1;
+static fd_selector selector;
+static int proxy_listener = -1;
 static struct sockaddr_in proxy_addr;
 /** "administración": solo se registra en la política; nadie tiene que llegar a conectarse */
-static int                mng_listener = -1;
+static int mng_listener = -1;
 static struct sockaddr_in mng_addr;
-static char               log_path[] = "/tmp/socks_test_XXXXXX";
+static char log_path[] = "/tmp/socks_test_XXXXXX";
 /** destino que no responde (y el socket que llena su cola): los cierra teardown, aunque el
  *  caso falle antes de llegar al final */
-static int                slow_listener = -1, slow_filler = -1;
+static int slow_listener = -1, slow_filler = -1;
 
 /** el selector falló en algún run_until: se verifica después de esperar a los hilos */
 static bool selector_failed;
@@ -508,7 +507,7 @@ static bool selector_ready, log_ready, users_ready, resolver_ready, conn_ready;
 
 static void release(void){
     fk_set_grabbing(false);
-    fk_release();               // un hilo del pool en "lento.test" no puede quedar esperando
+    fk_release(); // un hilo del pool en "lento.test" no puede quedar esperando
     if(resolver_ready){
         // Primero, como en main.c (contratos.md §9): después nadie más notifica al selector
         // y conn_destroy_all() puede dar por inválidos los jobs.
@@ -550,11 +549,11 @@ static void release(void){
 }
 
 /** setup() no puede verificar con recursos tomados: libera y después informa */
-#define SETUP_CHECK(cond, msg) do {                 \
-        if(!(cond)) {                               \
-            release();                              \
-            ck_abort_msg("setup: %s", (msg));       \
-        }                                           \
+#define SETUP_CHECK(cond, msg) do { \
+        if(!(cond)) { \
+            release(); \
+            ck_abort_msg("setup: %s", (msg)); \
+        } \
     } while(0)
 
 static void setup(void){
@@ -569,7 +568,7 @@ static void setup(void){
     atomic_store(&echo_accepted, 0);
 
     const struct selector_init conf = {
-        .signal         = SIGALRM,
+        .signal = SIGALRM,
         .select_timeout = { .tv_sec = 0, .tv_nsec = 20 * 1000 * 1000 },
     };
     SETUP_CHECK(selector_init(&conf) == SELECTOR_SUCCESS, "selector_init");
@@ -720,34 +719,34 @@ static size_t socks_request(uint8_t out[SOCKS_REQUEST_MAX], const struct sockadd
 }
 
 #ifndef CLIENT_WAIT_MS
-#define CLIENT_WAIT_MS 10000    /* se puede achicar al compilar, para probar el arnés */
+#define CLIENT_WAIT_MS 10000 /* se puede achicar al compilar, para probar el arnés */
 #endif
 
 /** un cliente en su hilo: lo que hizo queda en sus campos para verificar después */
 struct client {
-    pthread_t          thread;
-    pthread_mutex_t    fd_mutex;
-    int                fd;          // -1 si no está abierto; lo protege fd_mutex
-    void            *(*body)(void *);
+    pthread_t thread;
+    pthread_mutex_t fd_mutex;
+    int fd; // -1 si no está abierto; lo protege fd_mutex
+    void *(*body)(void *);
     struct sockaddr_in dst;
-    size_t             size;        // bytes por el túnel
-    bool               fragment;    // saludo y pedido de a un byte
-    bool               pipeline;    // datos en el mismo envío que el pedido
-    bool               leave;       // se va sin esperar la respuesta
-    const char        *user;        // NULL: sin autenticación
-    const char        *pass;
-    const char        *fqdn;        // NULL: destino IPv4 literal
-    const struct sockaddr_in6 *dst6;    // no NULL: destino IPv6 literal
-    atomic_bool        finished;
+    size_t size; // bytes por el túnel
+    bool fragment; // saludo y pedido de a un byte
+    bool pipeline; // datos en el mismo envío que el pedido
+    bool leave; // se va sin esperar la respuesta
+    const char *user; // NULL: sin autenticación
+    const char *pass;
+    const char *fqdn; // NULL: destino IPv4 literal
+    const struct sockaddr_in6 *dst6; // no NULL: destino IPv6 literal
+    atomic_bool finished;
     // resultados
-    uint8_t            hello_reply[2];
-    uint8_t            auth_reply[2];
-    uint8_t            reply[22];  // 10 con BND IPv4, 22 con IPv6
-    size_t             reply_len;
-    bool               tunnel_ok;
-    bool               eof;         // el proxy cerró ordenadamente (recv 0)
-    int64_t            sent_at;     // clock_now_ms al terminar de enviar el pedido
-    int64_t            reply_at;    // clock_now_ms al recibir la respuesta completa
+    uint8_t hello_reply[2];
+    uint8_t auth_reply[2];
+    uint8_t reply[22]; // 10 con BND IPv4, 22 con IPv6
+    size_t reply_len;
+    bool tunnel_ok;
+    bool eof; // el proxy cerró ordenadamente (recv 0)
+    int64_t sent_at; // clock_now_ms al terminar de enviar el pedido
+    int64_t reply_at; // clock_now_ms al recibir la respuesta completa
 };
 
 /** lo llama el hilo del cliente: cierra su socket */
@@ -835,7 +834,7 @@ static void *socks_client(void *arg){
     }
     cl->sent_at = clock_now_ms();
     if(cl->leave){
-        goto out;               // se va sin esperar la respuesta
+        goto out; // se va sin esperar la respuesta
     }
     if(recv_all(fd, cl->hello_reply, 2) != 2){
         goto out;
@@ -848,7 +847,7 @@ static void *socks_client(void *arg){
     if(cl->reply_len == 4){
         cl->reply_len += recv_all(fd, cl->reply + 4, cl->reply[3] == 0x04 ? 18 : 6);
     }
-    cl->reply_at  = clock_now_ms();
+    cl->reply_at = clock_now_ms();
     const size_t full = cl->reply[3] == 0x04 ? 22 : 10;
     if(cl->reply_len == full && cl->reply[1] == 0x00 && data != NULL){
         if(!cl->pipeline && !send_all(fd, data, cl->size)){
@@ -894,22 +893,22 @@ static void run_client(struct client *cl){
 /* ---- Verificaciones ------------------------------------------------------------- */
 
 /** VER, REP, RSV = 0 y ATYP = IPv4 (RFC 1928 §6). Con error, BND = 0.0.0.0:0 (decisión 14) */
-#define ASSERT_REPLY(cl, code) do {                                               \
-        static const uint8_t zero_[6] = { 0 };                                    \
-        ck_assert_uint_eq((cl)->hello_reply[0], 0x05);                            \
+#define ASSERT_REPLY(cl, code) do { \
+        static const uint8_t zero_[6] = { 0 }; \
+        ck_assert_uint_eq((cl)->hello_reply[0], 0x05); \
         ck_assert_uint_eq((cl)->hello_reply[1], (cl)->user == NULL ? 0x00 : 0x02); \
-        if((cl)->user != NULL) {                                                  \
-            ck_assert_uint_eq((cl)->auth_reply[0], 0x01);                         \
-            ck_assert_uint_eq((cl)->auth_reply[1], 0x00);                         \
-        }                                                                         \
-        ck_assert_uint_eq((cl)->reply_len, 10);                                   \
-        ck_assert_uint_eq((cl)->reply[0], 0x05);                                  \
-        ck_assert_uint_eq((cl)->reply[1], (code));                                \
-        ck_assert_uint_eq((cl)->reply[2], 0x00);                                  \
-        ck_assert_uint_eq((cl)->reply[3], 0x01);                                  \
-        if((code) != 0x00) {                                                      \
-            ck_assert_mem_eq(&(cl)->reply[4], zero_, 6);                          \
-        }                                                                         \
+        if((cl)->user != NULL) { \
+            ck_assert_uint_eq((cl)->auth_reply[0], 0x01); \
+            ck_assert_uint_eq((cl)->auth_reply[1], 0x00); \
+        } \
+        ck_assert_uint_eq((cl)->reply_len, 10); \
+        ck_assert_uint_eq((cl)->reply[0], 0x05); \
+        ck_assert_uint_eq((cl)->reply[1], (code)); \
+        ck_assert_uint_eq((cl)->reply[2], 0x00); \
+        ck_assert_uint_eq((cl)->reply[3], 0x01); \
+        if((code) != 0x00) { \
+            ck_assert_mem_eq(&(cl)->reply[4], zero_, 6); \
+        } \
     } while(0)
 
 /**
@@ -930,7 +929,7 @@ static void unresponsive_destination(struct sockaddr_in *addr){
                   "respondería RST (0x05), no dejaría el SYN sin respuesta", abort_on_overflow);
     slow_listener = listen_loopback(addr, 0);
     ck_assert_int_ne(slow_listener, -1);
-    slow_filler   = socket(AF_INET, SOCK_STREAM, 0);
+    slow_filler = socket(AF_INET, SOCK_STREAM, 0);
     ck_assert_int_eq(connect(slow_filler, (struct sockaddr *)addr, sizeof(*addr)), 0);
 }
 
@@ -954,7 +953,7 @@ static int log_count(const char *event, const char *col7, const char *code){
         char *save = NULL;
         for(char *t = strtok_r(line, "\t\n", &save); t != NULL && k < 12;
             t = strtok_r(NULL, "\t\n", &save)){
-            cols[k++] = t;          // ninguna columna es vacía: lo que falta es "-"
+            cols[k++] = t; // ninguna columna es vacía: lo que falta es "-"
         }
         if(k < 8 || strcmp(cols[1], event) != 0){
             continue;
@@ -1053,7 +1052,7 @@ END_TEST
 /** puerto cerrado: 05 05 y cierre ordenado (LINGER, sin RST); registra REJECT 05 */
 START_TEST(test_closed_port){
     struct sockaddr_in closed;
-    const int tmp = listen_loopback(&closed, 1);    // un puerto en el que nadie escucha
+    const int tmp = listen_loopback(&closed, 1); // un puerto en el que nadie escucha
     ck_assert_int_ne(tmp, -1);
     close(tmp);
     struct client cl = { .dst = closed };
@@ -1077,7 +1076,7 @@ START_TEST(test_management_denied){
     ASSERT_REPLY(&cl, 0x02);
     ck_assert(cl.eof);
     struct pollfd p = { .fd = mng_listener, .events = POLLIN };
-    ck_assert_int_eq(poll(&p, 1, 0), 0);            // ninguna conexión pendiente
+    ck_assert_int_eq(poll(&p, 1, 0), 0); // ninguna conexión pendiente
     char dst[32];
     addr_str(&mng_addr, dst, sizeof(dst));
     ck_assert_int_eq(log_count("REJECT", dst, "02"), 1);
@@ -1135,7 +1134,7 @@ END_TEST
  */
 START_TEST(test_counts_add_up){
     struct sockaddr_in closed;
-    const int tmp = listen_loopback(&closed, 1);    // un puerto en el que nadie escucha
+    const int tmp = listen_loopback(&closed, 1); // un puerto en el que nadie escucha
     ck_assert_int_ne(tmp, -1);
     close(tmp);
     struct client ok1 = { .dst = echo_addr, .size = 1024 };
@@ -1301,7 +1300,7 @@ END_TEST
  */
 static void check_mixed_list(bool no_ipv6_sockets){
     pthread_mutex_lock(&fk_mutex);
-    fk.marked_port     = ntohs(echo_addr.sin_port);
+    fk.marked_port = ntohs(echo_addr.sin_port);
     fk.no_ipv6_sockets = no_ipv6_sockets;
     pthread_mutex_unlock(&fk_mutex);
     fk_set_grabbing(true);
@@ -1316,13 +1315,13 @@ static void check_mixed_list(bool no_ipv6_sockets){
     const unsigned n = fk_attempts(a);
     ck_assert_uint_ge(n, 3);
     unsigned k = 0;
-    ck_assert_int_eq(a[k].op, 's');                     // primero, la IPv6
+    ck_assert_int_eq(a[k].op, 's'); // primero, la IPv6
     ck_assert_int_eq(a[k].family, AF_INET6);
     // Informativo: qué rama recorrió este entorno.
     fprintf(stderr, "lista mixta%s: %s\n", no_ipv6_sockets ? " (sin sockets IPv6, simulado)" : "",
             a[k].error != 0 ? "falló socket(AF_INET6)" : "falló el connect() IPv6 marcado");
     if(a[k].error != 0){
-        ck_assert_int_eq(a[k].error, EAFNOSUPPORT);     // sin sockets IPv6: no hay connect
+        ck_assert_int_eq(a[k].error, EAFNOSUPPORT); // sin sockets IPv6: no hay connect
         k++;
     }else{
         ck_assert_msg(!no_ipv6_sockets, "socket(AF_INET6) tenía que fallar");
@@ -1330,10 +1329,10 @@ static void check_mixed_list(bool no_ipv6_sockets){
         ck_assert_int_eq(a[k].op, 'c');
         ck_assert_int_eq(a[k].family, AF_INET6);
         ck_assert_uint_eq(attempt_port(&a[k]), ntohs(echo_addr.sin_port));
-        ck_assert_int_eq(a[k].error, ECONNREFUSED);     // el fallo forzado
+        ck_assert_int_eq(a[k].error, ECONNREFUSED); // el fallo forzado
         k++;
     }
-    ck_assert_uint_eq(n, k + 2);                        // y después, solo la IPv4
+    ck_assert_uint_eq(n, k + 2); // y después, solo la IPv4
     ck_assert_int_eq(a[k].op, 's');
     ck_assert_int_eq(a[k].family, AF_INET);
     ck_assert_int_eq(a[k].error, 0);
@@ -1343,7 +1342,7 @@ static void check_mixed_list(bool no_ipv6_sockets){
     ck_assert_mem_eq(&((struct sockaddr_in *)&a[k + 1].addr)->sin_addr, &echo_addr.sin_addr, 4);
     char echo[32];
     addr_str(&echo_addr, echo, sizeof(echo));
-    ck_assert_int_eq(log_count("CONNECT", echo, "00"), 1);  // la última que se intentó
+    ck_assert_int_eq(log_count("CONNECT", echo, "00"), 1); // la última que se intentó
     ck_assert_int_eq(atomic_load(&echo_accepted), 1);
     ck_assert_int_eq(fk_lists(), 0);
 }
@@ -1407,7 +1406,7 @@ END_TEST
  */
 START_TEST(test_dns_errors){
     static const struct { const char *name; uint8_t code; const char *hex; } cases[] = {
-        { "nx.test",       0x04, "04" },
+        { "nx.test", 0x04, "04" },
         { "temporal.test", 0x01, "01" },
         { "sindatos.test", 0x04, "04" },
     };
@@ -1417,7 +1416,7 @@ START_TEST(test_dns_errors){
         run_client(&cl);
         ASSERT_REPLY(&cl, cases[k].code);
         ck_assert(cl.eof);
-        char needle[96];        // columnas 6 a 8: nombre pedido, "-" como IP y código
+        char needle[96]; // columnas 6 a 8: nombre pedido, "-" como IP y código
         snprintf(needle, sizeof(needle), "\t%s:%u\t-\t%s\t", cases[k].name,
                  ntohs(echo_addr.sin_port), cases[k].hex);
         ck_assert_msg(log_has(needle), "falta la línea REJECT de %s", cases[k].name);
@@ -1451,14 +1450,14 @@ START_TEST(test_dns_late_result){
     struct client cl = { .dst = echo_addr, .fqdn = "lento.test", .body = socks_client };
     client_start(&cl);
     const bool entered = run_until(gai_entered, NULL, 5000);
-    client_wait(&cl);                           // recibió 0x01 y el cierre
+    client_wait(&cl); // recibió 0x01 y el cierre
     ck_assert_msg(entered, "el pool no llegó a getaddrinfo");
     ASSERT_REPLY(&cl, 0x01);
     ck_assert(cl.eof);
-    ck_assert_uint_eq(conn_count(), before + 1);    // retenida: el job sigue en vuelo
+    ck_assert_uint_eq(conn_count(), before + 1); // retenida: el job sigue en vuelo
     ck_assert_uint_eq(fk_frees(), 0);
 
-    fk_release();                               // llega el resultado, tarde
+    fk_release(); // llega el resultado, tarde
     ck_assert_msg(run_until(late_result_released, NULL, 5000) && !selector_failed,
                   "el proxy no liberó la conexión ni la lista tardía");
     fk_set_grabbing(false);
@@ -1466,7 +1465,7 @@ START_TEST(test_dns_late_result){
     ck_assert_uint_eq(fk_frees(), 1);
     ck_assert_int_eq(fk_lists(), 0);
     struct attempt a[GRAB_MAX];
-    ck_assert_uint_eq(fk_attempts(a), 0);       // ningún intento hacia el origen
+    ck_assert_uint_eq(fk_attempts(a), 0); // ningún intento hacia el origen
     ck_assert_int_eq(atomic_load(&echo_accepted), 0);
     ck_assert_uint_eq(snapshot().replies[0x01], 1);
     ck_assert_int_eq(log_count("REJECT", "-", "01"), 1);
@@ -1506,22 +1505,22 @@ START_TEST(test_dns_result_after_deadline_before_tick){
     };
     client_start(&cl);
     const bool entered = run_until(gai_entered, NULL, 5000);
-    pause_ms(1200);                             // vence el plazo del DNS, sin barrido
-    fk_release();                               // el resultado llega, ya vencido
+    pause_ms(1200); // vence el plazo del DNS, sin barrido
+    fk_release(); // el resultado llega, ya vencido
     const bool finished = client_finished_select_only(&cl, 5000);
     client_wait(&cl);
     ck_assert_msg(entered, "el pool no llegó a getaddrinfo");
     ck_assert_msg(finished, "el cliente no terminó solo con selector_select");
     ASSERT_REPLY(&cl, 0x01);
     ck_assert(!cl.tunnel_ok);
-    ck_assert_uint_eq(fk_frees(), 1);           // la liberó resolve_done
+    ck_assert_uint_eq(fk_frees(), 1); // la liberó resolve_done
     ck_assert(run_until(late_result_released, NULL, 5000) && !selector_failed);
     fk_set_grabbing(false);
     ck_assert_uint_eq(conn_count(), before);
     ck_assert_uint_eq(fk_frees(), 1);
     ck_assert_int_eq(fk_lists(), 0);
     struct attempt a[GRAB_MAX];
-    ck_assert_uint_eq(fk_attempts(a), 0);       // ningún intento hacia el origen
+    ck_assert_uint_eq(fk_attempts(a), 0); // ningún intento hacia el origen
     ck_assert_int_eq(atomic_load(&echo_accepted), 0);
     ck_assert_int_eq(log_count("REJECT", "-", "01"), 1);
     ck_assert_int_eq(log_count("CONNECT", NULL, NULL), 0);

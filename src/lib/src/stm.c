@@ -3,7 +3,6 @@
  * selector. Origen: cátedra (Juan F. Codagnone).
  */
 #include "stm.h"
-
 #include <stdlib.h>
 
 #define N(x) (sizeof(x)/sizeof((x)[0]))

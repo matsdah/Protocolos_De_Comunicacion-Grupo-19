@@ -3,7 +3,6 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-
 #include "buffer.h"
 #include "parse.h"
 #include "socks5.h"
@@ -17,10 +16,10 @@ struct hello_parser {
     /** estado interno */
     unsigned state;
     /** métodos que faltan leer */
-    uint8_t  remaining;
+    uint8_t remaining;
     /** métodos que ofreció el cliente */
-    bool     offers_no_auth;
-    bool     offers_userpass;
+    bool offers_no_auth;
+    bool offers_userpass;
 };
 
 void hello_parser_init(struct hello_parser *p);

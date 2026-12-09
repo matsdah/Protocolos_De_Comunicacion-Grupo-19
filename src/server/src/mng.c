@@ -2,13 +2,11 @@
  * mng.c - servidor de administración: sesiones y E/S. Dueño: Mats.
  */
 #include "mng.h"
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
-
 #include "clock.h"
 #include "config.h"
 #include "mng_cmd.h"
@@ -33,29 +31,29 @@
 #define ADMIN_STR_MAX 255
 
 struct session {
-    bool                   used;
-    int                    fd;
+    bool used;
+    int fd;
     struct mng_cmd_session cmd;
 
     /** bytes recibidos que todavía no forman una línea completa, o líneas en espera */
-    char                   in[MNG_LINE_MAX];
-    size_t                 in_len;
+    char in[MNG_LINE_MAX];
+    size_t in_len;
     /** se está descartando una línea demasiado larga, hasta su '\n' */
-    bool                   discarding;
+    bool discarding;
     /** el cliente cerró su escritura */
-    bool                   eof;
+    bool eof;
 
-    struct mng_cmd_out     out;
+    struct mng_cmd_out out;
     /** cerrar en cuanto se envíe lo pendiente */
-    bool                   closing;
-    int64_t                deadline;
+    bool closing;
+    int64_t deadline;
 };
 
 static struct session sessions[CONFIG_MNG_SESSIONS_MAX];
-static fd_selector    selector;
-static int            listener = -1;
-static char           admin_user[ADMIN_STR_MAX + 1];
-static char           admin_pass[ADMIN_STR_MAX + 1];
+static fd_selector selector;
+static int listener = -1;
+static char admin_user[ADMIN_STR_MAX + 1];
+static char admin_pass[ADMIN_STR_MAX + 1];
 
 static void session_close(struct session *s);
 
@@ -123,7 +121,7 @@ static void session_process(struct session *s){
             if(s->in_len == sizeof(s->in)){
                 // Lleno y sin fin de línea: la línea supera el máximo.
                 s->discarding = true;
-                s->in_len     = 0;
+                s->in_len = 0;
             }
             return;
         }
@@ -206,11 +204,11 @@ static void session_on_close(struct selector_key *key){
     mng_cmd_out_free(&s->out);
     close(s->fd);
     s->used = false;
-    s->fd   = -1;
+    s->fd = -1;
 }
 
 static const struct fd_handler session_handler = {
-    .handle_read  = session_read,
+    .handle_read = session_read,
     .handle_write = session_write,
     .handle_close = session_on_close,
 };
@@ -260,8 +258,8 @@ static void passive_accept(struct selector_key *key){
     }
 
     *s = (struct session) {
-        .used     = true,
-        .fd       = fd,
+        .used = true,
+        .fd = fd,
         .deadline = clock_now_ms() + AUTH_TIMEOUT_MS,
     };
     mng_cmd_session_init(&s->cmd, admin_user, admin_pass);

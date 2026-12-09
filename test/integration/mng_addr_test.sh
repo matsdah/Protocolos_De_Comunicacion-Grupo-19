@@ -72,6 +72,6 @@ wait "$SERVER_PID" 2>/dev/null
 SERVER_PID=
 
 if [ "$FAILED" -eq 0 ]; then
-    echo "PASA"
+    echo "PASA ESTOICAMENTE! :)"
 fi
 exit "$FAILED"

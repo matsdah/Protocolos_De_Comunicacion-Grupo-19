@@ -346,7 +346,7 @@ signal_server TERM
 wait_server
 
 if [ "$FAILED" -eq 0 ]; then
-    echo "PASA"
+    echo "PASA ESTOICAMENTE! :)"
 else
     echo "--- stderr del servidor:"
     cat "$TMP/server.err"

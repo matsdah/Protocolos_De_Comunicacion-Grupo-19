@@ -4,7 +4,6 @@
 #include <netdb.h>
 #include <stdbool.h>
 #include <stdint.h>
-
 #include "selector.h"
 
 /**

@@ -4,17 +4,16 @@
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include "config.h"
 #include "metrics.h"
 #include "mng_cmd.h"
 #include "users.h"
 
 static struct mng_cmd_session session;
-static struct mng_cmd_out     out;
-static enum mng_cmd_result    last;
+static struct mng_cmd_out out;
+static enum mng_cmd_result last;
 /** respuesta del último comando, terminada en cero */
-static char                   reply[8192];
+static char reply[8192];
 
 static void setup(void){
     const struct socks5args args = { 0 };
@@ -216,7 +215,7 @@ START_TEST(test_out_consume){
 END_TEST
 
 static Suite *suite(void){
-    Suite *s  = suite_create("mng_cmd");
+    Suite *s = suite_create("mng_cmd");
     TCase *tc = tcase_create("mng_cmd");
     tcase_add_checked_fixture(tc, setup, teardown);
 

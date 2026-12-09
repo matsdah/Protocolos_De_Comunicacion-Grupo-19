@@ -5,12 +5,10 @@
 #define _GNU_SOURCE
 
 #include "reply.h"
-
 #include <errno.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <string.h>
-
 #include "addr.h"
 
 /**

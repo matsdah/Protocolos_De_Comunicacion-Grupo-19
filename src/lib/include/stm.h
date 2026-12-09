@@ -23,13 +23,13 @@
 
 struct state_machine {
     /** declaración de cual es el estado inicial */
-    unsigned                      initial;
+    unsigned initial;
     /**
      * declaracion de los estados: deben estar ordenados segun .[].state.
      */
     const struct state_definition *states;
     /** cantidad de estados */
-    unsigned                      max_state;
+    unsigned max_state;
     /** estado actual */
     const struct state_definition *current;
 };
@@ -47,9 +47,9 @@ struct state_definition {
     unsigned state;
 
     /** ejecutado al arribar al estado */
-    void     (*on_arrival)    (const unsigned state, struct selector_key *key);
+    void (*on_arrival)(const unsigned state, struct selector_key *key);
     /** ejecutado al salir del estado */
-    void     (*on_departure)  (const unsigned state, struct selector_key *key);
+    void (*on_departure)(const unsigned state, struct selector_key *key);
     /** ejecutado cuando hay datos disponibles para ser leidos */
     unsigned (*on_read_ready) (struct selector_key *key);
     /** ejecutado cuando hay datos disponibles para ser escritos */
@@ -57,7 +57,7 @@ struct state_definition {
     /** ejecutado cuando hay una resolución de nombres lista */
     unsigned (*on_block_ready)(struct selector_key *key);
     /** ejecutado cuando venció el plazo del estado (agregado por el grupo) */
-    unsigned (*on_timeout)    (struct selector_key *key);
+    unsigned (*on_timeout)(struct selector_key *key);
 };
 
 
@@ -65,7 +65,7 @@ struct state_definition {
 void stm_init(struct state_machine *stm);
 
 /** obtiene el identificador del estado actual */
-unsigned stm_state        (struct state_machine *stm);
+unsigned stm_state(struct state_machine *stm);
 
 /** indica que ocurrió el evento read. retorna nuevo id de nuevo estado. */
 unsigned stm_handler_read(struct state_machine *stm, struct selector_key *key);

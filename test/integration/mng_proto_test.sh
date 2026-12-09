@@ -142,8 +142,8 @@ has "sin QUIT: con la escritura cerrada responde lo recibido y cierra (y acepta 
     "$OUT" "+OK 1 usuarios"
 
 if [ $FAILED -eq 0 ]; then
-    echo "PASA"
+    echo "PASA ESTOICAMENTE! :)"
 else
-    echo "FALLA"
+    echo "FALLA POCO ESTOICAMENTE :("
     exit 1
 fi
